@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://buqg2cullhyty"
-path="res://.godot/imported/otter_side.png-f6befa5d02aefe6f5e68ba2e4c62968a.ctex"
+uid="uid://bgetrbmp7nle"
+path="res://.godot/imported/tile_soil_wet.png-5fd7da00344c9be478b886632b5ad0ad.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/otter_side.png"
-dest_files=["res://.godot/imported/otter_side.png-f6befa5d02aefe6f5e68ba2e4c62968a.ctex"]
+source_file="res://assets/art/tile_soil_wet.png"
+dest_files=["res://.godot/imported/tile_soil_wet.png-5fd7da00344c9be478b886632b5ad0ad.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bblhpgg6243db"
-path="res://.godot/imported/water.png-af0c1736f80e3c54f47eb74a22b9c6ed.ctex"
+uid="uid://c7jtb6x2ad6j6"
+path="res://.godot/imported/bush.png-01522113396fbe0e613ca6063ae27795.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/water.png"
-dest_files=["res://.godot/imported/water.png-af0c1736f80e3c54f47eb74a22b9c6ed.ctex"]
+source_file="res://assets/art/bush.png"
+dest_files=["res://.godot/imported/bush.png-01522113396fbe0e613ca6063ae27795.ctex"]
 
 [params]
 

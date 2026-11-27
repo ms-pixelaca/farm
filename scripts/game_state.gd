@@ -6,15 +6,15 @@ signal message(text: String)
 
 const GameData = preload("res://scripts/game_data.gd")
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
 const AUTOSAVE_SECONDS := 10.0
 
-const MAP_W := 20
-const MAP_H := 26
-const HOUSE_RECT := Rect2i(2, 1, 3, 3)
-const POND_RECT := Rect2i(14, 2, 4, 3)
-const FIELD_RECT := Rect2i(6, 8, 7, 5)
-const PLAYER_START := Vector2i(3, 5)
+const MAP_W := 18
+const MAP_H := 18
+const HOUSE_RECT := Rect2i(2, 2, 3, 3)
+const POND_RECT := Rect2i(11, 2, 4, 3)
+const FIELD_RECT := Rect2i(7, 7, 5, 4)
+const PLAYER_START := Vector2i(5, 5)
 
 var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
 var energy := GameData.BASE_MAX_ENERGY
@@ -146,7 +146,7 @@ func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
 		return true
-	return t.ground in ["fence", "water", "house"] or t.obstacle != ""
+	return t.ground in ["forest", "water", "house"] or t.obstacle != ""
 
 
 func is_ready(t: Dictionary) -> bool:
@@ -242,19 +242,20 @@ func new_game() -> void:
 			var p := Vector2i(x, y)
 			var ground := "grass"
 			if x == 0 or y == 0 or x == MAP_W - 1 or y == MAP_H - 1:
-				ground = "fence"
+				ground = "forest"  # 테두리는 숲 (지나갈 수 없음)
 			elif HOUSE_RECT.has_point(p):
 				ground = "house"
 			elif POND_RECT.has_point(p):
 				ground = "water"
 			elif FIELD_RECT.has_point(p):
 				ground = "soil"
-			elif (x == 3 and y >= 4 and y <= 10) or (y == 10 and x >= 3 and x < FIELD_RECT.position.x):
-				ground = "path"
+			elif (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10):
+				ground = "path"  # 집 문에서 밭까지 길
 			var obstacle := ""
 			if ground == "grass":
-				# 아래쪽(개척 구역)은 장애물이 많고, 위쪽은 조금만
-				var chance := 0.45 if y >= 15 else 0.06
+				# 아래쪽과 오른쪽(개척 구역)은 장애물이 많고, 집 주변은 조금만
+				var wild := y >= 12 or (x >= 13 and y >= 6)
+				var chance := 0.45 if wild else 0.05
 				if rng.randf() < chance:
 					var r := rng.randf()
 					obstacle = "weed" if r < 0.6 else ("stump" if r < 0.85 else "rock")

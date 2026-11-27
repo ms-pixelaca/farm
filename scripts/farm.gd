@@ -1,8 +1,9 @@
 extends Node2D
-## 농장 지도를 그리고, 화면을 터치(클릭)한 칸을 해달에게 알려 주는 스크립트예요.
+## 쿼터뷰 농장을 그리고, 화면을 터치(클릭)한 칸을 해달에게 알려 주는 스크립트예요.
+## 바닥을 먼저 깔고, 그 위에 물건(작물, 장애물, 나무, 집, 해달)을 "화면 아래쪽에 있을수록 앞에" 순서로 그려요.
 
 const GameData = preload("res://scripts/game_data.gd")
-const TILE := 16
+const Iso = preload("res://scripts/iso.gd")
 
 var cursor_tile := Vector2i(-1, -1)
 var _tex := {}
@@ -12,8 +13,10 @@ var _time := 0.0
 
 
 func _ready() -> void:
-	for name in ["grass", "soil", "soil_wet", "path", "water", "fence", "house",
-			"weed", "stump", "rock", "crop_turnip", "crop_potato", "crop_pumpkin"]:
+	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_path", "tile_water",
+			"house", "tree", "bush", "weed", "stump", "rock", "bubble", "drop",
+			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
+			"otter_front", "otter_back"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 
 
@@ -25,59 +28,103 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# 터치는 마우스 클릭으로 자동 변환돼요 (project.godot: emulate_mouse_from_touch)
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var world := get_global_mouse_position()
-		var tile := Vector2i(floori(world.x / TILE), floori(world.y / TILE))
+		var tile := Iso.tile_of(Iso.to_grid(get_global_mouse_position()))
 		if GameState.get_tile(tile) != null:
 			player.go_and_act(tile)
 			get_viewport().set_input_as_handled()
 
 
 func _draw() -> void:
-	for y in GameState.MAP_H:
-		for x in GameState.MAP_W:
-			var p := Vector2i(x, y)
-			var t: Dictionary = GameState.tiles[p]
-			var pos := Vector2(x * TILE, y * TILE)
-			match t.ground:
-				"soil":
-					draw_texture(_tex.soil_wet if t.watered else _tex.soil, pos)
-				"path":
-					draw_texture(_tex.path, pos)
-				"water":
-					draw_texture(_tex.water, pos)
-				"fence":
-					draw_texture(_tex.grass, pos)
-					draw_texture(_tex.fence, pos)
-				_:
-					draw_texture(_tex.grass, pos)
-			if t.obstacle != "":
-				draw_texture(_tex[t.obstacle], pos)
-			if t.crop != "":
-				_draw_crop(t, pos)
+	# 1) 바닥: 뒤(위쪽)부터 앞(아래쪽) 순서로
+	for sum in GameState.MAP_W + GameState.MAP_H - 1:
+		for x in range(max(0, sum - GameState.MAP_H + 1), min(GameState.MAP_W, sum + 1)):
+			var y := sum - x
+			_draw_ground(Vector2i(x, y))
 
-	draw_texture(_tex.house, Vector2(GameState.HOUSE_RECT.position * TILE))
-
+	# 2) 선택한 칸 테두리
 	if GameState.get_tile(cursor_tile) != null:
-		var pulse := 0.55 + 0.35 * sin(_time * 6.0)
-		draw_rect(Rect2(Vector2(cursor_tile * TILE), Vector2(TILE, TILE)), Color(1, 1, 1, pulse), false, 1.0)
+		var c := Iso.tile_center(cursor_tile)
+		var a := 0.6 + 0.3 * sin(_time * 6.0)
+		var pts := PackedVector2Array([c + Vector2(0, -30), c + Vector2(60, 0), c + Vector2(0, 30),
+				c + Vector2(-60, 0), c + Vector2(0, -30)])
+		draw_polyline(pts, Color(1, 1, 0.75, a), 4.0, true)
+
+	# 3) 물건들: 화면 y 가 작은 것(뒤)부터
+	var items := []
+	for p in GameState.tiles:
+		var t: Dictionary = GameState.tiles[p]
+		if t.obstacle != "" or t.crop != "" or t.ground == "forest":
+			items.append([Iso.tile_center(p).y, p])
+	items.append([Iso.tile_center(GameState.HOUSE_RECT.get_center()).y + 1.0, "house"])
+	items.append([player.position.y, "player"])
+	items.sort_custom(func(a, b): return a[0] < b[0])
+	for it in items:
+		match it[1]:
+			"house":
+				var hc := Iso.to_screen(Vector2(GameState.HOUSE_RECT.position) + Vector2(GameState.HOUSE_RECT.size) * 0.5)
+				draw_texture(_tex.house, hc - Vector2(192, 246))
+			"player":
+				_draw_player()
+			_:
+				_draw_tile_object(it[1])
 
 
-func _draw_crop(t: Dictionary, pos: Vector2) -> void:
+func _draw_ground(p: Vector2i) -> void:
+	var t: Dictionary = GameState.tiles[p]
+	var tex: Texture2D
+	match t.ground:
+		"soil":
+			tex = _tex.tile_soil_wet if t.watered else _tex.tile_soil
+		"path":
+			tex = _tex.tile_path
+		"water":
+			tex = _tex.tile_water
+		_:
+			tex = _tex.tile_grass if (p.x * 7 + p.y * 13) % 3 else _tex.tile_grass2
+	draw_texture(tex, Iso.to_screen(Vector2(p)) - Vector2(64, 0))
+
+
+func _draw_tile_object(p: Vector2i) -> void:
+	var t: Dictionary = GameState.tiles[p]
+	var c := Iso.tile_center(p)
+	if t.ground == "forest":
+		# 테두리 숲: 나무와 덤불을 섞어서
+		if (p.x * 5 + p.y * 3) % 4 == 0:
+			draw_texture(_tex.bush, c - Vector2(48, 80))
+		else:
+			draw_texture(_tex.tree, c - Vector2(56, 164))
+		return
+	if t.obstacle != "":
+		draw_texture(_tex[t.obstacle], c - Vector2(48, 80))
+		return
 	var grow: float = GameData.CROPS[t.crop].grow_seconds
 	var progress: float = t.elapsed / grow
-	# 그림 4단계: 0 씨앗, 1 새싹, 2 자라는 중, 3 다 자람
-	var stage := 0
+	var stage := 0  # 0 씨앗, 1 새싹, 2 자라는 중, 3 다 자람
 	if progress >= 1.0:
 		stage = 3
 	elif progress >= 0.5:
 		stage = 2
 	elif progress > 0.0:
 		stage = 1
-	var offset := Vector2.ZERO
+	draw_texture_rect_region(_tex["crop_" + t.crop], Rect2(c - Vector2(48, 80), Vector2(96, 96)),
+			Rect2(stage * 96, 0, 96, 96))
+	var bob := sin(_time * 3.0 + p.x) * 4.0
 	if stage == 3:
-		offset.y = -absf(sin(_time * 3.0)) * 1.5  # 다 자란 작물은 살짝 통통 튀어요
-	draw_texture_rect_region(_tex["crop_" + t.crop], Rect2(pos + offset, Vector2(TILE, TILE)),
-			Rect2(stage * TILE, 0, TILE, TILE))
-	if not t.watered:
-		# 물이 필요한 작물 위에 작은 물방울 표시
-		draw_circle(pos + Vector2(12, 3), 2.0, Color(0.4, 0.7, 1.0, 0.9))
+		# 다 자란 작물 위 말풍선
+		var b := c + Vector2(-34, -132 + bob)
+		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
+		draw_texture_rect(_tex["item_" + t.crop], Rect2(b + Vector2(6, 2), Vector2(56, 56)), false)
+	elif not t.watered:
+		draw_texture(_tex.drop, c + Vector2(-20, -78 + bob))
+
+
+func _draw_player() -> void:
+	var tex: Texture2D = _tex.otter_back if player.looks_back else _tex.otter_front
+	var hop: float = player.hop
+	var pos: Vector2 = player.position + Vector2(-48, -104 - hop)
+	if player.flip:
+		draw_set_transform(player.position + Vector2(0, -hop), 0.0, Vector2(-1, 1))
+		draw_texture(tex, Vector2(-48, -104))
+		draw_set_transform(Vector2.ZERO)
+	else:
+		draw_texture(tex, pos)

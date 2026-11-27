@@ -1,243 +1,435 @@
-"""임시 픽셀 그림 생성기.
+"""임시 카툰풍 그림 생성기 (쿼터뷰).
 
 실행: python3 tools/make_art.py  (Pillow 필요: pip install pillow)
-모든 그림은 16x16 픽셀(집은 48x48)이며 이 스크립트가 직접 그립니다.
-나중에 진짜 그림이 생기면 assets/art 안의 png 파일만 바꾸면 됩니다.
+모든 그림은 이 스크립트가 도형(원, 다각형)으로 직접 그려요. 4배 크게 그린 뒤 줄여서 테두리를 매끈하게 만들어요.
+진짜 그림이 생기면 assets/art 안의 png 파일만 같은 이름, 비슷한 크기로 바꾸면 돼요.
 """
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
+import math
 import random
 
 OUT = Path(__file__).resolve().parent.parent / "assets" / "art"
 OUT.mkdir(parents=True, exist_ok=True)
+S = 4  # 슈퍼샘플링 배율
+
+OUTLINE = (74, 46, 34, 255)
 
 
-def from_rows(rows, palette):
-    h = len(rows)
-    w = min(max(len(r) for r in rows), 16)
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    for y, row in enumerate(rows):
-        for x, ch in enumerate(row):
-            if x < w and ch in palette:
-                img.putpixel((x, y), palette[ch])
-    return img
+def rgba(h, a=255):
+    h = h.lstrip("#")
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
 
 
-def save(img, name):
-    img.save(OUT / f"{name}.png")
+class Canvas:
+    """S배 크기로 그리고 save 할 때 줄여요. 좌표는 최종 크기 기준."""
+
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.img = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+
+    def _pts(self, pts):
+        return [(x * S, y * S) for x, y in pts]
+
+    def _box(self, box):
+        return [v * S for v in box]
+
+    def _mask(self, kind, geo):
+        m = Image.new("L", self.img.size, 0)
+        d = ImageDraw.Draw(m)
+        if kind == "ellipse":
+            d.ellipse(self._box(geo), fill=255)
+        elif kind == "poly":
+            d.polygon(self._pts(geo), fill=255)
+        elif kind == "rrect":
+            d.rounded_rectangle(self._box(geo[0]), radius=geo[1] * S, fill=255)
+        return m
+
+    def _fill(self, mask, top, bottom, box_y):
+        """마스크 영역을 위에서 아래로 그라데이션 채우기."""
+        y0, y1 = box_y
+        grad = Image.new("L", (1, 256))
+        for i in range(256):
+            grad.putpixel((0, i), i)
+        g = Image.new("L", self.img.size, 0)
+        band = grad.resize((self.img.size[0], max(1, int((y1 - y0) * S))))
+        g.paste(band, (0, int(y0 * S)))
+        g.paste(255, (0, int(y1 * S), self.img.size[0], self.img.size[1]))
+        a = Image.new("RGBA", self.img.size, top)
+        b = Image.new("RGBA", self.img.size, bottom)
+        col = Image.composite(b, a, g)
+        self.img.paste(col, (0, 0), mask)
+
+    def shape(self, kind, geo, top, bottom=None, outline=OUTLINE, width=2.5, shine=True):
+        if bottom is None:
+            bottom = top
+        mask = self._mask(kind, geo)
+        bbox = mask.getbbox()
+        if bbox is None:
+            return
+        if outline:
+            om = mask.filter(ImageFilter.MaxFilter(int(width * S) * 2 + 1))
+            self.img.paste(Image.new("RGBA", self.img.size, outline), (0, 0), om)
+        self._fill(mask, top, bottom, (bbox[1] / S, bbox[3] / S))
+        if shine:
+            x0, y0, x1, y1 = [v / S for v in bbox]
+            w, h = x1 - x0, y1 - y0
+            sm = self._mask("ellipse", (x0 + w * 0.15, y0 + h * 0.08, x0 + w * 0.5, y0 + h * 0.32))
+            sm = Image.composite(sm, Image.new("L", self.img.size, 0), mask)
+            sm = sm.point(lambda v: v * 90 // 255).filter(ImageFilter.GaussianBlur(2 * S))
+            self.img.paste(Image.new("RGBA", self.img.size, (255, 255, 255, 255)), (0, 0), sm)
+
+    def ellipse(self, box, top, bottom=None, **kw):
+        self.shape("ellipse", box, top, bottom, **kw)
+
+    def poly(self, pts, top, bottom=None, **kw):
+        self.shape("poly", pts, top, bottom, **kw)
+
+    def rrect(self, box, r, top, bottom=None, **kw):
+        self.shape("rrect", (box, r), top, bottom, **kw)
+
+    def line(self, pts, color, width):
+        ImageDraw.Draw(self.img).line(self._pts(pts), fill=color, width=int(width * S), joint="curve")
+
+    def dot(self, x, y, r, color):
+        ImageDraw.Draw(self.img).ellipse(self._box((x - r, y - r, x + r, y + r)), fill=color)
+
+    def shadow(self, cx, cy, rx, ry, alpha=70):
+        m = self._mask("ellipse", (cx - rx, cy - ry, cx + rx, cy + ry))
+        m = m.point(lambda v: v * alpha // 255).filter(ImageFilter.GaussianBlur(2 * S))
+        self.img.paste(Image.new("RGBA", self.img.size, (30, 40, 20, 255)), (0, 0), m)
+
+    def final(self):
+        return self.img.resize((self.w, self.h), Image.LANCZOS)
+
+    def save(self, name):
+        self.final().save(OUT / f"{name}.png")
+        return self
 
 
-def noise_tile(base, dots, seed):
-    rnd = random.Random(seed)
-    img = Image.new("RGBA", (16, 16), base)
-    for color, count in dots:
-        for _ in range(count):
-            img.putpixel((rnd.randrange(16), rnd.randrange(16)), color)
-    return img
+def lerp(a, b, t):
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
 
 
-# ---------- 바닥 ----------
-save(noise_tile((106, 176, 76, 255), [((88, 150, 62, 255), 18), ((132, 198, 96, 255), 10)], 1), "grass")
-soil = noise_tile((150, 104, 66, 255), [((126, 86, 54, 255), 20), ((170, 122, 80, 255), 8)], 2)
-for x in range(16):  # 밭고랑 느낌
-    for y in (4, 10):
-        soil.putpixel((x, y), (120, 82, 50, 255))
-save(soil, "soil")
-wet = noise_tile((96, 66, 44, 255), [((80, 54, 36, 255), 20), ((112, 78, 52, 255), 8)], 3)
-for x in range(16):
-    for y in (4, 10):
-        wet.putpixel((x, y), (72, 48, 32, 255))
-save(wet, "soil_wet")
-save(noise_tile((214, 190, 140, 255), [((196, 172, 124, 255), 14)], 4), "path")
-water = noise_tile((70, 140, 200, 255), [((96, 168, 222, 255), 10), ((58, 120, 180, 255), 10)], 5)
-save(water, "water")
-
-# ---------- 해달 (주인공) ----------
-P = {
-    "o": (40, 26, 20, 255),     # 외곽선
-    "b": (128, 84, 56, 255),    # 몸
-    "d": (100, 64, 42, 255),    # 그림자
-    "f": (226, 204, 170, 255),  # 얼굴
-    "e": (20, 14, 12, 255),     # 눈, 코
-    "p": (232, 150, 150, 255),  # 볼
-    "h": (220, 120, 60, 255),   # 밀짚모자 끈
-    "y": (236, 200, 96, 255),   # 밀짚모자
-}
-otter_down = [
-    "....oyyyyyo.....",
-    "...oyyyyyyyo....",
-    "..ohhhhhhhhho...",
-    "..obffffffbo....",
-    "..offeffeffo....",
-    "..offpeepffo....",
-    "...offffffo.....",
-    "..obbffffbbo....",
-    ".obbbffffbbbo...",
-    ".obdbbbbbbdbo...",
-    "..obbbbbbbbo....",
-    "..obbbbbbbbo..oo",
-    "..obdbbbbdbo.obo",
-    "...obbbbbbooobo.",
-    "...obo..obobbo..",
-    "...oo....oooo...",
-]
-otter_up = [
-    "....oyyyyyo.....",
-    "...oyyyyyyyo....",
-    "..ohhhhhhhhho...",
-    "..obbbbbbbbo....",
-    "..obbbbbbbbo....",
-    "..obbbbbbbbo....",
-    "...obbbbbbo.....",
-    "..obbbbbbbbo....",
-    ".obbbbbbbbbbo...",
-    ".obdbbbbbbdbo...",
-    "..obbbbbbbbo....",
-    "..obbbbbbbbo....",
-    "..obdbbbbdbo....",
-    "...obbbbbbo.oo..",
-    "...obo..obobbo..",
-    "...oo....oooo...",
-]
-otter_side = [
-    ".....oyyyyyo....",
-    "....oyyyyyyyo...",
-    "...ohhhhhhhhho..",
-    "....obbbbffo....",
-    "....obbbfeffo...",
-    "....obbbffpeo...",
-    ".....obbfffo....",
-    "....obbbffbo....",
-    "...obbbbffbo....",
-    "...obdbbbbbo....",
-    "oo.obbbbbbbo....",
-    "obooobbbbbbo....",
-    ".obbbbbbbdbo....",
-    "..ooobbbbbo.....",
-    "....obo.obo.....",
-    "....oo..oo......",
-]
-for name, rows in (("otter_down", otter_down), ("otter_up", otter_up), ("otter_side", otter_side)):
-    save(from_rows(rows, P), name)
-
-# ---------- 장애물 ----------
-O = {
-    "o": (30, 40, 24, 255), "g": (40, 100, 36, 255), "l": (70, 140, 50, 255),
-    "w": (110, 72, 44, 255), "W": (150, 104, 64, 255), "r": (220, 190, 140, 255),
-    "s": (120, 120, 128, 255), "S": (160, 160, 168, 255), "k": (80, 80, 90, 255),
-    "y": (250, 236, 120, 255),
-}
-save(from_rows([
-    "................", "................", "................", "................",
-    "......y.........", ".....yoy..l.....", "...l..y..lg.y...", "..lg..gl.lg.yoy.",
-    "..ogl.glgllgoyo.", "...oglgglglgo...", "...ogglgglggo...", "....ooooooooo...",
-    "................", "................", "................", "................",
-], O), "weed")
-save(from_rows([
-    "................", "................", "................", "................",
-    "................", "....oooooooo....", "...oWrrrrrrWo...", "...owWrrrrWwo...",
-    "...owwWWWWwwo...", "...owwwwwwwwo...", "...owwwwwwwwo...", "..oowwwwwwwwoo..",
-    ".owwoowwwwoowwo.", ".oo..oooooo..oo.", "................", "................",
-], O), "stump")
-save(from_rows([
-    "................", "................", "................", "................",
-    "......oooo......", "....ooSSSsoo....", "...oSSSSsssso...", "..oSSSSssssssso..",
-    "..oSSsssssssko..", ".oSssssssssskko.", ".osssssssssskko.", ".osssssssskkkko.",
-    "..oksssskkkkko..", "...oooooooooo...", "................", "................",
-], O), "rock")
-
-# ---------- 작물 (4단계: 씨앗, 새싹, 자라는 중, 다 자람) ----------
-C = {
-    "g": (70, 150, 60, 255), "l": (120, 200, 90, 255), "o": (30, 50, 24, 255),
-    "s": (90, 60, 36, 255),
-    "t": (240, 236, 230, 255), "T": (180, 110, 190, 255),  # 순무
-    "p": (190, 150, 100, 255), "P": (150, 110, 70, 255),   # 감자
-    "u": (240, 150, 50, 255), "U": (200, 110, 30, 255),    # 호박
-}
-blank = ["................"] * 16
+# ================= 바닥 타일 (마름모 128x64 + 옆면 20) =================
+TW, TH, DEPTH = 128, 64, 20
 
 
-def stage(rows):
-    return from_rows(rows, C)
+def tile(name, top_a, top_b, side_l, side_r, deco=None, seed=0):
+    c = Canvas(TW, TH + DEPTH)
+    c.poly([(0, 32), (64, 64), (64, 84), (0, 52)], side_l, outline=None, shine=False)
+    c.poly([(64, 64), (128, 32), (128, 52), (64, 84)], side_r, outline=None, shine=False)
+    c.poly([(64, 0), (128, 32), (64, 64), (0, 32)], top_a, top_b, outline=None, shine=False)
+    if deco:
+        deco(c, random.Random(seed))
+    c.save(name)
 
 
-seed = blank[:10] + ["......s..s......", ".......s..s.....", "................"] + blank[:3]
-sprout = blank[:8] + ["......l.l.......", ".......g........", ".......g........", "................"] + blank[:4]
-crops = {
-    "turnip": [
-        seed, sprout,
-        blank[:5] + ["....l.....l.....", ".....lg..gl.....", "......lggl......", ".......gg.......",
-                     "......lggl......", ".......gg.......", "................"] + blank[:4],
-        blank[:2] + ["...l...l...l....", "....lg.lg.gl....", ".....lgggggl....", "......lgggl.....",
-                     ".......ggg......", "......otTTo.....", ".....otttTTo....", ".....otttttTo...",
-                     ".....otttttto...", "......otttto....", ".......otto.....", "........o......."] + blank[:2],
-    ],
-    "potato": [
-        seed, sprout,
-        blank[:4] + ["......l.l.......", "....lglglgl.....", "...lgggggggl....", "....lgggggl.....",
-                     ".....lgggl......", "......ggg.......", ".......g........", "................"] + blank[:4],
-        blank[:1] + ["....l..l..l.....", "...lgllglllgl...", "..lgggggggggl...", "...lgggggggl....",
-                     "....lgggggl.....", "......ggg.......", "....oo.g.oo.....", "...oppo.opPo....",
-                     "...oppPoopPPo...", "....ooo.oooo....", "......ooo.......", ".....oppPo......",
-                     "......ooo......."] + blank[:2],
-    ],
-    "pumpkin": [
-        seed, sprout,
-        blank[:5] + ["...ll.....ll....", "....lg...gl.....", ".....lgggl......", "...lggg.gggl....",
-                     "....l.ggg.l.....", ".......g........", "................"] + blank[:4],
-        blank[:2] + ["..ll....ll......", "...lg..gl.......", "....lgggl.......", ".......sg.......",
-                     ".....ooso.oo....", "....ouuoouuuo...", "...ouuUuuUuuuo..", "...ouuUuuUuuuo..",
-                     "...ouuUuuUuuUo..", "...ouUUuuUuUUo..", "....oUUUUUUUo...", ".....ooooooo...."] + blank[:2],
-    ],
-}
-for crop, stages in crops.items():
-    sheet = Image.new("RGBA", (64, 16), (0, 0, 0, 0))
-    for i, rows in enumerate(stages):
-        sheet.paste(stage(rows), (i * 16, 0))
-    save(sheet, f"crop_{crop}")
-    save(stage(stages[3]), f"item_{crop}")
+def in_diamond(x, y, margin=6):
+    return abs(x - 64) / (64 - margin) + abs(y - 32) / (32 - margin / 2) <= 1
 
-# ---------- 집, 울타리 ----------
-H = {
-    "o": (40, 30, 28, 255), "r": (196, 80, 64, 255), "R": (150, 56, 48, 255),
-    "w": (236, 220, 190, 255), "W": (206, 188, 156, 255), "d": (120, 78, 48, 255),
-    "g": (130, 190, 220, 255), "c": (90, 60, 40, 255),
-}
-house = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
-for y in range(4, 22):  # 지붕
-    half = 6 + (y - 4) * 1
-    for x in range(24 - half, 24 + half):
-        if 0 <= x < 48:
-            edge = x in (24 - half, 24 + half - 1) or y == 21
-            house.putpixel((x, y), H["o"] if edge else (H["R"] if (y + x) % 4 == 0 else H["r"]))
-for y in range(22, 46):  # 벽
-    for x in range(5, 43):
-        edge = x in (5, 42) or y == 45
-        house.putpixel((x, y), H["o"] if edge else (H["W"] if y % 6 == 0 else H["w"]))
-for y in range(32, 45):  # 문
-    for x in range(20, 28):
-        house.putpixel((x, y), H["o"] if x in (20, 27) or y == 32 else H["d"])
-for wx in (9, 32):  # 창문
-    for y in range(27, 34):
-        for x in range(wx, wx + 7):
-            house.putpixel((x, y), H["o"] if x in (wx, wx + 6) or y in (27, 33) else H["g"])
-for y in range(2, 12):  # 굴뚝
-    for x in (34, 35, 36, 37):
-        house.putpixel((x, y), H["o"] if x in (34, 37) or y == 2 else H["c"])
-save(house, "house")
 
-save(from_rows([
-    "................", "................", "..oo........oo..", ".oWWo......oWWo.",
-    ".oWwo......oWwo.", "ooWwooooooooWwoo", "WWWWWWWWWWWWWWWW", "wwwwwwwwwwwwwwww",
-    "ooWwooooooooWwoo", ".oWwo......oWwo.", ".oWwo......oWwo.", "ooWwooooooooWwoo",
-    "WWWWWWWWWWWWWWWW", "wwwwwwwwwwwwwwww", "ooWwooooooooWwoo", ".oooo......oooo.",
-], {"o": (60, 40, 28, 255), "W": (200, 160, 110, 255), "w": (160, 120, 80, 255)}), "fence")
+def grass_deco(c, rnd):
+    for _ in range(14):
+        x, y = rnd.uniform(10, 118), rnd.uniform(6, 58)
+        if in_diamond(x, y, 14):
+            col = rgba("#a6de6e") if rnd.random() < 0.6 else rgba("#5fae3e")
+            c.line([(x - 2, y + 2), (x, y - 3)], col, 1.6)
+            c.line([(x + 2, y + 2), (x + 1, y - 2)], col, 1.6)
+    for _ in range(2):
+        x, y = rnd.uniform(20, 108), rnd.uniform(14, 50)
+        if in_diamond(x, y, 20):
+            c.dot(x, y, 1.6, rgba("#fff6c8"))
 
-# ---------- UI 아이콘 ----------
-save(from_rows([
-    "................", "......oooo......", ".....oyyyyo.....", "....oyyyyyyo....",
-    "...oyyyyyyyyo...", "..oyyyyyyyyyyo..", ".ooooyyyyyyoooo.", "....oyyyyyyo....",
-    "...oyyyyyyyyo...", "...oooyyyyooo...", "......oyyo......", "......oyo.......",
-    ".....oyo........", ".....oo.........", "................", "................",
-], {"o": (60, 40, 20, 255), "y": (250, 210, 60, 255)}), "icon_energy")
+
+def soil_deco(dark):
+    def f(c, rnd):
+        for i in range(1, 5):  # 밭고랑
+            t = i / 5
+            a = (64 * t + 6, 32 + 32 * t - 3)
+            b = (64 + 64 * t - 6, 32 * t + 3)
+            c.line([a, b], dark, 3)
+    return f
+
+
+def water_deco(c, rnd):
+    for _ in range(4):
+        x, y = rnd.uniform(28, 100), rnd.uniform(14, 48)
+        if in_diamond(x, y, 24):
+            c.line([(x - 8, y), (x - 3, y - 2), (x + 2, y), (x + 7, y - 2)], rgba("#d8f3ff", 200), 1.6)
+
+
+DIRT_L, DIRT_R = rgba("#b9824f"), rgba("#93613a")
+tile("tile_grass", rgba("#9ad964"), rgba("#7cc650"), DIRT_L, DIRT_R, grass_deco, 1)
+tile("tile_grass2", rgba("#96d65f"), rgba("#78c24c"), DIRT_L, DIRT_R, grass_deco, 7)
+tile("tile_soil", rgba("#c08a58"), rgba("#a8744a"), DIRT_L, DIRT_R, soil_deco(rgba("#8f5f3a")))
+tile("tile_soil_wet", rgba("#8c6040"), rgba("#744c30"), DIRT_L, DIRT_R, soil_deco(rgba("#5e3c24")))
+tile("tile_path", rgba("#efdcae"), rgba("#dcc490"), DIRT_L, DIRT_R)
+tile("tile_water", rgba("#7fd0f2"), rgba("#4fa9dc"), rgba("#6a8fa8"), rgba("#55788f"), water_deco, 3)
+
+
+# ================= 해달 =================
+BODY, BODY_D = rgba("#9a6440"), rgba("#7a4c30")
+CREAM, CREAM_D = rgba("#fbe9cc"), rgba("#efd2a8")
+HAT, HAT_D = rgba("#ffd968"), rgba("#f0b53c")
+
+
+def otter(front):
+    c = Canvas(96, 112)
+    c.shadow(48, 104, 26, 7)
+    c.ellipse((58, 80, 90, 98), BODY, BODY_D, shine=False)        # 꼬리
+    c.ellipse((30, 92, 46, 104), BODY_D)                            # 발
+    c.ellipse((52, 92, 68, 104), BODY_D)
+    c.ellipse((24, 54, 74, 102), BODY, BODY_D)                      # 몸
+    if front:
+        c.ellipse((34, 64, 64, 98), CREAM, CREAM_D, outline=None, shine=False)
+    c.ellipse((18, 64, 34, 86), BODY, BODY_D, shine=False)          # 팔
+    c.ellipse((64, 64, 80, 86), BODY, BODY_D, shine=False)
+    c.ellipse((16, 18, 80, 72), BODY, BODY_D)                       # 머리
+    c.ellipse((18, 26, 30, 38), BODY_D, shine=False)                # 귀
+    c.ellipse((66, 26, 78, 38), BODY_D, shine=False)
+    if front:
+        c.ellipse((26, 38, 70, 70), CREAM, CREAM_D, outline=None, shine=False)
+        for ex in (37, 59):
+            c.dot(ex, 46, 4.2, rgba("#2a1a12"))
+            c.dot(ex - 1.3, 44.5, 1.5, (255, 255, 255, 255))
+        c.dot(30, 54, 4, rgba("#ff9c9c", 160))
+        c.dot(66, 54, 4, rgba("#ff9c9c", 160))
+        c.ellipse((43, 50, 53, 57), rgba("#3a241a"), outline=None, shine=False)
+        c.line([(44, 61), (48, 63), (52, 61)], rgba("#3a241a"), 1.6)
+        for side in (-1, 1):
+            for dy in (-1.5, 2.5):
+                c.line([(48 + side * 9, 57 + dy), (48 + side * 20, 55 + dy * 1.6)], rgba("#ffffff", 200), 1)
+    else:
+        c.ellipse((32, 40, 64, 66), BODY_D, outline=None, shine=False)
+    c.ellipse((8, 22, 88, 42), HAT, HAT_D)                          # 밀짚모자
+    c.ellipse((26, 4, 70, 32), HAT, HAT_D)
+    c.poly([(26, 24), (70, 24), (70, 30), (26, 30)], rgba("#e8703a"), outline=None, shine=False)
+    return c
+
+
+otter(True).save("otter_front")
+otter(False).save("otter_back")
+
+
+# ================= 작물 (96x96, 4단계) =================
+LEAF, LEAF_D = rgba("#8fdc5a"), rgba("#4fa83a")
+
+
+def mound(c):
+    c.ellipse((26, 70, 70, 86), rgba("#b07a4c"), rgba("#8a5a36"), shine=False, width=2)
+
+
+def leaf(c, cx, cy, ang, length, wid):
+    a = math.radians(ang)
+    tip = (cx + math.cos(a) * length, cy - math.sin(a) * length)
+    n = (math.cos(a + math.pi / 2) * wid, -math.sin(a + math.pi / 2) * wid)
+    mid = (cx + math.cos(a) * length * 0.5, cy - math.sin(a) * length * 0.5)
+    c.poly([(cx, cy), (mid[0] + n[0], mid[1] + n[1]), tip, (mid[0] - n[0], mid[1] - n[1])], LEAF, LEAF_D, width=2)
+
+
+def stage0(c):
+    mound(c)
+    for x in (40, 50, 57):
+        c.dot(x, 76, 2.2, rgba("#5a3a22"))
+
+
+def stage1(c):
+    mound(c)
+    leaf(c, 48, 76, 130, 18, 6)
+    leaf(c, 48, 76, 50, 18, 6)
+
+
+def stage2(c):
+    mound(c)
+    for ang in (160, 120, 90, 60, 20):
+        leaf(c, 48, 76, ang, 28, 8)
+
+
+def turnip3(c):
+    c.shadow(48, 84, 24, 6)
+    for ang in (140, 110, 80, 50):
+        leaf(c, 48, 50, ang, 30, 8)
+    c.ellipse((26, 46, 70, 86), rgba("#ffffff"), rgba("#f0e6f4"))
+    c.ellipse((27, 46, 69, 66), rgba("#d888e6"), rgba("#b45ec8"), outline=None)
+    c.line([(48, 86), (48, 92)], OUTLINE, 2)
+
+
+def potato3(c):
+    c.shadow(48, 86, 30, 6)
+    mound(c)
+    for ang in (160, 125, 90, 55, 20):
+        leaf(c, 48, 66, ang, 30, 9)
+    for (x, y) in ((22, 68), (56, 70), (40, 76)):
+        c.ellipse((x, y, x + 22, y + 15), rgba("#e7c48a"), rgba("#c69a5c"))
+        c.dot(x + 7, y + 6, 1.3, rgba("#9a7040"))
+        c.dot(x + 14, y + 9, 1.3, rgba("#9a7040"))
+
+
+def pumpkin3(c):
+    c.shadow(48, 88, 34, 7)
+    leaf(c, 30, 60, 150, 24, 9)
+    leaf(c, 66, 60, 30, 24, 9)
+    for box in ((14, 46, 50, 88), (46, 46, 82, 88), (28, 44, 68, 90)):
+        c.ellipse(box, rgba("#ffb347"), rgba("#f07c1e"))
+    c.poly([(45, 46), (51, 46), (54, 34), (47, 32)], rgba("#7a9a3a"), rgba("#557028"), width=2)
+    c.line([(54, 36), (62, 30), (66, 34)], LEAF_D, 2)
+
+
+for name, ripe in (("turnip", turnip3), ("potato", potato3), ("pumpkin", pumpkin3)):
+    sheet = Image.new("RGBA", (96 * 4, 96), (0, 0, 0, 0))
+    for i, fn in enumerate((stage0, stage1, stage2, ripe)):
+        c = Canvas(96, 96)
+        fn(c)
+        sheet.paste(c.final(), (i * 96, 0))
+    sheet.save(OUT / f"crop_{name}.png")
+    c = Canvas(96, 96)
+    ripe(c)
+    c.save(f"item_{name}")
+
+
+# ================= 장애물 =================
+c = Canvas(96, 96)
+c.shadow(48, 80, 30, 7)
+for ang, ln in ((165, 26), (140, 32), (115, 36), (90, 38), (65, 36), (40, 32), (15, 26)):
+    leaf(c, 48, 80, ang, ln, 6)
+for x, y in ((30, 52), (62, 48), (46, 42)):
+    c.dot(x, y, 4, rgba("#fff3a0"))
+    c.dot(x, y, 1.8, rgba("#f0a030"))
+c.save("weed")
+
+c = Canvas(96, 96)
+c.shadow(48, 80, 34, 8)
+c.poly([(18, 74), (30, 66), (34, 80)], rgba("#a06a40"), rgba("#7a4c2c"), width=2)
+c.poly([(78, 74), (66, 66), (62, 80)], rgba("#a06a40"), rgba("#7a4c2c"), width=2)
+c.rrect((26, 42, 70, 84), 10, rgba("#b07848"), rgba("#7c4e2e"))
+c.ellipse((26, 32, 70, 52), rgba("#f2d39c"), rgba("#dcb478"))
+c.ellipse((36, 37, 60, 47), rgba("#e6c08a"), outline=rgba("#c89a62"), width=1, shine=False)
+c.ellipse((44, 40, 52, 44), rgba("#d8ac74"), outline=None, shine=False)
+c.save("stump")
+
+c = Canvas(96, 96)
+c.shadow(48, 80, 36, 8)
+c.ellipse((14, 44, 70, 86), rgba("#b8bcc6"), rgba("#7c8290"))
+c.ellipse((44, 52, 84, 86), rgba("#a8acb8"), rgba("#6c7280"))
+c.ellipse((24, 46, 46, 56), rgba("#8fcf5a"), rgba("#6aae40"), width=1.5, shine=False)
+c.save("rock")
+
+# ================= 나무, 덤불 (테두리 장식) =================
+c = Canvas(112, 176)
+c.shadow(56, 164, 34, 9)
+c.rrect((48, 128, 64, 166), 4, rgba("#9a6440"), rgba("#6e4428"))
+for y, w in ((96, 50), (66, 42), (38, 32), (14, 22)):
+    c.poly([(56 - w, y + 44), (56, y - 6), (56 + w, y + 44)], rgba("#5fbf6a"), rgba("#2f8a4a"), width=2.5)
+c.save("tree")
+
+c = Canvas(96, 96)
+c.shadow(48, 80, 28, 7)
+for (x, y, r) in ((34, 60, 18), (60, 58, 20), (48, 46, 20)):
+    c.ellipse((x - r, y - r, x + r, y + r), rgba("#7fd46a"), rgba("#43a24a"))
+for x, y in ((38, 50), (58, 44), (62, 64)):
+    c.dot(x, y, 3.5, rgba("#ff7a8a"))
+c.save("bush")
+
+# ================= 집 (3x3 칸, 384x360, 바닥 중심 = (192, 246)) =================
+c = Canvas(384, 360)
+Y0 = 150
+C0 = (192, Y0 + 96)
+N, E, Sp, Wp = (192, Y0), (384, Y0 + 96), (192, Y0 + 192), (0, Y0 + 96)
+w, s, e = lerp(C0, Wp, 0.78), lerp(C0, Sp, 0.78), lerp(C0, E, 0.78)
+HGT = 96
+
+
+def up(p, h=HGT):
+    return (p[0], p[1] - h)
+
+
+c.shadow(192, Y0 + 110, 170, 70, 60)
+c.poly([w, s, up(s), up(w)], rgba("#fff3dc"), rgba("#efd9b4"))
+c.poly([s, e, up(e), up(s)], rgba("#f4dfbc"), rgba("#dcc094"), shine=False)
+for t in (0.25, 0.6):  # 창문
+    p, q = lerp(w, s, t), lerp(w, s, t + 0.2)
+    c.poly([up(p, 36), up(q, 36), up(q, 70), up(p, 70)], rgba("#bfeaff"), rgba("#7cc8ee"))
+    c.line([lerp(up(p, 36), up(q, 36), 0.5), lerp(up(p, 70), up(q, 70), 0.5)], OUTLINE, 2)
+p, q = lerp(s, e, 0.38), lerp(s, e, 0.62)  # 문
+c.poly([p, q, up(q, 62), up(p, 62)], rgba("#b5743e"), rgba("#8a5428"))
+c.dot(*lerp(up(p, 30), up(q, 30), 0.8), 2.5, rgba("#ffd968"))
+apex = (192, Y0 + 96 - HGT - 130)
+rw, rs, re = up(lerp(C0, Wp, 0.92), HGT - 4), up(lerp(C0, Sp, 0.92), HGT - 4), up(lerp(C0, E, 0.92), HGT - 4)
+c.rrect((236, 30, 260, 90), 4, rgba("#c09070"), rgba("#946446"))  # 굴뚝
+c.poly([rw, rs, apex], rgba("#ff8a6a"), rgba("#e0563c"))
+c.poly([rs, re, apex], rgba("#e86a4e"), rgba("#c2442e"), shine=False)
+for t in (0.3, 0.55, 0.8):
+    c.line([lerp(apex, rw, t), lerp(apex, rs, t)], rgba("#c84a34", 200), 2)
+    c.line([lerp(apex, rs, t), lerp(apex, re, t)], rgba("#a83a26", 200), 2)
+c.save("house")
+
+
+# ================= UI 아이콘 (둥근 배지 96x96) =================
+def badge(name, color_a, color_b, draw_fn):
+    c = Canvas(96, 96)
+    c.ellipse((6, 6, 90, 90), color_a, color_b, outline=(255, 255, 255, 255), width=4)
+    draw_fn(c)
+    c.save(name)
+
+
+badge("icon_energy", rgba("#ffe27a"), rgba("#ffb43c"), lambda c: c.poly(
+    [(54, 16), (28, 54), (46, 54), (40, 80), (68, 40), (50, 40)], rgba("#fff7c8"), rgba("#ffd34a")))
+
+
+def star(c):
+    pts = []
+    for i in range(10):
+        r = 32 if i % 2 == 0 else 14
+        a = math.radians(-90 + i * 36)
+        pts.append((48 + math.cos(a) * r, 50 + math.sin(a) * r))
+    c.poly(pts, rgba("#fff3a0"), rgba("#ffc83c"))
+
+
+badge("icon_level", rgba("#8fd2ff"), rgba("#4a9be0"), star)
+
+
+def pot(c):
+    c.ellipse((22, 40, 74, 78), rgba("#7a8a9a"), rgba("#4c5a68"))
+    c.rrect((18, 36, 78, 46), 4, rgba("#98a8b8"), rgba("#6c7c8c"))
+    for x in (36, 48, 60):
+        c.line([(x, 30), (x - 3, 22), (x + 1, 14)], (255, 255, 255, 220), 2.5)
+
+
+badge("icon_cook", rgba("#ffb08a"), rgba("#f0704a"), pot)
+
+
+def ff(c):
+    c.poly([(24, 28), (48, 48), (24, 68)], (255, 255, 255, 255), outline=rgba("#3a6a2a"))
+    c.poly([(48, 28), (72, 48), (48, 68)], (255, 255, 255, 255), outline=rgba("#3a6a2a"))
+
+
+badge("icon_speed", rgba("#a6e87a"), rgba("#5cb84a"), ff)
+
+
+def reset(c):
+    c.poly([(48, 18), (78, 44), (70, 44), (70, 74), (26, 74), (26, 44), (18, 44)], (255, 255, 255, 255),
+           rgba("#e8eef4"), outline=rgba("#5a4a7a"))
+    c.rrect((42, 54, 54, 74), 2, rgba("#b88ae0"), outline=None, shine=False)
+
+
+badge("icon_reset", rgba("#c9a8f0"), rgba("#8a64c8"), reset)
+
+# 말풍선 (다 자란 작물 위)
+c = Canvas(80, 92)
+c.poly([(32, 70), (48, 70), (40, 86)], (255, 255, 255, 255), outline=rgba("#6a5040"), width=2, shine=False)
+c.ellipse((4, 4, 76, 76), (255, 255, 255, 255), rgba("#eef2f6"), outline=rgba("#6a5040"), width=2.5)
+c.save("bubble")
+
+# 물방울 (물이 필요한 작물 위)
+c = Canvas(40, 48)
+c.poly([(20, 4), (34, 26), (6, 26)], rgba("#9ae0ff"), rgba("#4ab0f0"), width=2.5, shine=False)
+c.ellipse((6, 14, 34, 44), rgba("#9ae0ff"), rgba("#3aa0e8"), width=2.5)
+c.save("drop")
+
+# 앱 아이콘
+icon = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+ImageDraw.Draw(icon).rounded_rectangle((0, 0, 255, 255), radius=56, fill=rgba("#8fd8ff"))
+icon.alpha_composite(otter(True).final().resize((192, 224), Image.LANCZOS), (32, 20))
+icon.save(OUT.parent.parent / "icon.png")
 print("그림 생성 완료:", OUT)

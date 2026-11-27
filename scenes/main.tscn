@@ -12,13 +12,10 @@ script = ExtResource("1_farm")
 [node name="Player" type="Node2D" parent="."]
 script = ExtResource("2_player")
 
-[node name="Sprite" type="Sprite2D" parent="Player"]
-position = Vector2(0, -6)
-
 [node name="Camera2D" type="Camera2D" parent="Player"]
-zoom = Vector2(3, 3)
+zoom = Vector2(0.8, 0.8)
 position_smoothing_enabled = true
-position_smoothing_speed = 8.0
+position_smoothing_speed = 6.0
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("3_hud")

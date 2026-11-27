@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://7ggy5cdrroc8"
-path="res://.godot/imported/otter_up.png-9f2aa374e3cd60ca68c15d9f1367d9ec.ctex"
+uid="uid://bh8ei0p81pcuv"
+path="res://.godot/imported/tile_soil.png-f17b7de33b6ef196f20910f1d43afb98.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/otter_up.png"
-dest_files=["res://.godot/imported/otter_up.png-9f2aa374e3cd60ca68c15d9f1367d9ec.ctex"]
+source_file="res://assets/art/tile_soil.png"
+dest_files=["res://.godot/imported/tile_soil.png-f17b7de33b6ef196f20910f1d43afb98.ctex"]
 
 [params]
 

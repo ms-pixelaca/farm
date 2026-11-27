@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dx2noebysavkr"
-path="res://.godot/imported/otter_down.png-69282f20c87989d359f0e66e7dfc20c9.ctex"
+uid="uid://dr0iadw0d0f31"
+path="res://.godot/imported/otter_front.png-8c2cca149566c502da94fa8426bedef0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/otter_down.png"
-dest_files=["res://.godot/imported/otter_down.png-69282f20c87989d359f0e66e7dfc20c9.ctex"]
+source_file="res://assets/art/otter_front.png"
+dest_files=["res://.godot/imported/otter_front.png-8c2cca149566c502da94fa8426bedef0.ctex"]
 
 [params]
 

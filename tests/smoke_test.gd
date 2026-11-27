@@ -22,7 +22,7 @@ func _ready() -> void:
 	var d = gs.date_info()
 	check(d.year == 1 and d.month == 3 and d.day == 1 and d.season == "spring", "1년차 봄 3월 1일 시작")
 
-	var field := Vector2i(6, 8)
+	var field := Vector2i(7, 8)
 	gs.act_on_tile(field)
 	check(gs.tiles[field].crop == "turnip" and gs.energy == 99, "순무 심기 (에너지 -1)")
 	gs._advance(200.0)
@@ -47,7 +47,7 @@ func _ready() -> void:
 	check(gs.tiles[rock].obstacle == "" and gs.tiles[rock].ground == "soil" and gs.energy == e0 - 5, "바위 치우기 (에너지 -5, 밭이 됨)")
 
 	gs.selected_seed = "potato"
-	var f2 := Vector2i(7, 8)
+	var f2 := Vector2i(8, 8)
 	gs.act_on_tile(f2)
 	check(gs.tiles[f2].crop == "", "Lv1 에서는 감자 못 심음")
 	gs.add_xp(100)
@@ -55,7 +55,7 @@ func _ready() -> void:
 	gs.act_on_tile(f2)
 	check(gs.tiles[f2].crop == "potato", "Lv2 이상이면 감자 심음")
 	gs.selected_seed = "pumpkin"
-	var f3 := Vector2i(8, 8)
+	var f3 := Vector2i(9, 8)
 	gs.act_on_tile(f3)
 	check(gs.tiles[f3].crop == "", "봄에는 호박 못 심음")
 
