@@ -1,0 +1,37 @@
+; Godot 4 프로젝트 설정 파일. Godot 에디터의 "프로젝트 > 프로젝트 설정"에서도 바꿀 수 있어요.
+
+config_version=5
+
+[application]
+
+config/name="해달 농장 (프로토타입)"
+config/description="투자에 실패한 해달이 육지에서 농사로 인생 2막을 여는 힐링 농사 게임"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.3", "Mobile")
+config/icon="res://icon.png"
+
+[autoload]
+
+GameState="*res://scripts/game_state.gd"
+
+[display]
+
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/size/window_width_override=405
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=true
+
+[rendering]
+
+environment/defaults/default_clear_color=Color(0.2, 0.32, 0.16, 1)
+
+textures/canvas_textures/default_texture_filter=0
+renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true

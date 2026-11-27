@@ -1,0 +1,24 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/farm.gd" id="1_farm"]
+[ext_resource type="Script" path="res://scripts/player.gd" id="2_player"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="3_hud"]
+
+[node name="Main" type="Node2D"]
+
+[node name="Farm" type="Node2D" parent="."]
+script = ExtResource("1_farm")
+
+[node name="Player" type="Node2D" parent="."]
+script = ExtResource("2_player")
+
+[node name="Sprite" type="Sprite2D" parent="Player"]
+position = Vector2(0, -6)
+
+[node name="Camera2D" type="Camera2D" parent="Player"]
+zoom = Vector2(3, 3)
+position_smoothing_enabled = true
+position_smoothing_speed = 8.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("3_hud")

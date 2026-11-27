@@ -1,0 +1,318 @@
+extends Node
+## 게임 전체 상태(시간, 에너지, 경험치, 밭, 가방)를 들고 있는 "두뇌"예요.
+## project.godot 에서 자동 로드(Autoload)로 등록돼 있어서 어디서든 GameState 로 부를 수 있어요.
+
+signal message(text: String)
+
+const GameData = preload("res://scripts/game_data.gd")
+const SAVE_PATH := "user://save.json"
+const SAVE_VERSION := 1
+const AUTOSAVE_SECONDS := 10.0
+
+const MAP_W := 20
+const MAP_H := 26
+const HOUSE_RECT := Rect2i(2, 1, 3, 3)
+const POND_RECT := Rect2i(14, 2, 4, 3)
+const FIELD_RECT := Rect2i(6, 8, 7, 5)
+const PLAYER_START := Vector2i(3, 5)
+
+var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
+var energy := GameData.BASE_MAX_ENERGY
+var energy_timer := 0.0
+var xp := 0
+var level := 1
+var inventory := {}        # 예: {"turnip": 3}
+var selected_seed := "turnip"
+var time_scale := 1.0      # 테스트용 빨리 감기 (1배 또는 60배)
+var tiles := {}            # Vector2i -> 칸 정보 Dictionary
+
+var _last_tick_unix := 0.0
+var _autosave_timer := 0.0
+
+
+func _ready() -> void:
+	if not load_game():
+		new_game()
+		_last_tick_unix = Time.get_unix_time_from_system()
+
+
+func _process(_delta: float) -> void:
+	# 현실 시계를 기준으로 시간을 흘려요. 앱이 잠깐 멈췄다 돌아와도(폰 백그라운드) 그만큼 흘러요.
+	var now := Time.get_unix_time_from_system()
+	var real_dt: float = clamp(now - _last_tick_unix, 0.0, GameData.MAX_OFFLINE_SECONDS)
+	_last_tick_unix = now
+	if real_dt > 5.0:
+		_advance(real_dt)  # 꺼둔/멈춘 시간은 빨리 감기 배율을 곱하지 않아요
+		if real_dt >= 60.0:
+			message.emit("자리를 비운 동안 %d일이 지났어요" % int(real_dt / GameData.SECONDS_PER_DAY))
+	else:
+		_advance(real_dt * time_scale)
+
+	_autosave_timer += real_dt
+	if _autosave_timer >= AUTOSAVE_SECONDS:
+		_autosave_timer = 0.0
+		save_game()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED \
+			or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		save_game()
+
+
+# ---------------- 시간 ----------------
+
+func _advance(seconds: float) -> void:
+	total_seconds += seconds
+
+	# 에너지 자동 충전
+	var max_e := max_energy()
+	if energy >= max_e:
+		energy_timer = 0.0
+	else:
+		energy_timer += seconds
+		var gained := int(energy_timer / GameData.ENERGY_REGEN_SECONDS)
+		if gained > 0:
+			energy = min(max_e, energy + gained)
+			energy_timer -= gained * GameData.ENERGY_REGEN_SECONDS
+
+	# 작물 성장: 물을 준 작물만 자라요.
+	# [임시 결정] 다 자란 작물은 시들지 않고 수확할 때까지 기다려요.
+	for t in tiles.values():
+		if t.crop != "" and t.watered:
+			var grow: float = GameData.CROPS[t.crop].grow_seconds
+			t.elapsed = min(grow, t.elapsed + seconds)
+
+
+func day_index() -> int:
+	return int(total_seconds / GameData.SECONDS_PER_DAY)
+
+
+func date_info() -> Dictionary:
+	var d := day_index()
+	var day_of_year := d % 360
+	var month := (GameData.START_MONTH - 1 + day_of_year / GameData.DAYS_PER_MONTH) % 12 + 1
+	var start_offset := (GameData.START_MONTH - 1) * GameData.DAYS_PER_MONTH
+	return {
+		"year": 1 + (d + start_offset) / 360,
+		"month": month,
+		"day": day_of_year % GameData.DAYS_PER_MONTH + 1,
+		"season": GameData.season_of_month(month),
+	}
+
+
+func current_season() -> String:
+	return date_info().season
+
+
+# ---------------- 에너지, 경험치 ----------------
+
+func max_energy() -> int:
+	return GameData.BASE_MAX_ENERGY + (level - 1) * GameData.MAX_ENERGY_PER_LEVEL
+
+
+func try_spend(cost: int) -> bool:
+	if energy < cost:
+		message.emit("에너지가 부족해요 (%d 필요). 요리를 하거나 조금 쉬어요." % cost)
+		return false
+	energy -= cost
+	return true
+
+
+func add_xp(amount: int) -> void:
+	xp += amount
+	while level < GameData.MAX_LEVEL and xp >= GameData.LEVEL_XP[level]:
+		level += 1
+		energy = max_energy()  # 레벨업 보상: 에너지 가득 + 최대치 증가
+		var unlock: String = GameData.LEVEL_UNLOCK_TEXT.get(level, "")
+		message.emit("레벨 업! Lv.%d  %s" % [level, unlock])
+
+
+func xp_progress() -> Vector2:
+	## x = 이번 레벨에서 모은 경험치, y = 다음 레벨까지 필요한 양. 최고 레벨이면 y = 0
+	if level >= GameData.MAX_LEVEL:
+		return Vector2(1, 0)
+	var start: int = GameData.LEVEL_XP[level - 1]
+	return Vector2(xp - start, GameData.LEVEL_XP[level] - start)
+
+
+# ---------------- 밭과 행동 ----------------
+
+func get_tile(p: Vector2i):
+	return tiles.get(p)
+
+
+func is_blocked(p: Vector2i) -> bool:
+	var t = tiles.get(p)
+	if t == null:
+		return true
+	return t.ground in ["fence", "water", "house"] or t.obstacle != ""
+
+
+func is_ready(t: Dictionary) -> bool:
+	return t.crop != "" and t.elapsed >= GameData.CROPS[t.crop].grow_seconds
+
+
+func act_on_tile(p: Vector2i) -> void:
+	## 칸을 누르면 상황에 맞는 행동을 하나 해요: 치우기 > 수확 > 물 주기 > 심기
+	var t = tiles.get(p)
+	if t == null:
+		return
+	if t.obstacle != "":
+		var ob: Dictionary = GameData.OBSTACLES[t.obstacle]
+		if try_spend(ob.cost):
+			message.emit("%s 치움 (에너지 -%d)" % [ob.name, ob.cost])
+			t.obstacle = ""
+			t.ground = "soil"  # 치운 자리는 새 밭이 돼요
+			add_xp(ob.xp)
+		return
+	if t.ground != "soil":
+		return
+	if t.crop != "":
+		var crop: Dictionary = GameData.CROPS[t.crop]
+		if is_ready(t):
+			if try_spend(GameData.HARVEST_COST):
+				inventory[t.crop] = inventory.get(t.crop, 0) + 1
+				message.emit("%s 수확! (+%d 경험치)" % [crop.name, crop.xp])
+				t.crop = ""
+				t.elapsed = 0.0
+				t.watered = false
+				add_xp(crop.xp)
+		elif not t.watered:
+			if try_spend(GameData.WATER_COST):
+				t.watered = true
+				add_xp(GameData.WATER_XP)
+		else:
+			var left := int(ceil(crop.grow_seconds - t.elapsed))
+			message.emit("%s 자라는 중... %d분 %d초 남음" % [crop.name, left / 60, left % 60])
+		return
+	_plant(t)
+
+
+func _plant(t: Dictionary) -> void:
+	var crop: Dictionary = GameData.CROPS[selected_seed]
+	if level < crop.unlock_level:
+		message.emit("%s 씨앗은 Lv.%d 부터 심을 수 있어요" % [crop.name, crop.unlock_level])
+		return
+	if not (current_season() in crop.seasons):
+		var names := []
+		for s in crop.seasons:
+			names.append(GameData.SEASON_NAMES[s])
+		message.emit("%s 는 %s 에만 심을 수 있어요" % [crop.name, ", ".join(names)])
+		return
+	if try_spend(crop.plant_cost):
+		t.crop = selected_seed
+		t.elapsed = 0.0
+		t.watered = false
+		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
+		add_xp(1)
+
+
+func cook(recipe_id: String) -> void:
+	var r: Dictionary = GameData.RECIPES[recipe_id]
+	for item in r.needs:
+		if inventory.get(item, 0) < r.needs[item]:
+			message.emit("%s 를 만들려면 %s %d개가 필요해요" % [r.name, GameData.CROPS[item].name, r.needs[item]])
+			return
+	if energy >= max_energy():
+		message.emit("에너지가 이미 가득 찼어요")
+		return
+	for item in r.needs:
+		inventory[item] -= r.needs[item]
+	energy = min(max_energy(), energy + r.energy)
+	message.emit("%s 냠냠! 에너지 +%d" % [r.name, r.energy])
+	add_xp(r.xp)
+
+
+# ---------------- 새 게임 ----------------
+
+func new_game() -> void:
+	total_seconds = 0.0
+	level = 1
+	xp = 0
+	energy = max_energy()
+	energy_timer = 0.0
+	inventory = {}
+	selected_seed = "turnip"
+	tiles = {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026  # 항상 같은 지도가 나오도록 고정
+	for y in MAP_H:
+		for x in MAP_W:
+			var p := Vector2i(x, y)
+			var ground := "grass"
+			if x == 0 or y == 0 or x == MAP_W - 1 or y == MAP_H - 1:
+				ground = "fence"
+			elif HOUSE_RECT.has_point(p):
+				ground = "house"
+			elif POND_RECT.has_point(p):
+				ground = "water"
+			elif FIELD_RECT.has_point(p):
+				ground = "soil"
+			elif (x == 3 and y >= 4 and y <= 10) or (y == 10 and x >= 3 and x < FIELD_RECT.position.x):
+				ground = "path"
+			var obstacle := ""
+			if ground == "grass":
+				# 아래쪽(개척 구역)은 장애물이 많고, 위쪽은 조금만
+				var chance := 0.45 if y >= 15 else 0.06
+				if rng.randf() < chance:
+					var r := rng.randf()
+					obstacle = "weed" if r < 0.6 else ("stump" if r < 0.85 else "rock")
+			tiles[p] = {"ground": ground, "obstacle": obstacle, "crop": "", "elapsed": 0.0, "watered": false}
+	save_game()
+
+
+# ---------------- 저장/불러오기 ----------------
+
+func save_game() -> void:
+	var tile_list := []
+	for p in tiles:
+		var t: Dictionary = tiles[p]
+		tile_list.append([p.x, p.y, t.ground, t.obstacle, t.crop, t.elapsed, t.watered])
+	var data := {
+		"version": SAVE_VERSION,
+		"saved_at": Time.get_unix_time_from_system(),
+		"total_seconds": total_seconds,
+		"energy": energy,
+		"energy_timer": energy_timer,
+		"xp": xp,
+		"level": level,
+		"inventory": inventory,
+		"selected_seed": selected_seed,
+		"tiles": tile_list,
+	}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data))
+
+
+func load_game() -> bool:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return false
+	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if typeof(data) != TYPE_DICTIONARY or int(data.get("version", 0)) != SAVE_VERSION:
+		return false
+	total_seconds = float(data.total_seconds)
+	energy = int(data.energy)
+	energy_timer = float(data.energy_timer)
+	xp = int(data.xp)
+	level = int(data.level)
+	selected_seed = str(data.selected_seed)
+	inventory = {}
+	for k in data.inventory:
+		inventory[k] = int(data.inventory[k])
+	tiles = {}
+	for row in data.tiles:
+		tiles[Vector2i(int(row[0]), int(row[1]))] = {
+			"ground": str(row[2]), "obstacle": str(row[3]), "crop": str(row[4]),
+			"elapsed": float(row[5]), "watered": bool(row[6]),
+		}
+	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.
+	_last_tick_unix = float(data.saved_at)
+	return true
+
+
+func reset_game() -> void:
+	new_game()
+	_last_tick_unix = Time.get_unix_time_from_system()
+	message.emit("새 게임을 시작했어요")

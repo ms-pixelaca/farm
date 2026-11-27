@@ -1,0 +1,69 @@
+extends RefCounted
+## 게임 밸런스 숫자를 한곳에 모아 둔 파일이에요.
+## 여기 숫자만 바꿔도 게임이 바로 달라져요. [임시] 표시는 기획서에서 아직 정하지 않아 임시로 넣은 값이에요.
+
+# ---------- 시간 ----------
+const SECONDS_PER_DAY := 60.0      # 현실 1분 = 게임 1일
+const DAYS_PER_MONTH := 30         # 한 달은 30일
+const START_MONTH := 3             # 새 게임은 봄(3월 1일)부터 시작
+const SEASON_NAMES := {"spring": "봄", "summer": "여름", "autumn": "가을", "winter": "겨울"}
+const MAX_OFFLINE_SECONDS := 60.0 * 60.0 * 24.0 * 7.0  # [임시] 앱을 꺼둔 시간은 최대 7일까지만 반영
+
+# ---------- 에너지 ----------
+const BASE_MAX_ENERGY := 100
+const MAX_ENERGY_PER_LEVEL := 10   # [임시] 레벨이 오를 때마다 최대치 +10
+const ENERGY_REGEN_SECONDS := 30.0 # [임시] 현실 30초마다 에너지 1 충전
+const WATER_COST := 1              # [임시] 물 주기
+const HARVEST_COST := 1            # [임시] 수확
+const WATER_XP := 1
+
+# ---------- 장애물 (기획서: 잡초 1, 그루터기 3, 바위 5) ----------
+const OBSTACLES := {
+	"weed": {"name": "잡초", "cost": 1, "xp": 1},
+	"stump": {"name": "그루터기", "cost": 3, "xp": 3},
+	"rock": {"name": "바위", "cost": 5, "xp": 5},
+}
+
+# ---------- 작물 [임시: 종류, 시간, 에너지 모두 임시값] ----------
+# grow_seconds 는 현실 시간(초). 물을 한 번 주면 그때부터 자라요.
+const CROPS := {
+	"turnip": {
+		"name": "순무", "grow_seconds": 120.0, "seasons": ["spring", "autumn"],
+		"plant_cost": 1, "xp": 6, "unlock_level": 1,
+	},
+	"potato": {
+		"name": "감자", "grow_seconds": 300.0, "seasons": ["spring", "summer"],
+		"plant_cost": 3, "xp": 15, "unlock_level": 2,
+	},
+	"pumpkin": {
+		"name": "호박", "grow_seconds": 900.0, "seasons": ["summer", "autumn"],
+		"plant_cost": 5, "xp": 40, "unlock_level": 3,
+	},
+}
+const CROP_ORDER := ["turnip", "potato", "pumpkin"]
+
+# ---------- 레벨 [임시] ----------
+# LEVEL_XP[i] = (i+1) 레벨이 되기 위해 필요한 누적 경험치
+const LEVEL_XP := [0, 30, 80, 160, 300]
+const MAX_LEVEL := 5
+const LEVEL_UNLOCK_TEXT := {
+	2: "감자 씨앗 해금!",
+	3: "호박 씨앗 해금! (여름부터 심을 수 있어요)",
+	4: "새 땅 개척 준비 완료 (확장 맵은 다음 버전에서)",
+	5: "최고 레벨 달성!",
+}
+
+# ---------- 요리 (첫 버전은 1종) ----------
+const RECIPES := {
+	"turnip_soup": {"name": "순무 수프", "needs": {"turnip": 3}, "energy": 30, "xp": 5},
+}
+
+
+static func season_of_month(month: int) -> String:
+	if month >= 3 and month <= 5:
+		return "spring"
+	if month >= 6 and month <= 8:
+		return "summer"
+	if month >= 9 and month <= 11:
+		return "autumn"
+	return "winter"
