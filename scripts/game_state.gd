@@ -6,13 +6,12 @@ signal message(text: String)
 
 const GameData = preload("res://scripts/game_data.gd")
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 2  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
+const SAVE_VERSION := 3  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
 const AUTOSAVE_SECONDS := 10.0
 
 const MAP_W := 18
 const MAP_H := 18
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
-const POND_RECT := Rect2i(11, 2, 4, 3)
 const FIELD_RECT := Rect2i(7, 7, 5, 4)
 const PLAYER_START := Vector2i(5, 5)
 
@@ -245,8 +244,6 @@ func new_game() -> void:
 				ground = "forest"  # 테두리는 숲 (지나갈 수 없음)
 			elif HOUSE_RECT.has_point(p):
 				ground = "house"
-			elif POND_RECT.has_point(p):
-				ground = "water"
 			elif FIELD_RECT.has_point(p):
 				ground = "soil"
 			elif (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10):

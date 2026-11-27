@@ -421,6 +421,16 @@ def reset(c):
 
 badge("icon_reset", rgba("#c9a8f0"), rgba("#8a64c8"), reset)
 
+
+def bag(c):
+    c.rrect((24, 34, 72, 78), 12, rgba("#e0a060"), rgba("#b8743c"))
+    c.rrect((24, 34, 72, 50), 10, rgba("#c98648"), rgba("#a8642c"), shine=False)
+    c.line([(36, 34), (38, 22), (58, 22), (60, 34)], OUTLINE, 3)
+    c.rrect((43, 46, 53, 56), 3, rgba("#ffd968"), shine=False)
+
+
+badge("icon_bag", rgba("#c9e88a"), rgba("#7cb84a"), bag)
+
 # 말풍선 (다 자란 작물 위)
 c = Canvas(80, 92)
 c.poly([(32, 70), (48, 70), (40, 86)], (255, 255, 255, 255), outline=rgba("#6a5040"), width=2, shine=False)

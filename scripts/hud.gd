@@ -11,7 +11,8 @@ var _level_label: Label
 var _xp_bar: ProgressBar
 var _energy_label: Label
 var _energy_bar: ProgressBar
-var _bag_label: Label
+var _bag_layer: Control
+var _bag_counts := {}
 var _toast: Label
 var _toast_time := 0.0
 var _seed_buttons := {}
@@ -88,12 +89,14 @@ func _ready() -> void:
 	seed_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	seed_row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
 
-	# ----- 왼쪽 아래: 가방 -----
-	var bag_pill := _pill(root, Color(0.18, 0.12, 0.08, 0.6))
-	_bag_label = Label.new()
-	bag_pill.add_child(_bag_label)
-	bag_pill.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bag_pill.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+	# ----- 오른쪽 아래: 가방 버튼 -----
+	var bag_btn := _round_button(root, "res://assets/art/icon_bag.png", "가방")
+	bag_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bag_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bag_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	bag_btn.pressed.connect(func(): _set_bag_open(not _bag_layer.visible))
+
+	_build_bag_window(root)
 
 	GameState.message.connect(show_message)
 	show_message("칸을 누르거나, 방향키 + 스페이스로 농사를 지어요")
@@ -115,10 +118,9 @@ func _process(delta: float) -> void:
 	_energy_label.text = "%d/%d" % [GameState.energy, max_e]
 	_energy_bar.value = float(GameState.energy) / max_e
 
-	var bag := []
-	for id in GameData.CROP_ORDER:
-		bag.append("%s %d" % [GameData.CROPS[id].name, GameState.inventory.get(id, 0)])
-	_bag_label.text = "가방  " + "  ".join(bag)
+	if _bag_layer.visible:
+		for id in _bag_counts:
+			_bag_counts[id].text = "x%d" % GameState.inventory.get(id, 0)
 
 	var season := GameState.current_season()
 	for id in _seed_buttons:
@@ -142,6 +144,85 @@ func _process(delta: float) -> void:
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast.modulate.a = clamp(_toast_time, 0.0, 1.0)
+
+
+func _build_bag_window(root: Control) -> void:
+	## 가방(인벤토리) 창. 뒤쪽 어두운 곳을 누르거나 X 를 누르면 닫혀요.
+	_bag_layer = Control.new()
+	root.add_child(_bag_layer)
+	_bag_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_bag_layer.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.35)
+	_bag_layer.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			_set_bag_open(false))
+
+	var win := PanelContainer.new()
+	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 5, 28)
+	sb.set_content_margin_all(24)
+	win.add_theme_stylebox_override("panel", sb)
+	_bag_layer.add_child(win)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	win.add_child(box)
+
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := Label.new()
+	title.text = "가방"
+	title.add_theme_font_size_override("font_size", 32)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close := Button.new()
+	close.text = "X"
+	close.focus_mode = Control.FOCUS_NONE
+	close.custom_minimum_size = Vector2(56, 56)
+	var cs := _round_style(Color("#ff7a6a"), Color.WHITE, 4, 28)
+	for st in ["normal", "hover", "pressed"]:
+		close.add_theme_stylebox_override(st, cs)
+	close.pressed.connect(func(): _set_bag_open(false))
+	head.add_child(close)
+
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	box.add_child(grid)
+	# 작물 칸 + 앞으로 늘어날 빈칸 (총 8칸)
+	for i in 8:
+		var slot := PanelContainer.new()
+		slot.custom_minimum_size = Vector2(124, 124)
+		slot.add_theme_stylebox_override("panel", _round_style(Color("#f3dfb8"), Color("#c49a68"), 3, 18))
+		grid.add_child(slot)
+		if i < GameData.CROP_ORDER.size():
+			var id: String = GameData.CROP_ORDER[i]
+			var icon := TextureRect.new()
+			icon.texture = load("res://assets/art/item_%s.png" % id)
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			slot.add_child(icon)
+			var count := Label.new()
+			count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+			slot.add_child(count)
+			_bag_counts[id] = count
+	var hint := Label.new()
+	hint.text = "순무 3개로 순무 수프를 만들 수 있어요"
+	hint.add_theme_font_size_override("font_size", 18)
+	hint.add_theme_color_override("font_color", INK)
+	hint.add_theme_constant_override("outline_size", 0)
+	box.add_child(hint)
+
+	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	win.grow_vertical = Control.GROW_DIRECTION_BOTH
+	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+
+
+func _set_bag_open(open: bool) -> void:
+	_bag_layer.visible = open
 
 
 func show_message(text: String) -> void:

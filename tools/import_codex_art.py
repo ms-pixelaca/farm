@@ -129,19 +129,34 @@ tile.save(OUT / "tile_grass2.png")
 print("tile_grass", tile.size)
 
 # ---------------- 집 ----------------
+# 집 벽 아래 모서리선이 2:1 쿼터뷰보다 완만하게 그려져 있어서, 가로를 살짝 줄여 2:1 에 맞춰요.
+# (Codex 에서 2:1 로 다시 그려 주면 이 보정은 거의 0 이 돼요)
 im = load_clean("house_lv1.png")
+a = im.getchannel("A").load()
 bb = solid_bbox(im)
 x0, y0, x1, y1 = bb
-base_w = x1 - x0
-scale = (384 * 0.86 * X2) / base_w
-# 가장 아래 불투명 점(앞 모서리)의 x
-a = im.getchannel("A").load()
-row = [x for x in range(x0, x1) if a[x, y1 - 2] > 200]
-front_x = sum(row) / len(row) if row else (x0 + x1) / 2
-center = (front_x, y1 - base_w / 4)  # 바닥 마름모의 중심
-house = place(im, 384 * X2, 384 * X2, (192 * X2, 272 * X2), center, scale)
+
+
+def base_y(x):
+    ys = [y for y in range(y0, y1) if a[x, y] > 200]
+    return max(ys) if ys else None
+
+
+xs = [x for x in range(x0 + 4, x1 - 4, 4) if base_y(x) is not None]
+front_x = max(xs, key=lambda x: base_y(x))
+front_y = base_y(front_x)
+left_x, right_x = xs[0], xs[-1]
+# 왼쪽 벽 바닥선 기울기 (문 계단 같은 튀어나온 부분을 피하려고 왼쪽 벽으로 재요)
+mid_l = (left_x + front_x) // 2
+slope = (front_y - base_y(mid_l)) / (front_x - mid_l)
+# 너무 홀쭉해지지 않게 보정은 최대 20% 까지만
+squash = max(0.8, min(1.0, slope / 0.5))
+house_src = im.resize((round(im.size[0] * squash), im.size[1]), Image.LANCZOS)
+FOOT = 0.9  # 3x3 칸 바닥의 90% 를 차지
+scale = (384 * FOOT * X2) / ((right_x - left_x) * squash)
+house = place(house_src, 384 * X2, 384 * X2, (192 * X2, (272 + 96 * FOOT) * X2), (front_x * squash, front_y), scale)
 house.save(OUT / "house.png")
-print("house", house.size)
+print("house", house.size, "slope", round(slope, 3), "squash", round(squash, 3))
 
 # ---------------- 순무 (5단계) ----------------
 im = load_clean("turnip.png")
@@ -149,7 +164,7 @@ runs = split_frames(im, 5)
 # 첫 단계 흙더미 폭으로 크기를 정해요
 part0 = im.crop((runs[0][0], 0, runs[0][1], im.size[1]))
 bb0 = solid_bbox(part0)
-scale = (92 * X2) / (bb0[2] - bb0[0])
+scale = (84 * X2) / (bb0[2] - bb0[0])
 FR = 128 * X2
 sheet = Image.new("RGBA", (FR * 5, FR), (0, 0, 0, 0))
 for i, (x0, x1) in enumerate(runs):
