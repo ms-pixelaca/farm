@@ -12,6 +12,12 @@ var facing := Vector2i(1, 0)          # 바라보는 칸 방향 (격자)
 var looks_back := false               # 화면 위쪽으로 걸으면 뒷모습
 var flip := false                     # 화면 왼쪽으로 걸으면 좌우 반전
 var hop := 0.0                        # 걸을 때 콩콩 뛰는 높이
+var anim := "idle_front"              # 지금 동작 (assets/art/otter_<anim>.png)
+var anim_frame := 0
+
+const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "hoe_front": 12.0}
+var _anim_time := 0.0
+var _action_time := 0.0               # 0보다 크면 괭이질 같은 동작 중
 
 var _target := Vector2i(-1, -1)
 var _has_target := false
@@ -69,7 +75,7 @@ func _process(delta: float) -> void:
 		if to_goal.length() <= REACH:
 			_face(to_goal)
 			_has_target = false
-			GameState.act_on_tile(_target)
+			_act(_target)
 		else:
 			dir = to_goal.normalized()
 
@@ -89,10 +95,10 @@ func _process(delta: float) -> void:
 		_walk_time = 0.0
 
 	if Input.is_action_just_pressed("act"):
-		GameState.act_on_tile(facing_tile())
+		_act(facing_tile())
 
 	position = Iso.to_screen(grid_pos)
-	hop = absf(sin(_walk_time * 12.0)) * 6.0 if _walk_time > 0.0 else 0.0
+	_update_anim(delta, dir)
 	farm.cursor_tile = _target if _has_target else facing_tile()
 
 
@@ -120,3 +126,38 @@ func _face(g: Vector2) -> void:
 		looks_back = s.y < 0.0
 	if absf(s.x) > 0.01:
 		flip = s.x < 0.0
+
+
+func _act(tile: Vector2i) -> void:
+	# 장애물 치우기나 씨앗 심기는 괭이질 동작을 보여 줘요
+	var t = GameState.get_tile(tile)
+	if t != null and (t.obstacle != "" or (t.ground == "soil" and t.crop == "")):
+		_action_time = 5.0 / ANIM_FPS.hoe_front
+		_anim_time = 0.0
+		flip = Iso.to_screen(Vector2(tile) + Vector2(0.5, 0.5)).x < position.x
+	GameState.act_on_tile(tile)
+
+
+func _update_anim(delta: float, dir: Vector2) -> void:
+	var next := anim
+	hop = 0.0
+	if _action_time > 0.0:
+		_action_time -= delta
+		next = "hoe_front"
+	elif dir != Vector2.ZERO:
+		var s := Iso.to_screen(dir)
+		if looks_back:
+			next = "idle_back"  # 뒷모습 걷기 그림이 생기기 전까지는 뒷모습 + 콩콩
+			hop = absf(sin(_walk_time * 12.0)) * 6.0
+		elif absf(s.x) > absf(s.y) * 2.0:
+			next = "walk_side"
+		else:
+			next = "walk_front"
+	else:
+		next = "idle_back" if looks_back else "idle_front"
+	if next != anim:
+		anim = next
+		_anim_time = 0.0
+	_anim_time += delta
+	var fps: float = ANIM_FPS[anim] * (2.5 if anim == "idle_back" and dir != Vector2.ZERO else 1.0)
+	anim_frame = int(_anim_time * fps)

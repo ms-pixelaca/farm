@@ -16,7 +16,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_path", "tile_water",
 			"house", "tree", "bush", "weed", "stump", "rock", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_front", "otter_back"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_hoe_front"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 
 
@@ -62,7 +62,7 @@ func _draw() -> void:
 		match it[1]:
 			"house":
 				var hc := Iso.to_screen(Vector2(GameState.HOUSE_RECT.position) + Vector2(GameState.HOUSE_RECT.size) * 0.5)
-				draw_texture(_tex.house, hc - Vector2(192, 246))
+				draw_texture_rect(_tex.house, Rect2(hc - Vector2(192, 272), Vector2(384, 384)), false)
 			"player":
 				_draw_player()
 			_:
@@ -81,7 +81,9 @@ func _draw_ground(p: Vector2i) -> void:
 			tex = _tex.tile_water
 		_:
 			tex = _tex.tile_grass if (p.x * 7 + p.y * 13) % 3 else _tex.tile_grass2
-	draw_texture(tex, Iso.to_screen(Vector2(p)) - Vector2(64, 0))
+	# Codex 그림은 2배 크기라서 절반으로 그려요
+	var size := tex.get_size() * (0.5 if tex.get_width() > 200 else 1.0)
+	draw_texture_rect(tex, Rect2(Iso.to_screen(Vector2(p)) - Vector2(64, 0), size), false)
 
 
 func _draw_tile_object(p: Vector2i) -> void:
@@ -106,8 +108,15 @@ func _draw_tile_object(p: Vector2i) -> void:
 		stage = 2
 	elif progress > 0.0:
 		stage = 1
-	draw_texture_rect_region(_tex["crop_" + t.crop], Rect2(c - Vector2(48, 80), Vector2(96, 96)),
-			Rect2(stage * 96, 0, 96, 96))
+	var sheet: Texture2D = _tex["crop_" + t.crop]
+	if sheet.get_height() > 200:
+		# Codex 그림: 5단계(마지막은 시든 모습), 칸 256(2배), 밑동 (64,108)
+		draw_texture_rect_region(sheet, Rect2(c - Vector2(64, 108), Vector2(128, 128)),
+				Rect2(stage * 256, 0, 256, 256))
+	else:
+		# 임시 그림: 4단계, 칸 96, 밑동 (48,80)
+		draw_texture_rect_region(sheet, Rect2(c - Vector2(48, 80), Vector2(96, 96)),
+				Rect2(stage * 96, 0, 96, 96))
 	var bob := sin(_time * 3.0 + p.x) * 4.0
 	if stage == 3:
 		# 다 자란 작물 위 말풍선
@@ -119,12 +128,12 @@ func _draw_tile_object(p: Vector2i) -> void:
 
 
 func _draw_player() -> void:
-	var tex: Texture2D = _tex.otter_back if player.looks_back else _tex.otter_front
+	# 해달 시트: 프레임 320x320(2배) -> 화면에 160x160, 발 위치 (80,148)
+	var tex: Texture2D = _tex["otter_" + player.anim]
+	var frames := int(tex.get_width() / 320)
+	var frame: int = player.anim_frame % frames
+	var src := Rect2(frame * 320, 0, 320, 320)
 	var hop: float = player.hop
-	var pos: Vector2 = player.position + Vector2(-48, -104 - hop)
-	if player.flip:
-		draw_set_transform(player.position + Vector2(0, -hop), 0.0, Vector2(-1, 1))
-		draw_texture(tex, Vector2(-48, -104))
-		draw_set_transform(Vector2.ZERO)
-	else:
-		draw_texture(tex, pos)
+	draw_set_transform(player.position + Vector2(0, -hop), 0.0, Vector2(-1 if player.flip else 1, 1))
+	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), src)
+	draw_set_transform(Vector2.ZERO)

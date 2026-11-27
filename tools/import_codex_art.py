@@ -1,0 +1,164 @@
+"""Codex 가 만든 원본 그림(art_src/codex)을 게임용 크기로 잘라서 assets/art 에 넣어요.
+
+실행: python3 tools/import_codex_art.py
+- 투명 배경의 옅은 얼룩과 가장자리 색 번짐을 지워요.
+- 시트(한 장에 여러 동작)는 빈 세로줄을 기준으로 프레임을 나눠요.
+- 모든 결과물은 "2배 크기"로 저장해요. 게임은 절반 크기로 그려요.
+"""
+from pathlib import Path
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "art_src" / "codex"
+OUT = ROOT / "assets" / "art"
+X2 = 2  # 저장 배율
+
+
+def load_clean(name):
+    im = Image.open(SRC / name).convert("RGBA")
+    px = im.load()
+    w, h = im.size
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a < 24:
+                px[x, y] = (0, 0, 0, 0)
+            elif a < 200 and max(r, g, b) > 150 and (r - b > 60 or g - b > 60):
+                # 밝은 노랑/빨강 번짐 (반투명 가장자리) 제거
+                px[x, y] = (0, 0, 0, 0)
+    return im
+
+
+def solid_bbox(im, thr=200):
+    return im.getchannel("A").point(lambda v: 255 if v > thr else 0).getbbox()
+
+
+def split_frames(im, count):
+    """빈 세로줄로 프레임을 나눠요. 결과는 원본 이미지 위 x 범위 목록."""
+    a = im.getchannel("A").point(lambda v: 255 if v > 60 else 0)
+    w, h = im.size
+    filled = [a.crop((x, 0, x + 1, h)).getbbox() is not None for x in range(w)]
+    runs, start = [], None
+    for x, f in enumerate(filled + [False]):
+        if f and start is None:
+            start = x
+        elif not f and start is not None:
+            runs.append([start, x])
+            start = None
+    # 너무 작은 조각(반짝이 등)은 가까운 프레임에 붙여요
+    while len(runs) > count:
+        gaps = [(runs[i + 1][0] - runs[i][1], i) for i in range(len(runs) - 1)]
+        _, i = min(gaps)
+        runs[i][1] = runs[i + 1][1]
+        del runs[i + 1]
+    if len(runs) != count:
+        # 실패하면 같은 폭으로 나눠요
+        step = w / count
+        runs = [[int(i * step), int((i + 1) * step)] for i in range(count)]
+    return runs
+
+
+def feet_center_x(im, box):
+    """몸 아래쪽(발) 부분의 가운데 x."""
+    x0, y0, x1, y1 = box
+    band = im.crop((x0, y1 - (y1 - y0) // 7, x1, y1))
+    bb = solid_bbox(band)
+    if bb is None:
+        return (x0 + x1) / 2
+    return x0 + (bb[0] + bb[2]) / 2
+
+
+def place(frame_img, frame_w, frame_h, anchor, src_anchor, scale):
+    """src_anchor 가 anchor 위치에 오도록 scale 해서 프레임에 붙여요 (모두 2배 크기 기준)."""
+    sw, sh = frame_img.size
+    small = frame_img.resize((max(1, round(sw * scale)), max(1, round(sh * scale))), Image.LANCZOS)
+    canvas = Image.new("RGBA", (frame_w, frame_h), (0, 0, 0, 0))
+    ox = round(anchor[0] - src_anchor[0] * scale)
+    oy = round(anchor[1] - src_anchor[1] * scale)
+    canvas.paste(small, (ox, oy), small)
+    return canvas
+
+
+# ---------------- 해달 ----------------
+OTTER_FRAME = (160 * X2, 160 * X2)
+OTTER_ANCHOR = (80 * X2, 148 * X2)
+OTTER_HEIGHT = 118 * X2  # 모자 끝부터 발까지
+
+
+def otter_sheet(src, out, count):
+    im = load_clean(src)
+    frames = []
+    runs = split_frames(im, count)
+    # 시트마다 첫 프레임(편한 자세)의 키를 기준으로 크기를 맞춰요
+    bb0 = solid_bbox(im.crop((runs[0][0], 0, runs[0][1], im.size[1])))
+    scale = OTTER_HEIGHT / (bb0[3] - bb0[1])
+    for x0, x1 in runs:
+        part = im.crop((x0, 0, x1, im.size[1]))
+        bb = solid_bbox(part)
+        cx = feet_center_x(part, bb)
+        frames.append(place(part, *OTTER_FRAME, OTTER_ANCHOR, (cx, bb[3]), scale))
+    sheet = Image.new("RGBA", (OTTER_FRAME[0] * count, OTTER_FRAME[1]), (0, 0, 0, 0))
+    for i, f in enumerate(frames):
+        sheet.paste(f, (i * OTTER_FRAME[0], 0))
+    sheet.save(OUT / out)
+    print(out, sheet.size, "frames", count)
+
+
+otter_sheet("otter_idle_front.png", "otter_idle_front.png", 4)
+otter_sheet("otter_idle_back.png", "otter_idle_back.png", 4)
+otter_sheet("otter_walk_front.png", "otter_walk_front.png", 6)
+otter_sheet("otter_walk_side.png", "otter_walk_side.png", 6)
+otter_sheet("otter_hoe_front.png", "otter_hoe_front.png", 5)
+
+# ---------------- 잔디 칸 ----------------
+# 위쪽 마름모가 정확히 256x128(2배) 이 되도록 맞추고, 옆면 두께는 원본 비율 그대로
+im = load_clean("grass_spring_1.png")
+bb = solid_bbox(im)
+x0, y0, x1, y1 = bb
+w = x1 - x0
+# 왼쪽 끝 세로줄에서 마름모 왼쪽 꼭짓점 높이를 찾아요
+a = im.getchannel("A").load()
+col = [y for y in range(y0, y1) if a[x0 + 3, y] > 200]
+left_corner_y = min(col) if col else y0 + w / 4  # 왼쪽 끝 줄의 가장 위 = 마름모 왼쪽 꼭짓점
+diamond_h = 2 * (left_corner_y - y0)
+sx = 128 * X2 / w
+sy = 64 * X2 / diamond_h
+tile = im.crop(bb).resize((128 * X2, round((y1 - y0) * sy)), Image.LANCZOS)
+tile.save(OUT / "tile_grass.png")
+tile.save(OUT / "tile_grass2.png")
+print("tile_grass", tile.size)
+
+# ---------------- 집 ----------------
+im = load_clean("house_lv1.png")
+bb = solid_bbox(im)
+x0, y0, x1, y1 = bb
+base_w = x1 - x0
+scale = (384 * 0.86 * X2) / base_w
+# 가장 아래 불투명 점(앞 모서리)의 x
+a = im.getchannel("A").load()
+row = [x for x in range(x0, x1) if a[x, y1 - 2] > 200]
+front_x = sum(row) / len(row) if row else (x0 + x1) / 2
+center = (front_x, y1 - base_w / 4)  # 바닥 마름모의 중심
+house = place(im, 384 * X2, 384 * X2, (192 * X2, 272 * X2), center, scale)
+house.save(OUT / "house.png")
+print("house", house.size)
+
+# ---------------- 순무 (5단계) ----------------
+im = load_clean("turnip.png")
+runs = split_frames(im, 5)
+# 첫 단계 흙더미 폭으로 크기를 정해요
+part0 = im.crop((runs[0][0], 0, runs[0][1], im.size[1]))
+bb0 = solid_bbox(part0)
+scale = (92 * X2) / (bb0[2] - bb0[0])
+FR = 128 * X2
+sheet = Image.new("RGBA", (FR * 5, FR), (0, 0, 0, 0))
+for i, (x0, x1) in enumerate(runs):
+    part = im.crop((x0, 0, x1, im.size[1]))
+    bb = solid_bbox(part)
+    f = place(part, FR, FR, (64 * X2, 108 * X2), ((bb[0] + bb[2]) / 2, bb[3]), scale)
+    sheet.paste(f, (i * FR, 0))
+    if i == 3:
+        item = place(part, FR, FR, (64 * X2, 116 * X2), ((bb[0] + bb[2]) / 2, bb[3]), scale * 1.15)
+        item.save(OUT / "item_turnip.png")
+sheet.save(OUT / "crop_turnip.png")
+print("crop_turnip", sheet.size)

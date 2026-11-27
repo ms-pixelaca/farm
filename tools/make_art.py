@@ -15,6 +15,9 @@ S = 4  # 슈퍼샘플링 배율
 
 OUTLINE = (74, 46, 34, 255)
 
+# Codex 가 만든 진짜 그림으로 바뀐 것들 (tools/import_codex_art.py 가 만들어요). 여기서는 덮어쓰지 않아요.
+FROM_CODEX = {"tile_grass", "tile_grass2", "house", "crop_turnip", "item_turnip", "otter_front", "otter_back"}
+
 
 def rgba(h, a=255):
     h = h.lstrip("#")
@@ -103,6 +106,8 @@ class Canvas:
         return self.img.resize((self.w, self.h), Image.LANCZOS)
 
     def save(self, name):
+        if name in FROM_CODEX:
+            return self
         self.final().save(OUT / f"{name}.png")
         return self
 
@@ -282,7 +287,8 @@ for name, ripe in (("turnip", turnip3), ("potato", potato3), ("pumpkin", pumpkin
         c = Canvas(96, 96)
         fn(c)
         sheet.paste(c.final(), (i * 96, 0))
-    sheet.save(OUT / f"crop_{name}.png")
+    if f"crop_{name}" not in FROM_CODEX:
+        sheet.save(OUT / f"crop_{name}.png")
     c = Canvas(96, 96)
     ripe(c)
     c.save(f"item_{name}")

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxubgfv824nxj"
-path="res://.godot/imported/otter_back.png-a617504bc5c829991aa7dd6096f0e7dd.ctex"
+uid="uid://bhkmc8ob7sq5n"
+path="res://.godot/imported/otter_walk_front.png-61e3537c073c972126e3084bd63522af.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/otter_back.png"
-dest_files=["res://.godot/imported/otter_back.png-a617504bc5c829991aa7dd6096f0e7dd.ctex"]
+source_file="res://assets/art/otter_walk_front.png"
+dest_files=["res://.godot/imported/otter_walk_front.png-61e3537c073c972126e3084bd63522af.ctex"]
 
 [params]
 
