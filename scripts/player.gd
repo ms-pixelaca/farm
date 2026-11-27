@@ -15,7 +15,7 @@ var hop := 0.0                        # 걸을 때 콩콩 뛰는 높이
 var anim := "idle_front"              # 지금 동작 (assets/art/otter_<anim>.png)
 var anim_frame := 0
 
-const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "hoe_front": 12.0}
+const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0}
 var _anim_time := 0.0
 var _action_time := 0.0               # 0보다 크면 괭이질 같은 동작 중
 
@@ -147,8 +147,7 @@ func _update_anim(delta: float, dir: Vector2) -> void:
 	elif dir != Vector2.ZERO:
 		var s := Iso.to_screen(dir)
 		if looks_back:
-			next = "idle_back"  # 뒷모습 걷기 그림이 생기기 전까지는 뒷모습 + 콩콩
-			hop = absf(sin(_walk_time * 12.0)) * 6.0
+			next = "walk_back"
 		elif absf(s.x) > absf(s.y) * 2.0:
 			next = "walk_side"
 		else:

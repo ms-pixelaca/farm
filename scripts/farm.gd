@@ -17,9 +17,9 @@ const OUTER := 8  # 농장 바깥으로 몇 칸까지 풍경을 그릴지
 
 func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_path", "tile_water",
-			"house", "tree", "bush", "weed", "stump", "rock", "bubble", "drop",
+			"house", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_hoe_front"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	_make_outer_decor()
 
@@ -37,9 +37,10 @@ func _make_outer_decor() -> void:
 			var r := rng.randf()
 			var tree_chance := 0.75 if dist <= 2 else 0.4
 			if r < tree_chance:
-				_outer_decor[p] = "tree" if rng.randf() < 0.8 else "bush"
+				var k := rng.randf()
+				_outer_decor[p] = "pine" if k < 0.55 else ("round_tree" if k < 0.85 else "bush")
 			elif r < tree_chance + 0.12:
-				_outer_decor[p] = ["weed", "rock", "stump"][rng.randi() % 3]
+				_outer_decor[p] = ["weed_small", "weed_flower", "rock", "rock_big", "stump", "bush"][rng.randi() % 6]
 
 
 func _process(delta: float) -> void:
@@ -120,24 +121,19 @@ func _draw_tile_tex(tex: Texture2D, p: Vector2i) -> void:
 func _draw_tile_object(p: Vector2i) -> void:
 	var c := Iso.tile_center(p)
 	if not GameState.tiles.has(p):
-		match _outer_decor[p]:
-			"tree":
-				draw_texture(_tex.tree, c - Vector2(56, 164))
-			"bush":
-				draw_texture(_tex.bush, c - Vector2(48, 80))
-			var other:
-				draw_texture(_tex[other], c - Vector2(48, 80))
+		_draw_prop(_outer_decor[p], c)
 		return
 	var t: Dictionary = GameState.tiles[p]
 	if t.ground == "forest":
-		# 테두리 숲: 나무와 덤불을 섞어서
-		if (p.x * 5 + p.y * 3) % 4 == 0:
-			draw_texture(_tex.bush, c - Vector2(48, 80))
-		else:
-			draw_texture(_tex.tree, c - Vector2(56, 164))
+		# 테두리 숲: 침엽수, 둥근 나무, 덤불을 섞어서
+		var k := (p.x * 5 + p.y * 3) % 7
+		_draw_prop("bush" if k == 0 else ("round_tree" if k % 3 == 0 else "pine"), c)
 		return
 	if t.obstacle != "":
-		draw_texture(_tex[t.obstacle], c - Vector2(48, 80))
+		var name: String = t.obstacle
+		if name == "weed":
+			name = "weed_flower" if (p.x + p.y * 3) % 3 == 0 else "weed_small"
+		_draw_prop(name, c)
 		return
 	var grow: float = GameData.CROPS[t.crop].grow_seconds
 	var progress: float = t.elapsed / grow
@@ -170,6 +166,14 @@ func _draw_tile_object(p: Vector2i) -> void:
 		draw_texture_rect(_tex["item_" + t.crop], Rect2(b + Vector2(6, 2), Vector2(56, 56)), false)
 	elif not t.watered:
 		draw_texture(_tex.drop, c + Vector2(-20, -78 + bob))
+
+
+func _draw_prop(name: String, c: Vector2) -> void:
+	## 장애물, 나무 같은 물건. Codex 그림(2배)은 프레임 아래쪽 기준점이 칸 중심 조금 아래에 오도록 그려요.
+	var tex: Texture2D = _tex[name]
+	var size := tex.get_size() * 0.5
+	# 프레임 바닥에서 12px 위가 물건의 밑동 -> 칸 중심보다 12px 아래에 오게
+	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 12 - 12), size), false)
 
 
 func _draw_player() -> void:

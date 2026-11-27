@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b1slvfw7on6xv"
-path="res://.godot/imported/tree.png-8f641d51b62be92aae45a669e8f05890.ctex"
+uid="uid://mmfolf23bihm"
+path="res://.godot/imported/rock_big.png-1206b8984858f661b19e8162abf87b1a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/tree.png"
-dest_files=["res://.godot/imported/tree.png-8f641d51b62be92aae45a669e8f05890.ctex"]
+source_file="res://art_src/codex/rock_big.png"
+dest_files=["res://.godot/imported/rock_big.png-1206b8984858f661b19e8162abf87b1a.ctex"]
 
 [params]
 

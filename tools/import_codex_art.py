@@ -108,6 +108,7 @@ otter_sheet("otter_idle_front.png", "otter_idle_front.png", 4)
 otter_sheet("otter_idle_back.png", "otter_idle_back.png", 4)
 otter_sheet("otter_walk_front.png", "otter_walk_front.png", 6)
 otter_sheet("otter_walk_side.png", "otter_walk_side.png", 6)
+otter_sheet("otter_walk_back.png", "otter_walk_back.png", 6)
 otter_sheet("otter_hoe_front.png", "otter_hoe_front.png", 5)
 
 # ---------------- 잔디 칸 ----------------
@@ -177,3 +178,24 @@ for i, (x0, x1) in enumerate(runs):
         item.save(OUT / "item_turnip.png")
 sheet.save(OUT / "crop_turnip.png")
 print("crop_turnip", sheet.size)
+
+
+# ---------------- 장애물, 자연물 ----------------
+# (원본 파일, 결과 이름, 프레임 크기 1배, 바닥 기준점 1배, 화면에서의 폭 1배)
+PROPS = [
+    ("weed_small.png", "weed_small", (128, 128), (64, 116), 70),
+    ("weed_flower.png", "weed_flower", (128, 128), (64, 116), 84),
+    ("stump_small.png", "stump", (128, 128), (64, 116), 88),
+    ("rock_small.png", "rock", (128, 128), (64, 116), 84),
+    ("rock_big.png", "rock_big", (128, 128), (64, 116), 108),
+    ("bush_spring.png", "bush", (128, 128), (64, 116), 104),
+    ("pine_spring.png", "pine", (160, 256), (80, 248), 108),
+    ("round_tree_spring.png", "round_tree", (192, 256), (96, 248), 150),
+]
+for src, out, frame, anchor, width in PROPS:
+    im = load_clean(src)
+    bb = solid_bbox(im)
+    scale = width * X2 / (bb[2] - bb[0])
+    res = place(im, frame[0] * X2, frame[1] * X2, (anchor[0] * X2, anchor[1] * X2), ((bb[0] + bb[2]) / 2, bb[3]), scale)
+    res.save(OUT / f"{out}.png")
+    print(out, res.size)
