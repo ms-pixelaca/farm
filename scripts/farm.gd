@@ -267,7 +267,7 @@ func _draw_tile_object(p: Vector2i) -> void:
 		return
 	if t.ground == "market":
 		_draw_building("market", c)
-		var sign := c + Vector2(-2 - 60, -122 + 8)
+		var sign := c + Vector2(2 - 60, -115 + 8)
 		draw_string(_font, sign, "공판장", HORIZONTAL_ALIGNMENT_CENTER, 120, 24, Color(0.36, 0.2, 0.1))
 		return
 	if t.obstacle != "":
@@ -314,7 +314,7 @@ func _draw_kitchen(c: Vector2) -> void:
 	var ck: Dictionary = GameState.cooking
 	if ck.recipe == "":
 		return
-	var pot := c + Vector2(-8, -97)
+	var pot := c + Vector2(-7, -84)
 	if ck.left > 0.0:
 		# 끓는 중: 김이 모락모락
 		for i in 3:
@@ -399,7 +399,7 @@ func _draw_player() -> void:
 
 func _draw_water_jet() -> void:
 	## 해달 입에서 밭까지 포물선으로 날아가는 물줄기 (물대포!)
-	var mouth: Vector2 = player.position + Vector2(-17 if player.flip else 17, -64 - player.hop)
+	var mouth: Vector2 = player.position + Vector2(-28 if player.flip else 28, -60 - player.hop)
 	var goal: Vector2 = player.water_target + Vector2(0, 4)
 	var top := (mouth + goal) * 0.5 + Vector2(0, -90)  # 포물선 꼭대기
 	var pts := PackedVector2Array()

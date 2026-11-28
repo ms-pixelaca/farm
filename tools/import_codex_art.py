@@ -110,6 +110,7 @@ otter_sheet("otter_walk_front.png", "otter_walk_front.png", 6)
 otter_sheet("otter_walk_side.png", "otter_walk_side.png", 6)
 otter_sheet("otter_walk_back.png", "otter_walk_back.png", 6)
 otter_sheet("otter_hoe_front.png", "otter_hoe_front.png", 5)
+otter_sheet("otter_water_front.png", "otter_water_front.png", 6)
 
 # ---------------- 잔디 칸 ----------------
 # 위쪽 마름모가 정확히 256x128(2배) 이 되도록 맞추고, 옆면 두께는 원본 비율 그대로
@@ -253,5 +254,5 @@ def import_building(src, out, marks):
         print(out, name, "offset", round((sx - cx) * scale / X2), round((sy - bb[3]) * scale / X2 + 34))
 
 
-import_building("kitchen.png", "kitchen", {"pot_top": (510, 400)})
-import_building("market.png", "market", {"sign": (550, 250)})
+import_building("kitchen.png", "kitchen", {"pot_top": (515, 440)})
+import_building("market.png", "market", {"sign": (575, 290)})
