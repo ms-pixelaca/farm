@@ -82,11 +82,26 @@ func _unhandled_input(event: InputEvent) -> void:
 			player.go_and_act(tile)
 
 
+func _visible_rect() -> Rect2:
+	## 지금 화면에 보이는 영역 (월드 좌표). 큰 나무가 잘리지 않게 넉넉하게 키워요
+	var inv := get_viewport().get_canvas_transform().affine_inverse()
+	var vr := get_viewport().get_visible_rect()
+	return Rect2(inv * vr.position, Vector2.ZERO).expand(inv * vr.end).grow(260.0)
+
+
+func _on_screen(p: Vector2i, view: Rect2) -> bool:
+	return view.has_point(Iso.tile_center(p))
+
+
 func _draw() -> void:
+	# 폰에서 가볍게: 화면에 보이는 칸만 그려요
+	var view := _visible_rect()
 	# 1) 바닥: 뒤(위쪽)부터 앞(아래쪽) 순서로. 농장 바깥 OUTER 칸까지 들판을 깔아요.
 	for y in range(-OUTER, GameState.MAP_H + OUTER):
 		for x in range(-OUTER, GameState.MAP_W + OUTER):
 			var p := Vector2i(x, y)
+			if not _on_screen(p, view):
+				continue
 			if GameState.tiles.has(p):
 				_draw_ground(p)
 			else:
@@ -105,10 +120,11 @@ func _draw() -> void:
 	var items := []
 	for p in GameState.tiles:
 		var t: Dictionary = GameState.tiles[p]
-		if t.obstacle != "" or t.crop != "" or t.ground in ["forest", "kitchen", "market"]:
+		if (t.obstacle != "" or t.crop != "" or t.ground in ["forest", "kitchen", "market"]) and _on_screen(p, view):
 			items.append([Iso.tile_center(p).y, p])
 	for p in _outer_decor:
-		items.append([Iso.tile_center(p).y, p])
+		if _on_screen(p, view):
+			items.append([Iso.tile_center(p).y, p])
 	items.append([Iso.tile_center(GameState.HOUSE_RECT.get_center()).y + 1.0, "house"])
 	items.append([player.position.y, "player"])
 	items.append([turtle.position.y, "turtle"])
@@ -127,7 +143,7 @@ func _draw() -> void:
 
 	# 4) 아직 열리지 않은 땅 위의 구름
 	for p in GameState.tiles:
-		if GameState.tiles[p].ground == "locked":
+		if GameState.tiles[p].ground == "locked" and _on_screen(p, view):
 			_draw_cloud(p)
 
 	# 5) 행동 효과와 떠오르는 글자
