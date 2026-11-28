@@ -43,13 +43,39 @@ const CROPS := {
 		"plant_cost": 5, "xp": 40, "unlock_level": 3,
 		"temp": [15, 32], "nutrient_use": 40, "sell": 50,
 	},
+	# Lv6~10 작물: 오래 자라는 대신 경험치와 코인을 많이 줘요. 심어 두고 딴 일을 하다 와도 돼요
+	"corn": {
+		"name": "옥수수", "grow_seconds": 1200.0, "seasons": ["spring", "summer", "autumn"],
+		"plant_cost": 2, "xp": 55, "unlock_level": 6,
+		"temp": [10, 32], "nutrient_use": 30, "sell": 70,
+	},
+	"strawberry": {
+		"name": "딸기", "grow_seconds": 1500.0, "seasons": ["spring", "autumn", "winter"],
+		"plant_cost": 2, "xp": 70, "unlock_level": 7,
+		"temp": [0, 24], "nutrient_use": 30, "sell": 90,
+	},
+	"watermelon": {
+		"name": "수박", "grow_seconds": 1800.0, "seasons": ["spring", "summer", "autumn"],
+		"plant_cost": 2, "xp": 85, "unlock_level": 8,
+		"temp": [15, 35], "nutrient_use": 40, "sell": 120,
+	},
+	"cabbage": {
+		"name": "배추", "grow_seconds": 1800.0, "seasons": ["spring", "autumn", "winter"],
+		"plant_cost": 2, "xp": 100, "unlock_level": 9,
+		"temp": [0, 22], "nutrient_use": 40, "sell": 140,
+	},
+	"ginseng": {
+		"name": "인삼", "grow_seconds": 1800.0, "seasons": ["spring", "summer", "autumn", "winter"],
+		"plant_cost": 2, "xp": 120, "unlock_level": 10,
+		"temp": [0, 30], "nutrient_use": 40, "sell": 200,
+	},
 }
-const CROP_ORDER := ["turnip", "potato", "pumpkin"]
+const CROP_ORDER := ["turnip", "potato", "pumpkin", "corn", "strawberry", "watermelon", "cabbage", "ginseng"]
 # temp: 잘 자라는 온도(°C). nutrient_use: 수확할 때 밭에서 빠지는 영양분. sell: 상점에 팔 때 코인
 
 # ---------- 작물 상태 [임시] ----------
 const SEASON_TEMP := {"spring": 15, "summer": 28, "autumn": 16, "winter": 2}  # 계절별 기온
-const WATER_LASTS := 150.0         # 물을 한 번 주면 현실 150초 동안 촉촉해요. 마르면 성장이 멈춰요
+const WATER_LASTS := 1800.0        # 물을 한 번 주면 현실 30분 동안 촉촉해요. 마르면 성장이 멈춰요 (심어 두고 딴 일 해도 되게)
 const TEMP_BAD_SPEED := 0.5        # 온도가 안 맞으면 절반 속도로 자라요
 const NUTRIENT_LOW := 30           # 영양분이 이보다 적으면
 const NUTRIENT_LOW_SPEED := 0.6    # 이 속도로 자라요
@@ -66,17 +92,20 @@ const WEATHER_NAMES := {"sunny": "맑음", "cloudy": "흐림", "rain": "비", "s
 const START_COINS := 50
 const FIELD_PRICE := 20            # 밭 1칸
 const FERTILIZER_PRICE := 10
-const FIELD_LIMIT := [6, 9, 12, 16, 20]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
+const FIELD_LIMIT := [6, 9, 12, 16, 20, 22, 24, 26, 28, 30]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
 
 # ---------- 레벨 [임시] ----------
 # LEVEL_XP[i] = (i+1) 레벨이 되기 위해 필요한 누적 경험치
-const LEVEL_XP := [0, 30, 80, 160, 300]
-const MAX_LEVEL := 5
+# 목표: 부지런히 하면 Lv5 까지 약 10분, 그 뒤로는 레벨당 약 30분 (tests/balance_sim.tscn 으로 재요)
+const LEVEL_XP := [0, 40, 110, 220, 420, 770, 2020, 3720, 5970, 8560]
+const MAX_LEVEL := 10
 # 레벨마다 열리는 것 (해금표). 씨앗과 요리는 CROPS / RECIPES 의 unlock_level 을 보고,
 # 밭 수는 FIELD_LIMIT, 최대 에너지는 BASE_MAX_ENERGY + MAX_ENERGY_PER_LEVEL 로 자동으로 계산해요.
 # 그 밖에 따로 열리는 것:
 const FERTILIZER_LEVEL := 2        # 상점에서 비료를 살 수 있어요
 const EXPAND_LEVEL := 4            # 동쪽 숲길 너머 새 땅이 열려요
+const OX_LEVEL := 5                # 밭 가는 소: 수확해서 굳은 밭을 알아서 갈아 줘요
+const OX_TILL_SECONDS := 1.5       # 소가 밭 한 칸을 가는 시간
 const REGULAR_LEVEL := 5           # 공판장 단골: 작물을 더 비싸게 팔아요
 const REGULAR_BONUS := 0.2         # +20%
 
@@ -94,6 +123,8 @@ static func level_unlocks(lv: int) -> Array:
 		out.append("상점에서 비료 사기")
 	if lv == EXPAND_LEVEL:
 		out.append("동쪽 숲길 너머 새 땅")
+	if lv == OX_LEVEL:
+		out.append("밭 가는 소 (수확한 밭을 알아서 갈아 줘요)")
 	if lv == REGULAR_LEVEL:
 		out.append("공판장 단골: 작물 판매가 +%d%%" % int(REGULAR_BONUS * 100))
 	out.append("밭 %d칸까지" % FIELD_LIMIT[lv - 1])

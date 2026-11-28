@@ -40,6 +40,7 @@ var _status := {}          # 상태 창 글자와 막대
 var _levelup: Control
 var _levels_layer: Control   # 레벨 해금표 창
 var _levels_box: VBoxContainer
+var _levels_scroll: ScrollContainer
 var _levelup_title: Label
 var _levelup_text: Label
 var _levelup_time := 0.0
@@ -257,15 +258,15 @@ func _build_bag_window(root: Control) -> void:
 	head.add_child(close)
 
 	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
 	box.add_child(grid)
-	# 작물, 밭, 비료, 요리 + 빈칸 (총 12칸)
+	# 작물, 밭, 비료, 요리 (칸 수는 6의 배수로 맞춰요)
 	var bag_items: Array = GameData.CROP_ORDER + ["field", "fertilizer"] + GameData.RECIPE_ORDER
-	for i in 12:
+	for i in int(ceil(bag_items.size() / 6.0)) * 6:
 		var slot := PanelContainer.new()
-		slot.custom_minimum_size = Vector2(108, 108)
+		slot.custom_minimum_size = Vector2(96, 96)
 		slot.add_theme_stylebox_override("panel", _round_style(Color("#f3dfb8"), Color("#c49a68"), 3, 18))
 		grid.add_child(slot)
 		if i < bag_items.size():
@@ -569,9 +570,15 @@ func _build_levels_window(root: Control) -> void:
 	## 레벨 해금표: 레벨마다 무엇이 열리는지. 왼쪽 위 레벨 막대를 누르면 열려요
 	var p := _popup(root, "레벨 해금표", 820)
 	_levels_layer = p[0]
+	var scroll := ScrollContainer.new()
+	_levels_scroll = scroll
+	scroll.custom_minimum_size = Vector2(800, 500)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p[1].add_child(scroll)
 	_levels_box = VBoxContainer.new()
 	_levels_box.add_theme_constant_override("separation", 6)
-	p[1].add_child(_levels_box)
+	_levels_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_levels_box)
 
 
 func _open_levels() -> void:
@@ -614,12 +621,23 @@ func _open_levels() -> void:
 		text.add_theme_constant_override("outline_size", 0)
 		text.add_theme_color_override("font_color", INK if n <= lv else Color("#8a7a6a"))
 		h.add_child(text)
+		if n == lv:
+			_levels_scroll.ensure_control_visible.call_deferred(row)
 	_levels_layer.visible = true
+
+
+func _on_cook(id: String) -> void:
+	## 요리 버튼: 창을 닫고 해달이 화덕 앞에서 뚝딱뚝딱 만들어요
+	if GameState.can_cook(id) != "":
+		GameState.cook(id)  # 안 되는 이유 알림
+		return
+	_kitchen_layer.visible = false
+	get_node("../Player").start_cook(id)
 
 
 func _build_market_window(root: Control) -> void:
 	## 공판장: 작물을 팔아서 코인을 벌어요
-	var p := _popup(root, "공판장", 560)
+	var p := _popup(root, "공판장", 1060)
 	_market_layer = p[0]
 	var coins := Label.new()
 	coins.add_theme_font_size_override("font_size", 24)
@@ -628,8 +646,14 @@ func _build_market_window(root: Control) -> void:
 	p[2].move_child(coins, 1)
 	_shop_rows["market_coins"] = coins
 	_shop_section(p[1], "작물 팔기")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 28)
+	grid.add_theme_constant_override("v_separation", 6)
+	p[1].add_child(grid)
 	for id in GameData.CROP_ORDER:
-		var row := _shop_row(p[1], "item_" + id, id)
+		var row := _shop_row(grid, "item_" + id, id)
+		row.line.custom_minimum_size.x = 500
 		row.button.text = "1개"
 		row.button.pressed.connect(func(): GameState.sell(id, 1))
 		var all := _shop_button("모두")
@@ -842,7 +866,7 @@ func _build_kitchen_window(root: Control) -> void:
 	for id in GameData.RECIPE_ORDER:
 		var row := _shop_row(left, "item_" + id, "cook_" + id)
 		row.button.text = "요리"
-		row.button.pressed.connect(func(): GameState.cook(id))
+		row.button.pressed.connect(func(): _on_cook(id))
 		_kitchen_rows["cook_btn_" + id] = row.button
 		var eat := _shop_row(right, "item_" + id, "eat_" + id)
 		eat.button.text = "먹기"
@@ -951,8 +975,13 @@ func _show_menu_mode(mode: String) -> void:
 			_menu_caption("%s · 영양분 %d%%" % [info, t.nutrient], Vector2(0, -258))
 		"seeds":
 			var season := GameState.current_season()
+			var shown_locked := false
 			for id in GameData.CROP_ORDER:
 				var c: Dictionary = GameData.CROPS[id]
+				if GameState.level < c.unlock_level:
+					if shown_locked:
+						continue  # 잠긴 씨앗은 다음 것 하나만 보여 줘요
+					shown_locked = true
 				var ok: bool = GameState.level >= c.unlock_level and season in c.seasons
 				var label: String = "%s · 에너지 %d" % [c.name, c.plant_cost]
 				if GameState.level < c.unlock_level:
@@ -963,10 +992,19 @@ func _show_menu_mode(mode: String) -> void:
 			_build_status_panel(t)
 			return
 	var n := items.size()
-	for i in n:
-		var k := i - (n - 1) * 0.5
-		var pos := Vector2(k * 124, -170 + k * k * 14)  # 칸 위에 둥글게 펼쳐요
-		_menu_bubble(items[i], pos)
+	if n <= 5:
+		for i in n:
+			var k := i - (n - 1) * 0.5
+			var pos := Vector2(k * 124, -170 + k * k * 14)  # 칸 위에 둥글게 펼쳐요
+			_menu_bubble(items[i], pos)
+	else:
+		# 많으면 두 줄로 (위 줄이 조금 더 많게)
+		var top := int(ceil(n / 2.0))
+		for i in n:
+			var row_i := 0 if i < top else 1
+			var cnt := top if row_i == 0 else n - top
+			var k := (i if row_i == 0 else i - top) - (cnt - 1) * 0.5
+			_menu_bubble(items[i], Vector2(k * 118, -290 + row_i * 128))
 
 
 func _menu_caption(text: String, pos: Vector2) -> void:

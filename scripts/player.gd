@@ -16,8 +16,11 @@ var hop := 0.0                        # 걸을 때 콩콩 뛰는 높이
 var anim := "idle_front"              # 지금 동작 (assets/art/otter_<anim>.png)
 var anim_frame := 0
 
-const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 5.0, "plant_front": 8.0}
+const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 5.0, "plant_front": 8.0, "cook_front": 8.0}
 const ACTION_FRAMES := {"hoe_front": 5, "water_front": 6, "plant_front": 4}
+const COOK_TIME := 2.4                # 화덕 앞에서 뚝딱뚝딱 만드는 시간
+var cooking_recipe := ""              # 만드는 중인 요리 ("" = 안 만드는 중)
+var _cook_pop := 0.0
 var water_target := Vector2.ZERO      # 물을 뿜는 칸의 화면 위치 (farm.gd 가 물줄기를 그려요)
 var _action_anim := "hoe_front"       # 지금 하는 동작 (괭이질, 물 주기, 씨 뿌리기)
 var _anim_time := 0.0
@@ -110,6 +113,9 @@ func _process(delta: float) -> void:
 		else:
 			dir = to_goal.normalized()
 
+	if cooking_recipe != "":
+		_update_cooking(delta, dir)
+
 	if dir != Vector2.ZERO:
 		var before := grid_pos
 		_move(dir * SPEED * delta)
@@ -185,6 +191,41 @@ func _act(tile: Vector2i, action: String) -> void:
 	GameState.do_action(tile, action)
 
 
+func start_cook(recipe_id: String) -> void:
+	## 화덕 앞에서 뚝딱뚝딱 요리하는 동작을 하고, 끝나면 요리가 만들어져요
+	var why: String = GameState.can_cook(recipe_id)
+	if why != "":
+		GameState.cook(recipe_id)  # 안 되는 이유를 알려 줘요
+		return
+	cooking_recipe = recipe_id
+	_cook_pop = 0.0
+	_has_target = false
+	_action_anim = "cook_front"
+	_action_time = COOK_TIME
+	_anim_time = 0.0
+	var k := Iso.tile_center(GameState.KITCHEN_TILE)
+	if absf(k.x - position.x) > 4.0:
+		flip = k.x < position.x
+	looks_back = false
+
+
+func _update_cooking(delta: float, dir: Vector2) -> void:
+	if dir != Vector2.ZERO:
+		cooking_recipe = ""
+		_action_time = 0.0
+		GameState.message.emit("요리를 멈췄어요")
+		return
+	_cook_pop -= delta
+	if _cook_pop <= 0.0:
+		_cook_pop = 0.6
+		GameState.tile_event.emit(GameState.KITCHEN_TILE, "plant", "뚝딱!")
+		Sfx.play("clear")
+	if _action_time <= delta:
+		var id := cooking_recipe
+		cooking_recipe = ""
+		GameState.cook(id)
+
+
 func is_spraying() -> bool:
 	## 입에서 물을 뿜는 중인가요? (물 주기 동작의 3~5번째 그림)
 	return _action_time > 0.0 and _action_anim == "water_front" and anim_frame >= 2 and anim_frame <= 4
@@ -193,6 +234,8 @@ func is_spraying() -> bool:
 func _update_anim(delta: float, dir: Vector2) -> void:
 	var next := anim
 	hop = 0.0
+	if cooking_recipe != "":
+		hop = absf(sin(_anim_time * 12.0)) * 7.0  # 뚝딱뚝딱 콩콩
 	if _action_time > 0.0:
 		_action_time -= delta
 		next = _action_anim

@@ -106,6 +106,10 @@ func _advance(seconds: float) -> void:
 	if cooking.recipe != "":
 		cooking.left = max(0.0, cooking.left - seconds)
 
+	# 앱을 꺼 둔 사이(긴 시간)에는 소가 굳은 밭을 전부 갈아 둬요
+	if seconds >= 10.0:
+		ox_catch_up()
+
 	# 작물 성장: 흙이 촉촉한 동안만 자라요. 온도와 영양분이 안 맞으면 느리게 자라요.
 	# [임시 결정] 다 자란 작물은 시들지 않고 수확할 때까지 기다려요.
 	for t in tiles.values():
@@ -678,6 +682,46 @@ func open_expansion() -> void:
 			opened = true
 	if opened:
 		message.emit("동쪽 숲길이 열렸어요! 새 땅을 개척해 봐요")
+
+
+# ---------------- 밭 가는 소 ----------------
+
+func has_ox() -> bool:
+	return level >= GameData.OX_LEVEL
+
+
+func ox_job(from: Vector2) -> Vector2i:
+	## 소가 갈 다음 밭: 수확해서 굳은 빈 밭 중 가장 가까운 곳. 없으면 (-999, -999)
+	var best := Vector2i(-999, -999)
+	var bd := 1e9
+	if not has_ox():
+		return best
+	for p in tiles:
+		var t: Dictionary = tiles[p]
+		if t.ground == "soil" and t.crop == "" and not t.tilled:
+			var d := from.distance_to(Vector2(p) + Vector2(0.5, 0.5))
+			if d < bd:
+				bd = d
+				best = p
+	return best
+
+
+func ox_till(p: Vector2i) -> void:
+	## 소가 밭을 갈아요 (에너지 안 들어요)
+	var t = tiles.get(p)
+	if t == null or t.ground != "soil" or t.crop != "" or t.tilled:
+		return
+	t.tilled = true
+	tile_event.emit(p, "clear", "음매~")
+	Sfx.play("clear")
+
+
+func ox_catch_up() -> void:
+	if not has_ox():
+		return
+	for t in tiles.values():
+		if t.ground == "soil" and t.crop == "" and not t.tilled:
+			t.tilled = true
 
 
 # ---------------- 새 게임 ----------------

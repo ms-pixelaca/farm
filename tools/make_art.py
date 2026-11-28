@@ -283,7 +283,61 @@ def pumpkin3(c):
     c.line([(54, 36), (62, 30), (66, 34)], LEAF_D, 2)
 
 
-for name, ripe in (("turnip", turnip3), ("potato", potato3), ("pumpkin", pumpkin3)):
+def corn3(c):
+    c.shadow(48, 86, 26, 6)
+    mound(c)
+    c.poly([(45, 78), (51, 78), (50, 10), (46, 10)], LEAF, LEAF_D, width=2)
+    for ang, y in ((150, 60), (30, 52), (160, 40), (20, 32)):
+        leaf(c, 48, y, ang, 30, 6)
+    for x0 in (30, 52):
+        c.ellipse((x0, 34, x0 + 14, 66), rgba("#ffe066"), rgba("#e8b020"))
+        c.poly([(x0 + 1, 52), (x0 + 7, 70), (x0 + 13, 52)], rgba("#a8d860"), LEAF_D, width=2)
+
+
+def strawberry3(c):
+    c.shadow(48, 86, 30, 6)
+    mound(c)
+    for ang in (165, 130, 95, 60, 20):
+        leaf(c, 48, 72, ang, 26, 9)
+    for (x, y) in ((22, 66), (54, 68), (38, 72)):
+        c.poly([(x, y), (x + 18, y), (x + 9, y + 18)], rgba("#ff5a6a"), rgba("#d02a44"), width=2)
+        c.poly([(x + 3, y), (x + 9, y - 5), (x + 15, y)], LEAF, LEAF_D, width=1)
+        for (dx, dy) in ((6, 5), (12, 5), (9, 10)):
+            c.dot(x + dx, y + dy, 1.1, rgba("#ffe880"))
+
+
+def watermelon3(c):
+    c.shadow(48, 88, 36, 7)
+    leaf(c, 24, 64, 160, 22, 9)
+    leaf(c, 72, 64, 20, 22, 9)
+    c.ellipse((16, 48, 80, 90), rgba("#5cbf4a"), rgba("#2f8a30"))
+    for x in (30, 42, 54, 66):
+        c.line([(x, 52), (x - 4, 70), (x, 86)], rgba("#1f6a24"), 3)
+    c.line([(48, 48), (52, 40), (58, 38)], LEAF_D, 2)
+
+
+def cabbage3(c):
+    c.shadow(48, 88, 30, 6)
+    for box in ((18, 44, 52, 88), (44, 44, 78, 88)):
+        c.ellipse(box, rgba("#8fdc5a"), rgba("#4fa83a"))
+    c.ellipse((28, 30, 68, 86), rgba("#f2f8d0"), rgba("#c8dc90"))
+    c.ellipse((32, 26, 64, 60), rgba("#a8e070"), rgba("#6ab040"))
+    c.line([(48, 36), (48, 82)], rgba("#c8dc90"), 2)
+
+
+def ginseng3(c):
+    c.shadow(48, 86, 24, 6)
+    mound(c)
+    c.line([(48, 74), (48, 30)], LEAF_D, 3)
+    for ang in (150, 90, 30):
+        leaf(c, 48, 36, ang, 22, 8)
+    for (x, y) in ((44, 22), (52, 22), (48, 18)):
+        c.dot(x, y, 4, rgba("#e8303a"))
+    c.poly([(40, 72), (56, 72), (52, 90), (48, 96), (44, 90)], rgba("#f4dcb0"), rgba("#c8a070"), width=2)
+
+
+for name, ripe in (("turnip", turnip3), ("potato", potato3), ("pumpkin", pumpkin3), ("corn", corn3),
+                   ("strawberry", strawberry3), ("watermelon", watermelon3), ("cabbage", cabbage3), ("ginseng", ginseng3)):
     sheet = Image.new("RGBA", (96 * 4, 96), (0, 0, 0, 0))
     for i, fn in enumerate((stage0, stage1, stage2, ripe)):
         c = Canvas(96, 96)
@@ -646,3 +700,42 @@ ImageDraw.Draw(icon).rounded_rectangle((0, 0, 255, 255), radius=56, fill=rgba("#
 icon.alpha_composite(otter(True).final().resize((192, 224), Image.LANCZOS), (32, 20))
 icon.save(OUT.parent.parent / "icon.png")
 print("그림 생성 완료:", OUT)
+
+
+# ----- 밭 가는 소 (임시): 2배 크기 프레임 320x320, 발 (160,296), 왼쪽을 봐요. 2프레임 숨쉬기 -----
+def ox(bob):
+    c = Canvas(320, 320)
+    c.shadow(160, 296, 110, 20, alpha=90)
+    body, body_d = rgba("#c8864a"), rgba("#9a5e30")
+    y = -bob
+    for x in (84, 116, 196, 228):  # 다리
+        c.rrect((x - 12, 230 + y * 0.3, x + 12, 298), 8, body_d, rgba("#7a4826"), width=3)
+        c.ellipse((x - 14, 284, x + 14, 302), rgba("#5a3a26"), outline=OUTLINE, shine=False)
+    c.ellipse((60, 150 + y, 262, 262 + y), body, body_d, width=3)          # 몸통
+    c.ellipse((150, 170 + y, 220, 220 + y), rgba("#f4e4c8"), outline=None, shine=False)  # 얼룩
+    c.line([(258, 190 + y), (282, 236 + y)], body_d, 6)                    # 꼬리
+    c.dot(284, 240 + y, 8, rgba("#5a3a26"))
+    # 멍에 (밭 가는 소)
+    c.rrect((90, 134 + y, 150, 154 + y), 8, rgba("#a87440"), rgba("#865830"), width=3)
+    # 머리
+    c.ellipse((30, 96 + y, 130, 196 + y), body, body_d, width=3)
+    c.poly([(40, 112 + y), (16, 92 + y), (22, 84 + y), (52, 104 + y)], rgba("#fff4dc"), rgba("#e0d0b0"), width=2)
+    c.poly([(116, 104 + y), (140, 80 + y), (148, 88 + y), (124, 114 + y)], rgba("#fff4dc"), rgba("#e0d0b0"), width=2)
+    c.ellipse((22, 100 + y, 44, 120 + y), body_d, outline=OUTLINE, width=2, shine=False)  # 귀
+    c.ellipse((30, 146 + y, 104, 194 + y), rgba("#f8c8b0"), rgba("#e0a088"), width=3)      # 코
+    c.dot(52, 170 + y, 4, OUTLINE)
+    c.dot(82, 170 + y, 4, OUTLINE)
+    c.dot(56, 132 + y, 6, OUTLINE)
+    c.dot(98, 132 + y, 6, OUTLINE)
+    c.dot(57, 130 + y, 2, (255, 255, 255, 255))
+    c.dot(99, 130 + y, 2, (255, 255, 255, 255))
+    c.dot(44, 150 + y, 6, rgba("#ff9a9a", 150))
+    c.dot(112, 150 + y, 6, rgba("#ff9a9a", 150))
+    return c.final()
+
+
+if "ox_idle" not in FROM_CODEX:
+    sheet = Image.new("RGBA", (640, 320), (0, 0, 0, 0))
+    sheet.paste(ox(0), (0, 0))
+    sheet.paste(ox(4), (320, 0))
+    sheet.save(OUT / "ox_idle.png")

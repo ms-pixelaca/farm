@@ -19,14 +19,18 @@ var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
 
 @onready var player = get_node("../Player")
 @onready var turtle = get_node("../Turtle")
+@onready var ox = get_node("../Ox")
 
 
 func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
+	for id in GameData.CROP_ORDER:
+		_tex["crop_" + id] = load("res://assets/art/crop_%s.png" % id)
+		_tex["item_" + id] = load("res://assets/art/item_%s.png" % id)
 	_make_outer_decor()
 	GameState.tile_event.connect(_on_tile_event)
 
@@ -130,6 +134,8 @@ func _draw() -> void:
 	items.append([Iso.tile_center(GameState.HOUSE_RECT.get_center()).y + 1.0, "house"])
 	items.append([player.position.y, "player"])
 	items.append([turtle.position.y, "turtle"])
+	if ox.visible:
+		items.append([ox.position.y, "ox"])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	for it in items:
 		match it[1]:
@@ -140,6 +146,8 @@ func _draw() -> void:
 				_draw_player()
 			"turtle":
 				_draw_turtle()
+			"ox":
+				_draw_ox()
 			_:
 				_draw_tile_object(it[1])
 
@@ -419,9 +427,33 @@ func _draw_turtle() -> void:
 		draw_arc(b + Vector2(62, 6), 13, 0, TAU, 24, Color.WHITE, 3.0, true)
 
 
+func _draw_ox() -> void:
+	## 밭 가는 소 (그림은 왼쪽을 봐요). 걸을 때 뒤뚱, 밭을 갈 때는 흙먼지
+	var c: Vector2 = ox.position
+	var tex: Texture2D = _tex.ox_idle
+	var frames := int(tex.get_width() / 320)
+	var frame := int(_time * 1.5) % frames
+	var sway := 0.0
+	var hop := 0.0
+	if ox.walking:
+		frame = int(_time * 4.0) % frames
+		sway = sin(_time * 8.0) * 0.05
+		hop = absf(sin(_time * 8.0)) * 3.0
+	elif ox.tilling > 0.0:
+		hop = absf(sin(_time * 14.0)) * 4.0
+		for k in 4:
+			var a := _time * 3.0 + k * 1.7
+			var r := fmod(_time * 30.0 + k * 9.0, 28.0)
+			draw_circle(c + Vector2(cos(a) * r, -4 - absf(sin(a)) * r * 0.5), 6.0 - r * 0.15, Color(0.55, 0.38, 0.22, 0.6))
+	draw_set_transform(c + Vector2(0, -hop), sway, Vector2(-1 if ox.flip else 1, 1) * 0.85)
+	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
+	draw_set_transform(Vector2.ZERO)
+
+
 func _draw_player() -> void:
 	# 해달 시트: 프레임 320x320(2배) -> 화면에 160x160, 발 위치 (80,148)
-	var tex: Texture2D = _tex["otter_" + player.anim]
+	# 아직 그림이 없는 동작(요리)은 서 있는 그림으로 대신해요
+	var tex: Texture2D = _tex.get("otter_" + player.anim, _tex.otter_idle_front)
 	var frames := int(tex.get_width() / 320)
 	var frame: int = player.anim_frame % frames
 	var src := Rect2(frame * 320, 0, 320, 320)

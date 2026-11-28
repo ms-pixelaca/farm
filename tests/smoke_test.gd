@@ -52,6 +52,7 @@ func _ready() -> void:
 	gs.do_action(f4, "water")
 	gs._advance(100.0)
 	check(absf(gs.tiles[f4].elapsed - 60.0) < 0.01, "영양분 부족: 0.6배 속도")
+	gs.tiles[f4].moisture = 50.0  # 물이 50초 남았을 때
 	gs._advance(100.0)
 	check(absf(gs.tiles[f4].elapsed - 90.0) < 0.01 and gs.tiles[f4].moisture == 0.0, "물이 마르면 성장 멈춤")
 
@@ -152,7 +153,7 @@ func _ready() -> void:
 	gs.reset_game()
 	var east := Vector2i(gs.FARM_W + 2, 8)
 	check(gs.tiles[east].ground == "locked" and gs.is_blocked(east), "확장 땅은 처음에 잠김")
-	gs.add_xp(200)
+	gs.add_xp(gs.GameData.LEVEL_XP[3])
 	check(gs.level >= 4 and gs.tiles[east].ground != "locked" and not gs.is_blocked(gs.GATE_TILES[0]), "Lv.4 에 확장 땅과 숲길이 열림")
 
 	# 거북 할아버지 부탁
@@ -198,7 +199,7 @@ func _ready() -> void:
 	var wf := Vector2i(7, 7)
 	gs.tiles[wf].moisture = 0.0
 	gs._advance(1.0)
-	check(gs.tiles[wf].moisture >= 148.0, "비 오는 날은 밭이 저절로 젖음")
+	check(gs.tiles[wf].moisture >= gs.GameData.WATER_LASTS - 2.0, "비 오는 날은 밭이 저절로 젖음")
 
 	# 레벨 해금표
 	var u2: Array = gs.GameData.level_unlocks(2)
@@ -214,6 +215,20 @@ func _ready() -> void:
 	gs.add_xp(gs.GameData.LEVEL_XP[4])
 	check(gs.level == 5 and gs.sell_price("pumpkin") == 60 and base_price == 50, "Lv5 단골: 호박 60 코인")
 	check(gs.buy("fertilizer"), "Lv5 에는 비료를 삼")
+
+	# 밭 가는 소: Lv.5 부터 굳은 밭을 갈아 줘요
+	gs.reset_game()
+	var hf := Vector2i(7, 7)
+	gs.tiles[hf].tilled = false
+	check(gs.ox_job(Vector2(5, 5)).x == -999, "Lv1 에는 소가 없음")
+	gs.add_xp(gs.GameData.LEVEL_XP[gs.GameData.OX_LEVEL - 1])
+	check(gs.has_ox() and gs.ox_job(Vector2(7.5, 7.5)) == hf, "소가 굳은 밭을 찾음")
+	var e_ox: int = gs.energy
+	gs.ox_till(hf)
+	check(gs.tiles[hf].tilled and gs.energy == e_ox, "소가 밭을 갈아 줌 (에너지 안 듦)")
+	gs.tiles[hf].tilled = false
+	gs._advance(60.0)
+	check(gs.tiles[hf].tilled, "앱을 꺼 둔 사이에도 소가 밭을 갈아 둠")
 
 	gs.reset_game()
 	gs.set_process(true)
