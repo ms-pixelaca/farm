@@ -202,6 +202,20 @@ const TUTORIAL := [
 const TUTORIAL_DONE_TEXT := "허허, 이제 혼자서도 잘하겠구먼! 가끔 나를 찾아오게. 부탁할 일이 있을 걸세."
 const TUTORIAL_REWARD := 30  # 안내를 다 마치면 주는 코인
 
+# ---------- 새 기능 안내 (처음 안내를 마친 뒤, 그 레벨이 되면 하나씩) ----------
+# target: 화살표가 가리킬 곳. 해 보면 저절로 끝나고, "알겠네" 를 눌러도 끝나요.
+const FEATURE_TIPS := [
+	{"id": "daily", "level": 1, "target": "", "text": "오른쪽 '할 일' 버튼을 눌러 보게. 날마다 할 일 3개와 출석 선물이 기다린다네."},
+	{"id": "edit", "level": 1, "target": "", "text": "'꾸미기' 버튼을 누르면 부엌이나 공판장을 원하는 자리로 옮기고 방향도 바꿀 수 있다네."},
+	{"id": "fertilizer", "level": 2, "target": "", "text": "이제 상점에서 비료를 살 수 있네. 작물을 거둘수록 흙의 영양분이 줄어드니, 밭을 누르고 '비료 주기'를 해 보게."},
+	{"id": "coop", "level": 3, "target": "coop", "text": "밭 옆에 닭장이 생겼다네! 닭장을 눌러 닭을 데려오고 모이를 주면 달걀을 낳지."},
+	{"id": "expand", "level": 4, "target": "gate", "text": "동쪽 숲길이 열렸다네. 길 너머 새 땅을 치우면 밭을 더 넓게 쓸 수 있지."},
+	{"id": "barn", "level": 5, "target": "barn", "text": "축사가 생겼다네! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
+	{"id": "ox", "level": 5, "target": "", "text": "밭 가는 소도 왔다네. 수확해서 굳은 밭을 알아서 갈아 주니, 에너지를 아낄 수 있지."},
+	{"id": "regular", "level": 5, "target": "market", "text": "이제 공판장 단골일세. 작물을 팔면 값을 20% 더 쳐 준다네."},
+	{"id": "big_crops", "level": 6, "target": "", "text": "이제부터 열리는 작물은 20~30분이 걸린다네. 심고 물을 준 뒤 다른 일을 하다 오게. 물은 30분 동안 마르지 않지."},
+]
+
 
 static func item_name(id: String) -> String:
 	if CROPS.has(id):

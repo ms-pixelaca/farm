@@ -30,6 +30,9 @@ var _talk_page := 0
 var _guide: Control
 var _guide_text: Label
 var _guide_done_time := 0.0
+var _guide_skip: Button
+var _tutorial_running := false  # 처음 안내가 화면에 나오는 중이었는지 (끝나면 마지막 인사)
+var _guide_tip := ""          # 지금 보여 주는 새 기능 안내 id
 var _shop_rows := {}       # 상점 글자들 (열려 있을 때 매 프레임 갱신)
 var _place_bar: Control
 var _place_label: Label
@@ -161,6 +164,7 @@ func _ready() -> void:
 		_close_tile_menu()
 		GameState.placing_field = false
 		GameState.edit_mode = not GameState.edit_mode
+		GameState.tip_mark("edit")
 		GameState.moving_building = "")
 	var daily := _round_button(side, "res://assets/art/icon_quest.png", "할 일")
 	daily.pressed.connect(_open_daily)
@@ -691,6 +695,7 @@ func _build_daily_window(root: Control) -> void:
 
 
 func _open_daily() -> void:
+	GameState.tip_mark("daily")
 	GameState.refresh_daily()
 	_fill_daily()
 	_daily_layer.visible = true
@@ -860,7 +865,12 @@ func _build_guide(root: Control) -> void:
 	skip.add_theme_color_override("font_color", Color("#a07050"))
 	skip.add_theme_color_override("font_hover_color", Color("#7a4c30"))
 	skip.add_theme_constant_override("outline_size", 0)
-	skip.pressed.connect(func(): GameState.finish_tutorial(false))
+	skip.pressed.connect(func():
+		if _guide_tip != "":
+			GameState.tip_mark(_guide_tip)
+		else:
+			GameState.finish_tutorial(false))
+	_guide_skip = skip
 	col.add_child(skip)
 	_guide.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_guide.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
@@ -869,17 +879,33 @@ func _build_guide(root: Control) -> void:
 
 func _update_guide(delta: float) -> void:
 	var busy := _intro.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
-			or _market_layer.visible or _bag_layer.visible
+			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _home_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():
-		if GameState.tutorial_over and _guide_text.text != GameData.TUTORIAL_DONE_TEXT and _guide.visible:
+		if _tutorial_running:
 			# 방금 다 끝냈어요: 마지막 인사를 잠깐 보여 줘요
+			_tutorial_running = false
 			_guide_text.text = GameData.TUTORIAL_DONE_TEXT
 			_guide_done_time = 6.0
 		if _guide_done_time > 0.0:
 			_guide_done_time -= delta
-		_guide.visible = _guide_done_time > 0.0 and not busy
+			_guide_tip = ""
+			_guide_skip.visible = false
+			_guide.visible = not busy
+			return
+		# 새 기능 안내: 레벨이 되면 하나씩 보여 줘요
+		var tip := GameState.current_tip()
+		_guide_tip = "" if tip.is_empty() else tip.id
+		if not tip.is_empty():
+			_guide_text.text = tip.text
+			_guide_skip.text = "알겠네"
+			_guide_skip.visible = true
+		_guide.visible = not tip.is_empty() and not busy and not _levelup.visible
 		return
+	_tutorial_running = true
+	_guide_tip = ""
+	_guide_skip.text = "안내 건너뛰기"
+	_guide_skip.visible = true
 	var text: String = step.text
 	if step.id == "harvest":
 		var tt := GameState.tutorial_target()

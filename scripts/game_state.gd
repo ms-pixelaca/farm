@@ -49,6 +49,7 @@ var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
 var tutorial_done := {}    # 끝낸 안내 단계 {"plant": true, ...}
 var tutorial_over := false # 안내를 다 마쳤거나 건너뛰었는지
+var tips_done := {}        # 끝낸 새 기능 안내 {"coop": true, ...}
 var quest_date := ""       # 하루 퀘스트를 만든 현실 날짜 "2026-11-28"
 var quests := []           # [{"id": "harvest", "need": 5, "have": 0, "claimed": false}]
 var quest_bonus_claimed := false
@@ -383,6 +384,7 @@ func fertilize(p: Vector2i) -> void:
 	inventory.fertilizer -= 1
 	t.nutrient = min(100, t.nutrient + GameData.FERTILIZER_AMOUNT)
 	tile_event.emit(p, "plant", "영양분 +%d" % GameData.FERTILIZER_AMOUNT)
+	tip_mark("fertilizer")
 	Sfx.play("plant")
 
 
@@ -553,11 +555,42 @@ func finish_tutorial(reward: bool) -> void:
 	save_game()
 
 
+func current_tip() -> Dictionary:
+	## 지금 보여 줄 새 기능 안내. 처음 안내를 마친 뒤에만, 레벨이 된 것 중 하나씩
+	if not tutorial_over or not intro_seen:
+		return {}
+	for tip in GameData.FEATURE_TIPS:
+		if level >= tip.level and not tips_done.get(tip.id, false):
+			if tip.target in ["coop", "barn"] and not has_building(tip.target):
+				continue
+			return tip
+	return {}
+
+
+func tip_mark(id: String) -> void:
+	if tips_done.get(id, false):
+		return
+	tips_done[id] = true
+	save_game()
+
+
+func tip_target() -> Vector2i:
+	var tip := current_tip()
+	if tip.is_empty():
+		return Vector2i(-1, -1)
+	match tip.target:
+		"coop", "barn", "market":
+			return building_tile(tip.target)
+		"gate":
+			return GATE_TILES[0]
+	return Vector2i(-1, -1)
+
+
 func tutorial_target() -> Vector2i:
 	## 안내 화살표가 가리킬 칸. 없으면 (-1, -1)
 	var step := tutorial_step()
 	if step.is_empty():
-		return Vector2i(-1, -1)
+		return tip_target()
 	match step.id:
 		"plant":
 			return _find_tile(func(t): return t.ground == "soil" and t.crop == "" and t.tilled)
@@ -889,6 +922,7 @@ func new_game() -> void:
 	tiles = {}
 	intro_seen = false
 	tutorial_done = {}
+	tips_done = {}
 	quest_date = ""
 	quests = []
 	quest_bonus_claimed = false
@@ -1054,6 +1088,7 @@ func feed_animals(home: String) -> int:
 		a.left = info.seconds
 		n += 1
 	if n > 0:
+		tip_mark(home)  # 닭장/축사 안내 끝
 		Sfx.play("plant")
 		tile_event.emit(building_tile(home), "plant", "냠냠")
 		message.emit("%d마리에게 먹이를 줬어요" % n)
@@ -1115,6 +1150,7 @@ func save_game() -> void:
 		"intro_seen": intro_seen,
 		"tutorial_done": tutorial_done,
 		"tutorial_over": tutorial_over,
+		"tips_done": tips_done,
 		"quest_date": quest_date,
 		"quests": quests,
 		"quest_bonus_claimed": quest_bonus_claimed,
@@ -1146,6 +1182,10 @@ func load_game() -> bool:
 	for k in td:
 		tutorial_done[k] = bool(td[k])
 	tutorial_over = bool(data.get("tutorial_over", false))
+	tips_done = {}
+	var tdn = data.get("tips_done", {})
+	for k in tdn:
+		tips_done[k] = bool(tdn[k])
 	quest_date = str(data.get("quest_date", ""))
 	quests = []
 	for q in data.get("quests", []):

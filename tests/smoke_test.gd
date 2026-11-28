@@ -268,6 +268,22 @@ func _ready() -> void:
 	gs.load_game()
 	check(gs.animals.size() == 2 and gs.animals[1].kind == "cow", "동물이 저장됨")
 
+	# 새 기능 안내
+	gs.intro_seen = true
+	gs.tutorial_over = true
+	gs.tips_done = {}
+	check(gs.current_tip().id == "daily", "안내를 마치면 할 일 버튼 안내부터")
+	gs.tip_mark("daily")
+	gs.tip_mark("edit")
+	gs.tip_mark("fertilizer")
+	check(gs.current_tip().id == "coop" and gs.tip_target() == gs.building_tile("coop"), "닭장 안내가 닭장을 가리킴")
+	gs.feed_animals("coop")
+	check(not gs.tips_done.get("coop", false) or gs.current_tip().id != "coop", "닭 먹이를 주면 닭장 안내 끝")
+	gs.tip_mark("coop")
+	gs.save_game()
+	gs.load_game()
+	check(gs.tips_done.get("coop", false) and gs.current_tip().id == "expand", "안내 진행이 저장됨")
+
 	# 하루 할 일과 출석
 	gs.today_override = "2026-11-28"
 	gs.quest_date = ""
