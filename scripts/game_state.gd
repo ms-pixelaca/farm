@@ -34,6 +34,11 @@ var level := 1
 var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
 var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
+var edit_mode := false       # 꾸미기: 건물을 눌러서 옮기거나 방향을 바꿔요
+var moving_building := ""    # 꾸미기에서 고른 건물 ("kitchen", "market", "coop", "barn")
+var building_flip := {}      # 건물별 좌우 반전 (true 면 왼쪽을 봐요)
+var animals := []            # [{"kind": "chicken", "state": "hungry"|"growing"|"ready", "left": 초}]
+var _bpos := {}              # 건물 위치 (칸) 기억
 var turtle_tile := TURTLE_HOME  # 거북 할아버지가 지금 있는 칸 (turtle.gd 가 알려 줘요)
 var turtle_met := false    # 거북 할아버지와 처음 인사했는지
 var turtle_request := 0    # 몇 번째 부탁인지
@@ -105,6 +110,13 @@ func _advance(seconds: float) -> void:
 
 	if cooking.recipe != "":
 		cooking.left = max(0.0, cooking.left - seconds)
+
+	for a in animals:
+		if a.state == "growing":
+			a.left -= seconds
+			if a.left <= 0.0:
+				a.state = "ready"
+				a.left = 0.0
 
 	# 앱을 꺼 둔 사이(긴 시간)에는 소가 굳은 밭을 전부 갈아 둬요
 	if seconds >= 10.0:
@@ -216,6 +228,7 @@ func add_xp(amount: int) -> void:
 		var unlock := "새로 열림: " + ", ".join(list)
 		if level >= EXPAND_LEVEL:
 			open_expansion()
+		_unlock_buildings()
 		leveled_up.emit(level, unlock)
 
 
@@ -237,7 +250,7 @@ func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
 		return true
-	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market"] or t.obstacle != ""
+	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market", "coop", "barn"] or t.obstacle != ""
 
 
 func is_ready(t: Dictionary) -> bool:
@@ -255,8 +268,8 @@ func act_on_tile(p: Vector2i) -> void:
 		else:
 			open_place.emit("kitchen")
 		return
-	if t.ground == "market":
-		open_place.emit("market")
+	if t.ground in ["market", "coop", "barn"]:
+		open_place.emit(t.ground)
 		return
 	if t.ground == "locked":
 		message.emit("구름 너머 새 땅은 Lv.%d 이 되면 열려요" % EXPAND_LEVEL)
@@ -434,19 +447,19 @@ func sell(crop_id: String, count: int) -> void:
 	count = mini(count, have)
 	if count <= 0:
 		Sfx.play("nope")
-		message.emit("팔 %s 가 없어요" % GameData.CROPS[crop_id].name)
+		message.emit("팔 %s 가 없어요" % GameData.item_name(crop_id))
 		return
 	inventory[crop_id] = have - count
 	var got: int = count * sell_price(crop_id)
 	coins += got
 	Sfx.play("harvest")
-	message.emit("%s %d개를 팔았어요 (+%d 코인)" % [GameData.CROPS[crop_id].name, count, got])
+	message.emit("%s %d개를 팔았어요 (+%d 코인)" % [GameData.item_name(crop_id), count, got])
 	tutorial_mark("sell")
 
 
 func sell_price(crop_id: String) -> int:
 	## 공판장에서 1개 팔 때 받는 코인 (단골 레벨이면 더 비싸게)
-	var price: float = GameData.CROPS[crop_id].sell
+	var price: float = GameData.CROPS[crop_id].sell if GameData.CROPS.has(crop_id) else GameData.PRODUCTS[crop_id].sell
 	if level >= GameData.REGULAR_LEVEL:
 		price *= 1.0 + GameData.REGULAR_BONUS
 	return int(round(price))
@@ -542,9 +555,9 @@ func tutorial_target() -> Vector2i:
 		"harvest":
 			return _find_tile(func(t): return t.crop != "")
 		"cook", "eat":
-			return KITCHEN_TILE
+			return building_tile("kitchen")
 		"sell":
-			return MARKET_TILE
+			return building_tile("market")
 	return Vector2i(-1, -1)
 
 
@@ -615,7 +628,7 @@ func can_cook(recipe_id: String) -> String:
 		return "Lv.%d 부터 만들 수 있어요" % r.unlock_level
 	for item in r.needs:
 		if inventory.get(item, 0) < r.needs[item]:
-			return "%s %d개가 필요해요" % [GameData.CROPS[item].name, r.needs[item]]
+			return "%s %d개가 필요해요" % [GameData.item_name(item), r.needs[item]]
 	if r.seconds > 0.0 and cooking.recipe != "":
 		return "화덕에서 %s 가 끓고 있어요" % GameData.RECIPES[cooking.recipe].name
 	return ""
@@ -650,7 +663,7 @@ func collect_cooking() -> void:
 	inventory[id] = inventory.get(id, 0) + 1
 	cooking = {"recipe": "", "left": 0.0}
 	message.emit("%s 완성! 가방에 넣었어요" % r.name)
-	tile_event.emit(KITCHEN_TILE, "harvest", "+%d XP" % r.xp)
+	tile_event.emit(building_tile("kitchen"), "harvest", "+%d XP" % r.xp)
 	add_xp(r.xp)
 
 
@@ -736,6 +749,10 @@ func new_game() -> void:
 	coins = GameData.START_COINS
 	placing_field = false
 	cooking = {"recipe": "", "left": 0.0}
+	animals = []
+	building_flip = {}
+	edit_mode = false
+	moving_building = ""
 	turtle_met = false
 	turtle_request = 0
 	tiles = {}
@@ -777,14 +794,152 @@ func new_game() -> void:
 
 
 func _place_buildings() -> void:
-	## 야외 부엌과 공판장 자리 (옛 저장 파일에도 넣어 줘요)
-	if tiles.has(TURTLE_HOME) and tiles[TURTLE_HOME].ground == "grass":
-		tiles[TURTLE_HOME].obstacle = ""
+	## 야외 부엌과 공판장 자리. 이미 있으면(옮겨 둔 자리) 그대로 둬요. 옛 저장 파일에도 넣어 줘요
+	_bpos = {}
+	for p in tiles:
+		if tiles[p].ground in GameData.BUILDINGS:
+			_bpos[tiles[p].ground] = p
 	for pair in [[KITCHEN_TILE, "kitchen"], [MARKET_TILE, "market"]]:
-		if tiles.has(pair[0]):
+		if not _bpos.has(pair[1]) and tiles.has(pair[0]):
+			if tiles.has(TURTLE_HOME) and tiles[TURTLE_HOME].ground == "grass":
+				tiles[TURTLE_HOME].obstacle = ""
 			tiles[pair[0]].ground = pair[1]
 			tiles[pair[0]].obstacle = ""
 			tiles[pair[0]].crop = ""
+			_bpos[pair[1]] = pair[0]
+	_unlock_buildings()
+
+
+func building_tile(kind: String) -> Vector2i:
+	## 건물이 있는 칸. 없으면 (-999, -999)
+	return _bpos.get(kind, Vector2i(-999, -999))
+
+
+func has_building(kind: String) -> bool:
+	return _bpos.has(kind)
+
+
+func _unlock_buildings() -> void:
+	## 레벨이 되면 닭장, 축사가 생겨요 (밭 근처 빈 풀밭에)
+	if level >= GameData.COOP_LEVEL and not has_building("coop"):
+		_add_building("coop", FIELD_RECT.position + Vector2i(FIELD_RECT.size.x + 2, -3))
+	if level >= GameData.BARN_LEVEL and not has_building("barn"):
+		_add_building("barn", FIELD_RECT.position + Vector2i(FIELD_RECT.size.x + 2, 0))
+
+
+func _add_building(kind: String, near: Vector2i) -> void:
+	var best := Vector2i(-999, -999)
+	var bd := 1e9
+	for p in tiles:
+		if can_place_building(p):
+			var d := Vector2(p).distance_to(Vector2(near))
+			if d < bd:
+				bd = d
+				best = p
+	if best.x == -999:
+		return
+	tiles[best].ground = kind
+	_bpos[kind] = best
+	message.emit("%s 이(가) 생겼어요!" % GameData.BUILDING_NAMES[kind])
+
+
+func can_place_building(p: Vector2i) -> bool:
+	var t = tiles.get(p)
+	return t != null and t.ground == "grass" and t.obstacle == ""
+
+
+func move_building(kind: String, p: Vector2i) -> bool:
+	## 꾸미기: 건물을 다른 풀밭으로 옮겨요
+	if not has_building(kind) or not can_place_building(p):
+		Sfx.play("nope")
+		message.emit("건물은 장애물이 없는 풀밭에만 놓을 수 있어요")
+		return false
+	tiles[building_tile(kind)].ground = "grass"
+	tiles[p].ground = kind
+	_bpos[kind] = p
+	tile_event.emit(p, "clear", "")
+	Sfx.play("clear")
+	return true
+
+
+func flip_building(kind: String) -> void:
+	building_flip[kind] = not building_flip.get(kind, false)
+	Sfx.play("click")
+
+
+func turtle_home() -> Vector2i:
+	## 거북 할아버지는 공판장 앞을 돌아다녀요
+	return building_tile("market") + Vector2i(0, 1) if has_building("market") else TURTLE_HOME
+
+
+# ---------------- 동물 ----------------
+
+func animals_of(kind: String) -> Array:
+	return animals.filter(func(a): return a.kind == kind)
+
+
+func buy_animal(kind: String) -> bool:
+	var info: Dictionary = GameData.ANIMALS[kind]
+	if level < info.unlock_level or not has_building(info.home):
+		Sfx.play("nope")
+		message.emit("%s 는 Lv.%d 부터 키울 수 있어요" % [info.name, info.unlock_level])
+		return false
+	if animals_of(kind).size() >= info.max:
+		Sfx.play("nope")
+		message.emit("%s 에는 %s 를 %d마리까지 키울 수 있어요" % [GameData.BUILDING_NAMES[info.home], info.name, info.max])
+		return false
+	if coins < info.price:
+		Sfx.play("nope")
+		message.emit("코인이 부족해요 (%d 필요)" % info.price)
+		return false
+	coins -= info.price
+	animals.append({"kind": kind, "state": "hungry", "left": 0.0})
+	message.emit("%s 를 데려왔어요! 먹이를 주면 %s 을(를) 줘요" % [info.name, GameData.PRODUCTS[info.product].name])
+	Sfx.play("harvest")
+	return true
+
+
+func feed_animals(home: String) -> int:
+	## 이 건물의 배고픈 동물에게 먹이를 줘요. 먹인 수를 돌려줘요
+	var n := 0
+	for a in animals:
+		var info: Dictionary = GameData.ANIMALS[a.kind]
+		if info.home != home or a.state != "hungry":
+			continue
+		if not try_spend(info.feed_cost):
+			break
+		a.state = "growing"
+		a.left = info.seconds
+		n += 1
+	if n > 0:
+		Sfx.play("plant")
+		tile_event.emit(building_tile(home), "plant", "냠냠")
+		message.emit("%d마리에게 먹이를 줬어요" % n)
+	elif not animals.any(func(a): return GameData.ANIMALS[a.kind].home == home and a.state == "hungry"):
+		message.emit("배고픈 동물이 없어요")
+	return n
+
+
+func collect_animals(home: String) -> int:
+	## 다 된 달걀/우유를 거둬요
+	var n := 0
+	var xp_sum := 0
+	for a in animals:
+		var info: Dictionary = GameData.ANIMALS[a.kind]
+		if info.home != home or a.state != "ready":
+			continue
+		inventory[info.product] = inventory.get(info.product, 0) + 1
+		a.state = "hungry"
+		xp_sum += info.xp
+		n += 1
+	if n > 0:
+		Sfx.play("harvest")
+		tile_event.emit(building_tile(home), "harvest", "+%d XP" % xp_sum)
+		message.emit("%d개 거뒀어요! 가방에 넣었어요" % n)
+		add_xp(xp_sum)
+	else:
+		message.emit("아직 거둘 게 없어요")
+	return n
 
 
 func _new_tile(ground: String, obstacle: String) -> Dictionary:
@@ -810,6 +965,8 @@ func save_game() -> void:
 		"inventory": inventory,
 		"coins": coins,
 		"cooking": cooking,
+		"animals": animals,
+		"building_flip": building_flip,
 		"turtle_met": turtle_met,
 		"turtle_request": turtle_request,
 		"intro_seen": intro_seen,
@@ -853,6 +1010,16 @@ func load_game() -> bool:
 		t.tilled = bool(row[7])
 		t.nutrient = int(row[8])
 		tiles[Vector2i(int(row[0]), int(row[1]))] = t
+	edit_mode = false
+	moving_building = ""
+	building_flip = {}
+	var bf = data.get("building_flip", {})
+	for k in bf:
+		building_flip[k] = bool(bf[k])
+	animals = []
+	for a in data.get("animals", []):
+		if GameData.ANIMALS.has(str(a.get("kind", ""))):
+			animals.append({"kind": str(a.kind), "state": str(a.get("state", "hungry")), "left": float(a.get("left", 0.0))})
 	_place_buildings()
 	turtle_met = bool(data.get("turtle_met", false))
 	turtle_request = int(data.get("turtle_request", 0))

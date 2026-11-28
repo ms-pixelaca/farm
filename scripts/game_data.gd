@@ -121,6 +121,10 @@ static func level_unlocks(lv: int) -> Array:
 			out.append("요리: %s" % RECIPES[id].name)
 	if lv == FERTILIZER_LEVEL:
 		out.append("상점에서 비료 사기")
+	if lv == COOP_LEVEL:
+		out.append("닭장과 닭 (달걀)")
+	if lv == BARN_LEVEL:
+		out.append("축사와 젖소 (우유)")
 	if lv == EXPAND_LEVEL:
 		out.append("동쪽 숲길 너머 새 땅")
 	if lv == OX_LEVEL:
@@ -141,8 +145,29 @@ const RECIPES := {
 	"steamed_potato": {"name": "찐 감자", "needs": {"potato": 1}, "seconds": 0.0, "energy": 12, "xp": 2, "unlock_level": 2, "color": "#f0d890"},
 	"potato_stew": {"name": "감자 스튜", "needs": {"potato": 2, "turnip": 1}, "seconds": 180.0, "energy": 60, "xp": 10, "unlock_level": 2, "color": "#d89050"},
 	"pumpkin_porridge": {"name": "호박죽", "needs": {"pumpkin": 1}, "seconds": 300.0, "energy": 80, "xp": 15, "unlock_level": 3, "color": "#ffb030"},
+	"fried_egg": {"name": "달걀 프라이", "needs": {"egg": 1}, "seconds": 0.0, "energy": 15, "xp": 3, "unlock_level": 3, "color": "#fff4c0"},
+	"potato_gratin": {"name": "감자 그라탕", "needs": {"potato": 2, "milk": 1}, "seconds": 120.0, "energy": 70, "xp": 12, "unlock_level": 5, "color": "#f8d890"},
+	"pumpkin_pudding": {"name": "호박 푸딩", "needs": {"pumpkin": 1, "egg": 1, "milk": 1}, "seconds": 240.0, "energy": 110, "xp": 20, "unlock_level": 5, "color": "#ffc060"},
 }
-const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge"]
+const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "fried_egg", "potato_gratin", "pumpkin_pudding"]
+
+
+# ---------- 동물 [임시] ----------
+# 닭장(Lv3)과 축사(Lv5)는 레벨이 되면 농장에 생겨요. 동물은 그 건물 창에서 사요.
+# 배고픈 동물에게 먹이를 주면(에너지) seconds 뒤에 달걀/우유를 줘요. 거두면 경험치.
+const ANIMALS := {
+	"chicken": {"name": "닭", "home": "coop", "price": 50, "max": 4, "product": "egg", "seconds": 300.0, "feed_cost": 1, "xp": 4, "unlock_level": 3},
+	"cow": {"name": "젖소", "home": "barn", "price": 150, "max": 2, "product": "milk", "seconds": 600.0, "feed_cost": 2, "xp": 10, "unlock_level": 5},
+}
+const PRODUCTS := {"egg": {"name": "달걀", "sell": 15}, "milk": {"name": "우유", "sell": 35}}
+const PRODUCT_ORDER := ["egg", "milk"]
+
+# ---------- 건물 ----------
+# 1칸 건물. 꾸미기(옮기기)로 자리와 좌우 방향을 바꿀 수 있어요.
+const BUILDINGS := ["kitchen", "market", "coop", "barn"]
+const BUILDING_NAMES := {"kitchen": "야외 부엌", "market": "공판장", "coop": "닭장", "barn": "축사"}
+const COOP_LEVEL := 3
+const BARN_LEVEL := 5
 
 
 # ---------- 거북이 할아버지 (공판장 주인 NPC) [임시] ----------
@@ -181,6 +206,8 @@ const TUTORIAL_REWARD := 30  # 안내를 다 마치면 주는 코인
 static func item_name(id: String) -> String:
 	if CROPS.has(id):
 		return CROPS[id].name
+	if PRODUCTS.has(id):
+		return PRODUCTS[id].name
 	if RECIPES.has(id):
 		return RECIPES[id].name
 	return id

@@ -203,7 +203,7 @@ func start_cook(recipe_id: String) -> void:
 	_action_anim = "cook_front"
 	_action_time = COOK_TIME
 	_anim_time = 0.0
-	var k := Iso.tile_center(GameState.KITCHEN_TILE)
+	var k := Iso.tile_center(GameState.building_tile("kitchen"))
 	if absf(k.x - position.x) > 4.0:
 		flip = k.x < position.x
 	looks_back = false
@@ -218,7 +218,7 @@ func _update_cooking(delta: float, dir: Vector2) -> void:
 	_cook_pop -= delta
 	if _cook_pop <= 0.0:
 		_cook_pop = 0.6
-		GameState.tile_event.emit(GameState.KITCHEN_TILE, "plant", "뚝딱!")
+		GameState.tile_event.emit(GameState.building_tile("kitchen"), "plant", "뚝딱!")
 		Sfx.play("clear")
 	if _action_time <= delta:
 		var id := cooking_recipe

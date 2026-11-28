@@ -230,6 +230,42 @@ func _ready() -> void:
 	gs._advance(60.0)
 	check(gs.tiles[hf].tilled, "앱을 꺼 둔 사이에도 소가 밭을 갈아 둠")
 
+	# 건물 옮기기
+	gs.reset_game()
+	var k0: Vector2i = gs.building_tile("kitchen")
+	var bspot := Vector2i(-999, -999)
+	for p in gs.tiles:
+		if gs.can_place_building(p) and Vector2(p).distance_to(Vector2(k0)) < 5.0:
+			bspot = p
+			break
+	check(bspot.x != -999 and gs.move_building("kitchen", bspot), "부엌 옮기기")
+	check(gs.tiles[k0].ground == "grass" and gs.tiles[bspot].ground == "kitchen" and gs.building_tile("kitchen") == bspot, "옮긴 자리에 부엌")
+	gs.flip_building("market")
+	check(gs.building_flip.get("market", false), "공판장 방향 바꾸기")
+	gs.save_game()
+	gs.load_game()
+	check(gs.building_tile("kitchen") == bspot and gs.building_flip.get("market", false), "옮긴 자리와 방향이 저장됨")
+
+	# 닭과 젖소
+	check(not gs.has_building("coop") and not gs.buy_animal("chicken"), "Lv1 에는 닭장이 없음")
+	gs.coins = 1000
+	gs.add_xp(gs.GameData.LEVEL_XP[2])
+	check(gs.has_building("coop") and gs.buy_animal("chicken") and gs.coins == 950, "Lv3 닭장, 닭 사기 -50")
+	var e_feed: int = gs.energy
+	check(gs.feed_animals("coop") == 1 and gs.energy == e_feed - 1, "닭 먹이 주기 (에너지 1)")
+	gs._advance(301.0)
+	check(gs.animals[0].state == "ready", "5분 뒤 달걀")
+	check(gs.collect_animals("coop") == 1 and gs.inventory.get("egg", 0) == 1, "달걀 거두기")
+	check(gs.cook("fried_egg") and gs.inventory.get("fried_egg", 0) == 1, "달걀 프라이")
+	gs.inventory["egg"] = 2
+	gs.sell("egg", 2)
+	check(gs.coins == 950 + 30, "달걀 팔기")
+	gs.add_xp(gs.GameData.LEVEL_XP[4])
+	check(gs.has_building("barn") and gs.buy_animal("cow"), "Lv5 축사, 젖소 사기")
+	gs.save_game()
+	gs.load_game()
+	check(gs.animals.size() == 2 and gs.animals[1].kind == "cow", "동물이 저장됨")
+
 	gs.reset_game()
 	gs.set_process(true)
 	print("FAILS: ", _fails)

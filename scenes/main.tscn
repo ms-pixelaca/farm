@@ -1,10 +1,11 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/farm.gd" id="1_farm"]
 [ext_resource type="Script" path="res://scripts/player.gd" id="2_player"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="3_hud"]
 [ext_resource type="Script" path="res://scripts/turtle.gd" id="4_turtle"]
 [ext_resource type="Script" path="res://scripts/ox.gd" id="5_ox"]
+[ext_resource type="Script" path="res://scripts/animals.gd" id="6_animals"]
 
 [node name="Main" type="Node2D"]
 
@@ -24,6 +25,9 @@ script = ExtResource("4_turtle")
 
 [node name="Ox" type="Node2D" parent="."]
 script = ExtResource("5_ox")
+
+[node name="Animals" type="Node2D" parent="."]
+script = ExtResource("6_animals")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("3_hud")

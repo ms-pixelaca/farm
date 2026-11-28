@@ -21,7 +21,7 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
-	grid_pos = Vector2(GameState.TURTLE_HOME) + Vector2(0.5, 0.5)
+	grid_pos = Vector2(GameState.turtle_home()) + Vector2(0.5, 0.5)
 	position = Iso.to_screen(grid_pos)
 
 
@@ -64,7 +64,7 @@ func can_walk(p: Vector2i) -> bool:
 
 
 func _pick_goal() -> void:
-	var home: Vector2i = GameState.TURTLE_HOME
+	var home: Vector2i = GameState.turtle_home()
 	for i in 20:
 		var p := home + Vector2i(_rng.randi_range(-WANDER_RADIUS, WANDER_RADIUS), _rng.randi_range(-WANDER_RADIUS, WANDER_RADIUS))
 		if can_walk(p):

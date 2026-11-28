@@ -26,6 +26,9 @@ func _ready() -> void:
 
 
 func _home() -> Vector2:
+	## 축사 앞에서 쉬어요 (축사가 없으면 밭 옆)
+	if GameState.has_building("barn"):
+		return Vector2(GameState.building_tile("barn")) + Vector2(0.5, 1.5)
 	return Vector2(GameState.FIELD_RECT.position) + Vector2(-1.5, 2.5)
 
 
@@ -83,7 +86,7 @@ func _job_still_needed() -> bool:
 
 func can_walk(p: Vector2i) -> bool:
 	var t = GameState.get_tile(p)
-	if t == null or t.ground in ["forest", "water", "house", "locked", "kitchen", "market"]:
+	if t == null or t.ground in ["forest", "water", "house", "locked", "kitchen", "market", "coop", "barn"]:
 		return false
 	return t.obstacle == "" or t.ground == "soil"
 
@@ -91,7 +94,7 @@ func can_walk(p: Vector2i) -> bool:
 func _pick_wander() -> void:
 	var home := _home()
 	for i in 20:
-		var p := Vector2(home) + Vector2(_rng.randi_range(-WANDER_RADIUS, WANDER_RADIUS), _rng.randi_range(-WANDER_RADIUS, WANDER_RADIUS))
+		var p := home + Vector2(_rng.randi_range(-WANDER_RADIUS, WANDER_RADIUS), _rng.randi_range(-WANDER_RADIUS, WANDER_RADIUS))
 		var tp := Iso.tile_of(p)
 		var t = GameState.get_tile(tp)
 		if can_walk(tp) and t.ground != "soil":

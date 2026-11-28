@@ -40,6 +40,14 @@ var _menu_mode := ""       # "field", "seeds", "crop"
 var _status := {}          # 상태 창 글자와 막대
 var _levelup: Control
 var _levels_layer: Control   # 레벨 해금표 창
+var _home_layer: Control     # 닭장/축사 창
+var _home_box: VBoxContainer
+var _home_title: Label
+var _home_kind := ""
+var _home_refresh := 0.0
+var _edit_bar: PanelContainer   # 꾸미기(건물 옮기기) 막대
+var _edit_label: Label
+var _edit_flip: Button
 var _levels_box: VBoxContainer
 var _levels_scroll: ScrollContainer
 var _levelup_title: Label
@@ -145,6 +153,12 @@ func _ready() -> void:
 	root.add_child(side)
 	var shop := _round_button(side, "res://assets/art/icon_shop.png", "상점")
 	shop.pressed.connect(func(): _set_shop_open(true))
+	var edit := _round_button(side, "res://assets/art/icon_move.png", "꾸미기")
+	edit.pressed.connect(func():
+		_close_tile_menu()
+		GameState.placing_field = false
+		GameState.edit_mode = not GameState.edit_mode
+		GameState.moving_building = "")
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
 	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -170,9 +184,13 @@ func _ready() -> void:
 			_kitchen_layer.visible = true
 		elif kind == "turtle":
 			_open_turtle()
+		elif kind in ["coop", "barn"]:
+			_open_home(kind)
 		else:
 			_market_layer.visible = true)
 	_build_place_bar(root)
+	_build_edit_bar(root)
+	_build_home_window(root)
 	_build_tile_menu(root)
 	GameState.open_tile_menu.connect(_open_tile_menu)
 
@@ -214,6 +232,15 @@ func _process(delta: float) -> void:
 		_update_shop()
 	if _kitchen_layer.visible:
 		_update_kitchen()
+	_edit_bar.visible = GameState.edit_mode
+	if _edit_bar.visible:
+		var mb := GameState.moving_building
+		_edit_label.text = "옮길 건물을 눌러요" if mb == "" else "%s: 놓을 풀밭을 누르거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
+		_edit_flip.visible = mb != ""
+	if _home_layer.visible:
+		_home_refresh -= delta
+		if _home_refresh <= 0.0:
+			_fill_home()
 	_place_bar.visible = GameState.placing_field
 	if _place_bar.visible:
 		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
@@ -277,7 +304,7 @@ func _build_bag_window(root: Control) -> void:
 	grid.add_theme_constant_override("v_separation", 10)
 	box.add_child(grid)
 	# 작물, 밭, 비료, 요리 (칸 수는 6의 배수로 맞춰요)
-	var bag_items: Array = GameData.CROP_ORDER + ["field", "fertilizer"] + GameData.RECIPE_ORDER
+	var bag_items: Array = GameData.CROP_ORDER + GameData.PRODUCT_ORDER + ["field", "fertilizer"] + GameData.RECIPE_ORDER
 	for i in int(ceil(bag_items.size() / 6.0)) * 6:
 		var slot := PanelContainer.new()
 		slot.custom_minimum_size = Vector2(96, 96)
@@ -537,9 +564,8 @@ func _update_shop() -> void:
 	if GameState.level < GameData.FERTILIZER_LEVEL:
 		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]
 	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
-	for id in GameData.CROP_ORDER:
-		var c: Dictionary = GameData.CROPS[id]
-		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [c.name, GameState.sell_price(id), GameState.inventory.get(id, 0)]
+	for id in GameData.CROP_ORDER + GameData.PRODUCT_ORDER:
+		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [GameData.item_name(id), GameState.sell_price(id), GameState.inventory.get(id, 0)]
 
 
 func _popup(root: Control, title_text: String, width: float) -> Array:
@@ -665,7 +691,7 @@ func _build_market_window(root: Control) -> void:
 	grid.add_theme_constant_override("h_separation", 28)
 	grid.add_theme_constant_override("v_separation", 6)
 	p[1].add_child(grid)
-	for id in GameData.CROP_ORDER:
+	for id in GameData.CROP_ORDER + GameData.PRODUCT_ORDER:
 		var row := _shop_row(grid, "item_" + id, id)
 		row.line.custom_minimum_size.x = 500
 		row.button.text = "1개"
@@ -901,7 +927,7 @@ func _update_kitchen() -> void:
 		var r: Dictionary = GameData.RECIPES[id]
 		var needs := []
 		for item in r.needs:
-			needs.append("%s %d" % [GameData.CROPS[item].name, r.needs[item]])
+			needs.append("%s %d" % [GameData.item_name(item), r.needs[item]])
 		var time := "바로" if r.seconds <= 0.0 else "%d분" % int(r.seconds / 60.0)
 		var why := GameState.can_cook(id)
 		var line2 := "%s · %s · 에너지 +%d" % [", ".join(needs), time, r.energy]
@@ -917,6 +943,125 @@ func _update_kitchen() -> void:
 func _set_shop_open(open: bool) -> void:
 	_close_tile_menu()
 	_shop_layer.visible = open
+
+
+func _build_edit_bar(root: Control) -> void:
+	## 꾸미기: 건물을 눌러 고르고, 풀밭을 눌러 옮겨요. 방향 바꾸기로 좌우를 뒤집어요
+	_edit_bar = PanelContainer.new()
+	var sb := _round_style(Color(0.18, 0.12, 0.08, 0.75), Color.WHITE, 3, 30)
+	sb.content_margin_left = 24
+	sb.content_margin_right = 12
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	_edit_bar.add_theme_stylebox_override("panel", sb)
+	root.add_child(_edit_bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	_edit_bar.add_child(row)
+	_edit_label = Label.new()
+	row.add_child(_edit_label)
+	_edit_flip = _shop_button("방향 바꾸기")
+	_edit_flip.custom_minimum_size.x = 150
+	_edit_flip.pressed.connect(func():
+		if GameState.moving_building != "":
+			GameState.flip_building(GameState.moving_building))
+	row.add_child(_edit_flip)
+	var done := _shop_button("다 했어요")
+	done.custom_minimum_size.x = 130
+	done.pressed.connect(func():
+		GameState.edit_mode = false
+		GameState.moving_building = "")
+	row.add_child(done)
+	_edit_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_edit_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_edit_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 20)
+	_edit_bar.visible = false
+
+
+func _build_home_window(root: Control) -> void:
+	## 닭장/축사 창: 동물 수, 먹이 주기, 거두기, 동물 사기
+	var p := _popup(root, "닭장", 640)
+	_home_layer = p[0]
+	_home_title = p[2].get_child(0)
+	_home_box = VBoxContainer.new()
+	_home_box.add_theme_constant_override("separation", 10)
+	p[1].add_child(_home_box)
+
+
+func _open_home(kind: String) -> void:
+	_home_kind = kind
+	_home_title.text = GameData.BUILDING_NAMES[kind]
+	_fill_home()
+	_home_layer.visible = true
+
+
+func _fill_home() -> void:
+	_home_refresh = 0.5
+	for c in _home_box.get_children():
+		_home_box.remove_child(c)
+		c.queue_free()
+	var home := _home_kind
+	var hungry := 0
+	var n_ready := 0
+	var feed_cost := 0
+	for kind in GameData.ANIMALS:
+		var info: Dictionary = GameData.ANIMALS[kind]
+		if info.home != home:
+			continue
+		var list: Array = GameState.animals_of(kind)
+		var h := 0
+		var r := 0
+		var soon := 1e9
+		for a in list:
+			if a.state == "hungry":
+				h += 1
+			elif a.state == "ready":
+				r += 1
+			else:
+				soon = minf(soon, a.left)
+		hungry += h
+		n_ready += r
+		feed_cost += h * info.feed_cost
+		var line := _label("%s %d/%d마리 · 배고파요 %d · 다 됐어요 %d%s" % [info.name, list.size(), info.max, h, r,
+				(" · 다음 %s %d분 뒤" % [GameData.PRODUCTS[info.product].name, int(ceil(soon / 60.0))]) if soon < 1e8 else ""])
+		_home_box.add_child(line)
+		var buy := _shop_button("%s 사기 (%d 코인)" % [info.name, info.price])
+		buy.custom_minimum_size.x = 260
+		buy.modulate.a = 1.0 if list.size() < info.max and GameState.coins >= info.price else 0.5
+		buy.pressed.connect(func():
+			GameState.buy_animal(kind)
+			_fill_home())
+		_home_box.add_child(buy)
+	if home == "barn" and GameState.has_ox():
+		_home_box.add_child(_label("밭 가는 소도 여기서 살아요. 굳은 밭을 알아서 갈아 줘요"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_home_box.add_child(row)
+	var feed := _shop_button("먹이 주기 (에너지 %d)" % feed_cost)
+	feed.custom_minimum_size.x = 260
+	feed.modulate.a = 1.0 if hungry > 0 else 0.5
+	feed.pressed.connect(func():
+		GameState.feed_animals(home)
+		_fill_home())
+	row.add_child(feed)
+	var collect_btn := _shop_button("거두기 (%d)" % n_ready)
+	collect_btn.custom_minimum_size.x = 200
+	collect_btn.modulate.a = 1.0 if n_ready > 0 else 0.5
+	collect_btn.pressed.connect(func():
+		GameState.collect_animals(home)
+		_fill_home())
+	row.add_child(collect_btn)
+
+
+func _label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", INK)
+	l.add_theme_constant_override("outline_size", 0)
+	l.add_theme_font_size_override("font_size", 22)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 580
+	return l
 
 
 func _build_place_bar(root: Control) -> void:

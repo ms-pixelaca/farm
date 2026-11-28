@@ -20,13 +20,14 @@ var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
 @onready var player = get_node("../Player")
 @onready var turtle = get_node("../Turtle")
 @onready var ox = get_node("../Ox")
+@onready var animals = get_node("../Animals")
 
 
 func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "chicken_idle", "cow_idle", "item_egg", "item_milk", "icon_seed"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	for id in GameData.CROP_ORDER:
 		_tex["crop_" + id] = load("res://assets/art/crop_%s.png" % id)
@@ -80,6 +81,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		if GameState.get_tile(tile) == null:
 			return
 		get_viewport().set_input_as_handled()
+		if GameState.edit_mode:
+			# 꾸미기: 건물을 누르면 고르고, 고른 상태에서 풀밭을 누르면 옮겨요
+			var g: String = GameState.tiles[tile].ground
+			if g in GameData.BUILDINGS:
+				GameState.moving_building = g
+				Sfx.play("click")
+			elif GameState.moving_building != "":
+				GameState.move_building(GameState.moving_building, tile)
+			return
+		# 닭, 젖소를 누르면 집(닭장/축사) 창을 열어요
+		for i in animals.walkers.size():
+			if mouse.distance_to(animals.screen_pos(i) + Vector2(0, -30)) < 44.0:
+				GameState.open_place.emit(GameData.ANIMALS[animals.walkers[i].kind].home)
+				return
 		if GameState.placing_field:
 			GameState.place_field(tile)  # 밭 놓는 중: 누른 풀밭에 바로 놓아요
 		elif GameState.needs_menu(tile):
@@ -114,6 +129,14 @@ func _draw() -> void:
 				_draw_grass(_tex.tile_grass, p)
 
 	# 2) 선택한 칸 테두리. 밭을 놓는 중이면 놓을 수 있는 풀밭을 초록색으로 보여 줘요
+	if GameState.edit_mode:
+		for p in GameState.tiles:
+			var gg: String = GameState.tiles[p].ground
+			if gg in GameData.BUILDINGS:
+				var on: bool = gg == GameState.moving_building
+				_draw_diamond(p, Color(1, 0.85, 0.3, 0.5 + 0.3 * sin(_time * 6.0)) if on else Color(1, 1, 1, 0.35), true)
+			elif GameState.moving_building != "" and GameState.can_place_building(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
+				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
 	if GameState.placing_field:
 		for p in GameState.tiles:
 			if GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 900.0:
@@ -126,7 +149,7 @@ func _draw() -> void:
 	var items := []
 	for p in GameState.tiles:
 		var t: Dictionary = GameState.tiles[p]
-		if (t.obstacle != "" or t.crop != "" or t.ground in ["forest", "kitchen", "market"]) and _on_screen(p, view):
+		if (t.obstacle != "" or t.crop != "" or t.ground in ["forest", "kitchen", "market", "coop", "barn"]) and _on_screen(p, view):
 			items.append([Iso.tile_center(p).y, p])
 	for p in _outer_decor:
 		if _on_screen(p, view):
@@ -136,6 +159,8 @@ func _draw() -> void:
 	items.append([turtle.position.y, "turtle"])
 	if ox.visible:
 		items.append([ox.position.y, "ox"])
+	for i in animals.walkers.size():
+		items.append([animals.screen_pos(i).y, i])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	for it in items:
 		match it[1]:
@@ -149,7 +174,10 @@ func _draw() -> void:
 			"ox":
 				_draw_ox()
 			_:
-				_draw_tile_object(it[1])
+				if it[1] is int:
+					_draw_animal(it[1])
+				else:
+					_draw_tile_object(it[1])
 
 	# 4) 아직 열리지 않은 땅 위의 구름
 	for p in GameState.tiles:
@@ -169,7 +197,7 @@ func _draw() -> void:
 
 func _draw_guide_arrow(p: Vector2i) -> void:
 	var t: Dictionary = GameState.tiles[p]
-	var high := 160.0 if t.ground in ["kitchen", "market"] else (150.0 if t.crop != "" else 90.0)
+	var high := 160.0 if t.ground in ["kitchen", "market", "coop", "barn"] else (150.0 if t.crop != "" else 90.0)
 	var c := Iso.tile_center(p) + Vector2(0, -high + sin(_time * 5.0) * 10.0)
 	var pts := PackedVector2Array([c + Vector2(-16, -40), c + Vector2(16, -40), c + Vector2(16, -14),
 			c + Vector2(30, -14), c + Vector2(0, 16), c + Vector2(-30, -14), c + Vector2(-16, -14)])
@@ -308,6 +336,10 @@ func _draw_tile_object(p: Vector2i) -> void:
 	if t.ground == "kitchen":
 		_draw_kitchen(c)
 		return
+	if t.ground in ["coop", "barn"]:
+		_draw_building(t.ground, c)
+		_draw_home_bubble(t.ground, c)
+		return
 	if t.ground == "market":
 		_draw_building("market", c)
 		var sign := c + Vector2(2 - 60, -115 + 8)
@@ -357,7 +389,7 @@ func _draw_kitchen(c: Vector2) -> void:
 	var ck: Dictionary = GameState.cooking
 	if ck.recipe == "":
 		return
-	var pot := c + Vector2(-7, -84)
+	var pot := c + Vector2(7 if GameState.building_flip.get("kitchen", false) else -7, -84)
 	if ck.left > 0.0:
 		# 끓는 중: 김이 모락모락
 		for i in 3:
@@ -382,6 +414,12 @@ func _draw_building(name: String, c: Vector2) -> void:
 	## 1칸 건물 (야외 부엌, 공판장): 프레임 맨 아래가 칸 중심보다 34px 아래
 	var tex: Texture2D = _tex[name]
 	var size := tex.get_size() * 0.5
+	if GameState.building_flip.get(name, false):
+		# 꾸미기에서 방향을 바꾼 건물은 좌우 반전
+		draw_set_transform(c, 0.0, Vector2(-1, 1))
+		draw_texture_rect(tex, Rect2(Vector2(-size.x * 0.5, -(size.y - 34)), size), false)
+		draw_set_transform(Vector2.ZERO)
+		return
 	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 34), size), false)
 
 
@@ -425,6 +463,48 @@ func _draw_turtle() -> void:
 		# 건네줄 수 있으면 초록 동그라미
 		draw_circle(b + Vector2(62, 6), 13, Color(0.45, 0.8, 0.3))
 		draw_arc(b + Vector2(62, 6), 13, 0, TAU, 24, Color.WHITE, 3.0, true)
+
+
+func _draw_animal(i: int) -> void:
+	## 닭, 젖소 (임시 그림은 왼쪽을 봐요). 다 되면 머리 위에 달걀/우유, 배고프면 모이 말풍선
+	var w: Dictionary = animals.walkers[i]
+	var c: Vector2 = animals.screen_pos(i)
+	var tex: Texture2D = _tex[w.kind + "_idle"]
+	var frames := int(tex.get_width() / 320)
+	var frame := int(_time * (4.0 if w.walking else 1.2) + i) % frames
+	var hop := absf(sin(_time * 10.0 + i)) * 3.0 if w.walking else 0.0
+	var sc := 0.55 if w.kind == "chicken" else 0.95
+	draw_set_transform(c + Vector2(0, -hop), 0.0, Vector2(-sc if w.flip else sc, sc))
+	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
+	draw_set_transform(Vector2.ZERO)
+	if i >= GameState.animals.size():
+		return
+	var a: Dictionary = GameState.animals[i]
+	var top := 70.0 if w.kind == "chicken" else 120.0
+	var b := c + Vector2(-24, -top - 52 + sin(_time * 3.0 + i) * 3.0)
+	if a.state == "ready":
+		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(48, 56)), false)
+		draw_texture_rect(_tex["item_" + GameData.ANIMALS[w.kind].product], Rect2(b + Vector2(5, 2), Vector2(38, 38)), false)
+	elif a.state == "hungry":
+		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(48, 56)), false, Color(1, 1, 1, 0.85))
+		draw_texture_rect(_tex.icon_seed, Rect2(b + Vector2(7, 4), Vector2(34, 34)), false)
+
+
+func _draw_home_bubble(home: String, c: Vector2) -> void:
+	## 닭장/축사 위: 거둘 게 있으면 반짝 말풍선
+	var n := 0
+	var product := ""
+	for a in GameState.animals:
+		var info: Dictionary = GameData.ANIMALS[a.kind]
+		if info.home == home and a.state == "ready":
+			n += 1
+			product = info.product
+	if n == 0:
+		return
+	var b := c + Vector2(-34, -190 + sin(_time * 3.0) * 4.0)
+	draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
+	draw_texture_rect(_tex["item_" + product], Rect2(b + Vector2(8, 4), Vector2(52, 52)), false)
+	draw_string(_font, b + Vector2(44, 70), "%d" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.36, 0.2, 0.1))
 
 
 func _draw_ox() -> void:

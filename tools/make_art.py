@@ -743,3 +743,113 @@ if "ox_idle" not in FROM_CODEX:
     sheet.paste(ox(0), (0, 0))
     sheet.paste(ox(4), (320, 0))
     sheet.save(OUT / "ox_idle.png")
+
+
+# ----- 꾸미기 아이콘, 닭장, 축사, 닭, 젖소, 달걀, 우유, 새 요리 (임시) -----
+def move_arrows(c):
+    for (a, b) in (((48, 18), (48, 78)), ((18, 48), (78, 48))):
+        c.line([a, b], (255, 255, 255, 255), 7)
+    for tip, pts in (((48, 14), [(36, 28), (60, 28)]), ((48, 82), [(36, 68), (60, 68)]),
+                     ((14, 48), [(28, 36), (28, 60)]), ((82, 48), [(68, 36), (68, 60)])):
+        c.poly([tip] + pts, (255, 255, 255, 255), outline=OUTLINE, width=2, shine=False)
+
+
+badge("icon_move", rgba("#ffd08a"), rgba("#f0a040"), move_arrows)
+
+wood = ((rgba("#e8b878"), rgba("#c8945a")), (rgba("#c8945a"), rgba("#a87440")), (rgba("#a87440"), rgba("#865830")))
+red = ((rgba("#ff8a70"), rgba("#e05a40")), (rgba("#d85a40"), rgba("#b04030")), (rgba("#c04a34"), rgba("#963828")))
+
+
+def roof(c, cx, base_y, hw, hh, h, col_a, col_b):
+    """박공 지붕: 앞쪽 두 면"""
+    ridge_l, ridge_r = (cx - hw * 0.5, base_y - h - hh * 0.5 - 40), (cx + hw * 0.5, base_y - h + hh * 0.5 - 40)
+    c.poly([(cx - hw - 8, base_y - h), (cx + 8, base_y + hh - h + 8), ridge_r, ridge_l], col_a, col_b, width=4)
+    c.poly([(cx + 8, base_y + hh - h + 8), (cx + hw + 8, base_y - h), ridge_r], col_b, col_b, width=4, shine=False)
+
+
+# 닭장: 작은 나무 상자 집 + 빨간 지붕 + 둥근 문
+c = Canvas(256, 320)
+c.shadow(128, 276, 110, 48, alpha=80)
+iso_box(c, 128, 272, 90, 45, 70, *wood)
+roof(c, 128, 272, 90, 45, 70, rgba("#ff8a70"), rgba("#d85a40"))
+c.ellipse((70, 222, 102, 262), rgba("#5a3a26"), outline=OUTLINE, width=3, shine=False)
+c.line([(60, 268), (120, 296)], rgba("#a87440"), 6)
+c.save("coop")
+
+# 축사: 더 큰 빨간 헛간 + 흰 X 문
+c = Canvas(256, 320)
+c.shadow(128, 280, 120, 52, alpha=80)
+iso_box(c, 128, 276, 104, 52, 104, *red)
+roof(c, 128, 276, 104, 52, 104, rgba("#8a5a3a"), rgba("#6a4028"))
+c.poly([(58, 268), (102, 290), (102, 224), (58, 202)], rgba("#7a3a28"), outline=(255, 255, 255, 255), width=4, shine=False)
+c.line([(58, 202), (102, 290)], (255, 255, 255, 255), 4)
+c.line([(58, 268), (102, 224)], (255, 255, 255, 255), 4)
+c.save("barn")
+
+
+def chicken(bob):
+    c = Canvas(320, 320)
+    c.shadow(160, 296, 70, 16, alpha=90)
+    y = -bob
+    c.line([(140, 260), (136, 296)], rgba("#f0a030"), 8)
+    c.line([(176, 260), (180, 296)], rgba("#f0a030"), 8)
+    c.ellipse((90, 150 + y, 240, 270 + y), (255, 255, 255, 255), rgba("#e8e0d0"), width=4)   # 몸
+    c.poly([(220, 170 + y), (262, 140 + y), (250, 200 + y)], (255, 255, 255, 255), rgba("#e8e0d0"), width=4)  # 꼬리
+    c.ellipse((80, 90 + y, 170, 180 + y), (255, 255, 255, 255), rgba("#eee8dc"), width=4)   # 머리
+    c.ellipse((106, 68 + y, 132, 98 + y), rgba("#ff5a4a"), rgba("#d83a2a"), width=3)         # 볏
+    c.ellipse((124, 64 + y, 150, 96 + y), rgba("#ff5a4a"), rgba("#d83a2a"), width=3)
+    c.poly([(80, 130 + y), (54, 140 + y), (80, 150 + y)], rgba("#ffb030"), rgba("#f08a20"), width=3)  # 부리
+    c.dot(108, 124 + y, 7, OUTLINE)
+    c.dot(110, 121 + y, 2.4, (255, 255, 255, 255))
+    c.dot(132, 146 + y, 8, rgba("#ff9a9a", 150))
+    c.ellipse((150, 190 + y, 210, 236 + y), rgba("#f4ece0"), outline=OUTLINE, width=3, shine=False)  # 날개
+    return c.final()
+
+
+def cow(bob):
+    c = Canvas(320, 320)
+    c.shadow(160, 296, 110, 20, alpha=90)
+    y = -bob
+    for x in (84, 116, 196, 228):
+        c.rrect((x - 12, 230, x + 12, 298), 8, (255, 255, 255, 255), rgba("#e0d8cc"), width=3)
+        c.ellipse((x - 14, 284, x + 14, 302), rgba("#5a3a26"), outline=OUTLINE, shine=False)
+    c.ellipse((60, 150 + y, 262, 262 + y), (255, 255, 255, 255), rgba("#e8e0d4"), width=3)
+    for box in ((150, 160, 200, 200), (200, 200, 240, 236), (96, 210, 130, 240)):
+        c.ellipse((box[0], box[1] + y, box[2], box[3] + y), rgba("#3a2a24"), outline=None, shine=False)
+    c.ellipse((170, 246 + y, 210, 270 + y), rgba("#ffb0c0"), rgba("#e890a0"), width=2)  # 젖
+    c.ellipse((30, 96 + y, 130, 196 + y), (255, 255, 255, 255), rgba("#e8e0d4"), width=3)
+    c.ellipse((70, 100 + y, 110, 130 + y), rgba("#3a2a24"), outline=None, shine=False)
+    c.poly([(44, 106 + y), (30, 90 + y), (40, 86 + y), (54, 102 + y)], rgba("#fff4dc"), rgba("#e0d0b0"), width=2)
+    c.poly([(112, 102 + y), (124, 86 + y), (132, 92 + y), (120, 108 + y)], rgba("#fff4dc"), rgba("#e0d0b0"), width=2)
+    c.ellipse((30, 146 + y, 104, 194 + y), rgba("#f8c8d0"), rgba("#e0a0b0"), width=3)
+    c.dot(52, 170 + y, 4, OUTLINE)
+    c.dot(82, 170 + y, 4, OUTLINE)
+    c.dot(56, 132 + y, 6, OUTLINE)
+    c.dot(98, 132 + y, 6, OUTLINE)
+    c.dot(57, 130 + y, 2, (255, 255, 255, 255))
+    c.dot(99, 130 + y, 2, (255, 255, 255, 255))
+    return c.final()
+
+
+for name, fn in (("chicken_idle", chicken), ("cow_idle", cow)):
+    if name not in FROM_CODEX:
+        sheet = Image.new("RGBA", (640, 320), (0, 0, 0, 0))
+        sheet.paste(fn(0), (0, 0))
+        sheet.paste(fn(4), (320, 0))
+        sheet.save(OUT / f"{name}.png")
+
+c = Canvas(96, 96)
+c.shadow(48, 84, 24, 6)
+c.ellipse((26, 18, 70, 82), rgba("#fff4e4"), rgba("#f0dcc0"), width=3)
+c.save("item_egg")
+
+c = Canvas(96, 96)
+c.shadow(48, 86, 24, 6)
+c.poly([(30, 34), (66, 34), (70, 84), (26, 84)], (255, 255, 255, 255), rgba("#dde8f0"), width=3)
+c.poly([(34, 14), (62, 14), (66, 34), (30, 34)], rgba("#7ab8f0"), rgba("#4a90d0"), width=3)
+c.rrect((32, 46, 64, 70), 6, rgba("#9ad070"), shine=False, width=2)
+c.save("item_milk")
+
+dish("item_fried_egg", (255, 255, 255, 255), rgba("#f0ece0"), [(48, 44, rgba("#ffc030")), (48, 44, rgba("#ffb020"))])
+dish("item_potato_gratin", rgba("#f8d890"), rgba("#d8a050"), [(40, 42, rgba("#c87830")), (56, 45, rgba("#fff0c0"))])
+dish("item_pumpkin_pudding", rgba("#ffc060"), rgba("#f09020"), [(48, 42, rgba("#fff4dc")), (56, 46, rgba("#a05a20"))])
