@@ -16,7 +16,7 @@ const AUTOSAVE_SECONDS := 10.0
 
 const MAP_W := 30
 const FARM_W := 18          # 0~17 이 처음 농장, 18~ 은 확장 땅 (구름에 덮여 있음)
-const EXPAND_LEVEL := 4     # 이 레벨이 되면 확장 땅이 열려요
+const EXPAND_LEVEL: int = GameData.EXPAND_LEVEL  # 이 레벨이 되면 확장 땅이 열려요 (game_data.gd 해금표)
 const GATE_TILES := [Vector2i(17, 8), Vector2i(17, 9)]  # 확장 땅으로 가는 숲길
 const MAP_H := 18
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
@@ -207,7 +207,9 @@ func add_xp(amount: int) -> void:
 	while level < GameData.MAX_LEVEL and xp >= GameData.LEVEL_XP[level]:
 		level += 1
 		energy = max_energy()  # 레벨업 보상: 에너지 가득 + 최대치 증가
-		var unlock: String = GameData.LEVEL_UNLOCK_TEXT.get(level, "")
+		var list: Array = GameData.level_unlocks(level)
+		list.pop_back()  # 최대 에너지는 레벨업 창이 따로 보여 줘요
+		var unlock := "새로 열림: " + ", ".join(list)
 		if level >= EXPAND_LEVEL:
 			open_expansion()
 		leveled_up.emit(level, unlock)
@@ -409,6 +411,10 @@ func buy(item: String) -> bool:
 			next = " Lv.%d 이 되면 %d칸까지 늘어나요" % [level + 1, GameData.FIELD_LIMIT[level]]
 		message.emit("지금은 밭을 %d칸까지 가질 수 있어요.%s" % [field_limit(), next])
 		return false
+	if item == "fertilizer" and level < GameData.FERTILIZER_LEVEL:
+		Sfx.play("nope")
+		message.emit("비료는 Lv.%d 부터 살 수 있어요" % GameData.FERTILIZER_LEVEL)
+		return false
 	if coins < price:
 		Sfx.play("nope")
 		message.emit("코인이 부족해요 (%d 필요). 작물을 팔아 봐요" % price)
@@ -427,11 +433,19 @@ func sell(crop_id: String, count: int) -> void:
 		message.emit("팔 %s 가 없어요" % GameData.CROPS[crop_id].name)
 		return
 	inventory[crop_id] = have - count
-	var got: int = count * GameData.CROPS[crop_id].sell
+	var got: int = count * sell_price(crop_id)
 	coins += got
 	Sfx.play("harvest")
 	message.emit("%s %d개를 팔았어요 (+%d 코인)" % [GameData.CROPS[crop_id].name, count, got])
 	tutorial_mark("sell")
+
+
+func sell_price(crop_id: String) -> int:
+	## 공판장에서 1개 팔 때 받는 코인 (단골 레벨이면 더 비싸게)
+	var price: float = GameData.CROPS[crop_id].sell
+	if level >= GameData.REGULAR_LEVEL:
+		price *= 1.0 + GameData.REGULAR_BONUS
+	return int(round(price))
 
 
 func start_placing_field() -> bool:
@@ -550,7 +564,17 @@ func _find_tile(cond: Callable, nearest_home := false) -> Vector2i:
 # ---------------- 거북 할아버지 부탁 ----------------
 
 func current_request() -> Dictionary:
-	return GameData.TURTLE_REQUESTS[turtle_request % GameData.TURTLE_REQUESTS.size()]
+	return GameData.TURTLE_REQUESTS[_request_index()]
+
+
+func _request_index() -> int:
+	## 지금 레벨로 할 수 있는 다음 부탁 (레벨이 모자란 부탁은 건너뛰어요)
+	var n: int = GameData.TURTLE_REQUESTS.size()
+	for k in n:
+		var i := (turtle_request + k) % n
+		if GameData.TURTLE_REQUESTS[i].level <= level:
+			return i
+	return 0
 
 
 func can_deliver() -> bool:
@@ -570,7 +594,7 @@ func deliver_request() -> bool:
 	for item in r.needs:
 		inventory[item] -= r.needs[item]
 	coins += r.coins
-	turtle_request += 1
+	turtle_request = _request_index() + 1
 	Sfx.play("harvest")
 	message.emit("거북 할아버지: 고맙네! (+%d 코인, +%d 경험치)" % [r.coins, r.xp])
 	tile_event.emit(turtle_tile, "harvest", "+%d XP" % r.xp)

@@ -72,12 +72,34 @@ const FIELD_LIMIT := [6, 9, 12, 16, 20]  # 레벨별 가질 수 있는 밭 수 (
 # LEVEL_XP[i] = (i+1) 레벨이 되기 위해 필요한 누적 경험치
 const LEVEL_XP := [0, 30, 80, 160, 300]
 const MAX_LEVEL := 5
-const LEVEL_UNLOCK_TEXT := {
-	2: "감자 씨앗 해금! 밭을 9칸까지 가질 수 있어요",
-	3: "호박 씨앗 해금! 밭을 12칸까지 가질 수 있어요",
-	4: "동쪽 숲길 너머 새 땅이 열렸어요! 밭 16칸",
-	5: "최고 레벨 달성! 밭 20칸",
-}
+# 레벨마다 열리는 것 (해금표). 씨앗과 요리는 CROPS / RECIPES 의 unlock_level 을 보고,
+# 밭 수는 FIELD_LIMIT, 최대 에너지는 BASE_MAX_ENERGY + MAX_ENERGY_PER_LEVEL 로 자동으로 계산해요.
+# 그 밖에 따로 열리는 것:
+const FERTILIZER_LEVEL := 2        # 상점에서 비료를 살 수 있어요
+const EXPAND_LEVEL := 4            # 동쪽 숲길 너머 새 땅이 열려요
+const REGULAR_LEVEL := 5           # 공판장 단골: 작물을 더 비싸게 팔아요
+const REGULAR_BONUS := 0.2         # +20%
+
+
+static func level_unlocks(lv: int) -> Array:
+	## 이 레벨이 되면 새로 열리는 것들 (글 목록). 해금표 창과 레벨업 창이 같이 써요
+	var out := []
+	for id in CROP_ORDER:
+		if CROPS[id].unlock_level == lv:
+			out.append("%s 씨앗" % CROPS[id].name)
+	for id in RECIPE_ORDER:
+		if RECIPES[id].unlock_level == lv:
+			out.append("요리: %s" % RECIPES[id].name)
+	if lv == FERTILIZER_LEVEL:
+		out.append("상점에서 비료 사기")
+	if lv == EXPAND_LEVEL:
+		out.append("동쪽 숲길 너머 새 땅")
+	if lv == REGULAR_LEVEL:
+		out.append("공판장 단골: 작물 판매가 +%d%%" % int(REGULAR_BONUS * 100))
+	out.append("밭 %d칸까지" % FIELD_LIMIT[lv - 1])
+	out.append("최대 에너지 %d" % (BASE_MAX_ENERGY + (lv - 1) * MAX_ENERGY_PER_LEVEL))
+	return out
+
 
 # ---------- 요리 [임시] ----------
 # 야외 부엌(화덕)에서 만들어요. seconds 0 = 바로 완성. 오래 걸리는 요리일수록 에너지를 많이 채워요.
@@ -99,14 +121,14 @@ const TURTLE_HELLO := [
 	"나는 이 공판장을 백 년째 지키는 거북이라네. 천천히 가도 끝까지 가면 되는 법이지.",
 	"가끔 부탁을 할 테니 들어주면 섭섭지 않게 쳐 주겠네. 작물은 언제든 공판장에 팔아도 좋고.",
 ]
-# 차례대로 부탁해요. 끝까지 가면 처음부터 다시 (보상은 그대로)
+# 차례대로 부탁해요. 끝까지 가면 처음부터 다시 (보상은 그대로). level 보다 낮으면 그 부탁은 건너뛰어요
 const TURTLE_REQUESTS := [
-	{"needs": {"turnip": 3}, "coins": 30, "xp": 10, "talk": "순무 3개만 가져다주겠나? 국 끓일 때 넣으면 그만이거든."},
-	{"needs": {"turnip": 5}, "coins": 50, "xp": 15, "talk": "손주들이 놀러 온다네. 순무 5개면 넉넉하겠어."},
-	{"needs": {"turnip_soup": 1}, "coins": 60, "xp": 20, "talk": "요즘 입맛이 없구먼. 따끈한 순무 수프 한 그릇이 생각나네."},
-	{"needs": {"potato": 3}, "coins": 80, "xp": 20, "talk": "감자 3개 부탁하네. 찐 감자는 등딱지까지 따뜻해지거든."},
-	{"needs": {"pumpkin": 2}, "coins": 150, "xp": 30, "talk": "가을 잔치에 쓸 호박 2개가 필요하다네."},
-	{"needs": {"potato_stew": 1}, "coins": 120, "xp": 30, "talk": "감자 스튜를 먹어 본 지가 오래야. 한 그릇 끓여 주겠나?"},
+	{"level": 1, "needs": {"turnip": 3}, "coins": 30, "xp": 10, "talk": "순무 3개만 가져다주겠나? 국 끓일 때 넣으면 그만이거든."},
+	{"level": 1, "needs": {"turnip": 5}, "coins": 50, "xp": 15, "talk": "손주들이 놀러 온다네. 순무 5개면 넉넉하겠어."},
+	{"level": 1, "needs": {"turnip_soup": 1}, "coins": 60, "xp": 20, "talk": "요즘 입맛이 없구먼. 따끈한 순무 수프 한 그릇이 생각나네."},
+	{"level": 2, "needs": {"potato": 3}, "coins": 80, "xp": 20, "talk": "감자 3개 부탁하네. 찐 감자는 등딱지까지 따뜻해지거든."},
+	{"level": 3, "needs": {"pumpkin": 2}, "coins": 150, "xp": 30, "talk": "가을 잔치에 쓸 호박 2개가 필요하다네."},
+	{"level": 2, "needs": {"potato_stew": 1}, "coins": 120, "xp": 30, "talk": "감자 스튜를 먹어 본 지가 오래야. 한 그릇 끓여 주겠나?"},
 ]
 
 

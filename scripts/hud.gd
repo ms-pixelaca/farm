@@ -38,6 +38,8 @@ var _menu_tile := Vector2i(-1, -1)
 var _menu_mode := ""       # "field", "seeds", "crop"
 var _status := {}          # 상태 창 글자와 막대
 var _levelup: Control
+var _levels_layer: Control   # 레벨 해금표 창
+var _levels_box: VBoxContainer
 var _levelup_title: Label
 var _levelup_text: Label
 var _levelup_time := 0.0
@@ -76,6 +78,19 @@ func _ready() -> void:
 	var lv := _stat_row(stats, "res://assets/art/icon_level.png", Color("#5fb4f5"))
 	_level_label = lv[0]
 	_xp_bar = lv[1]
+	# 레벨 막대를 누르면 해금표 창
+	var lv_btn := Button.new()
+	lv_btn.flat = true
+	lv_btn.position = Vector2(16, 14)
+	lv_btn.size = Vector2(300, 56)
+	lv_btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	lv_btn.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	lv_btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	lv_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	lv_btn.pressed.connect(func():
+		Sfx.play("click")
+		_open_levels())
+	root.add_child(lv_btn)
 	var en := _stat_row(stats, "res://assets/art/icon_energy.png", Color("#ffc93c"))
 	_energy_label = en[0]
 	_energy_bar = en[1]
@@ -134,6 +149,7 @@ func _ready() -> void:
 	_build_shop_window(root)
 	_build_kitchen_window(root)
 	_build_market_window(root)
+	_build_levels_window(root)
 	_build_talk_window(root)
 	_build_guide(root)
 	GameState.open_place.connect(func(kind):
@@ -503,10 +519,12 @@ func _update_shop() -> void:
 	_shop_rows.coins.text = "코인 %d  " % GameState.coins
 	_shop_rows.field.text = "밭 1칸\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameData.FERTILIZER_AMOUNT, GameState.inventory.get("fertilizer", 0)]
+	if GameState.level < GameData.FERTILIZER_LEVEL:
+		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]
 	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
 	for id in GameData.CROP_ORDER:
 		var c: Dictionary = GameData.CROPS[id]
-		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [c.name, c.sell, GameState.inventory.get(id, 0)]
+		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [c.name, GameState.sell_price(id), GameState.inventory.get(id, 0)]
 
 
 func _popup(root: Control, title_text: String, width: float) -> Array:
@@ -545,6 +563,58 @@ func _popup(root: Control, title_text: String, width: float) -> Array:
 	win.grow_vertical = Control.GROW_DIRECTION_BOTH
 	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	return [layer, box, head]
+
+
+func _build_levels_window(root: Control) -> void:
+	## 레벨 해금표: 레벨마다 무엇이 열리는지. 왼쪽 위 레벨 막대를 누르면 열려요
+	var p := _popup(root, "레벨 해금표", 820)
+	_levels_layer = p[0]
+	_levels_box = VBoxContainer.new()
+	_levels_box.add_theme_constant_override("separation", 6)
+	p[1].add_child(_levels_box)
+
+
+func _open_levels() -> void:
+	for c in _levels_box.get_children():
+		c.queue_free()
+	var lv: int = GameState.level
+	var head := Label.new()
+	head.add_theme_color_override("font_color", INK)
+	head.add_theme_constant_override("outline_size", 0)
+	head.add_theme_font_size_override("font_size", 22)
+	if lv >= GameData.MAX_LEVEL:
+		head.text = "최고 레벨이에요! 모든 것이 열렸어요"
+	else:
+		head.text = "지금 Lv.%d · 다음 레벨까지 경험치 %d 남았어요" % [lv, GameData.LEVEL_XP[lv] - GameState.xp]
+	_levels_box.add_child(head)
+	for n in range(1, GameData.MAX_LEVEL + 1):
+		var row := PanelContainer.new()
+		var bg := Color("#ffe7a8") if n == lv else (Color("#f3ead6") if n < lv else Color("#ece6dc"))
+		var sb := _round_style(bg, Color("#ffb020") if n == lv else Color(0, 0, 0, 0), 3, 16)
+		sb.set_content_margin_all(10)
+		row.add_theme_stylebox_override("panel", sb)
+		_levels_box.add_child(row)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 14)
+		row.add_child(h)
+		var tag := Label.new()
+		tag.custom_minimum_size.x = 130
+		tag.add_theme_font_size_override("font_size", 26)
+		tag.add_theme_constant_override("outline_size", 0)
+		tag.add_theme_color_override("font_color", Color("#e08a00") if n == lv else (Color("#5a9a48") if n < lv else Color("#9a8a78")))
+		var mark := "  (지금)" if n == lv else ("  ✓" if n < lv else "")
+		tag.text = "Lv.%d%s\n" % [n, mark] + ("시작" if n == 1 else "경험치 %d" % GameData.LEVEL_XP[n - 1])
+		tag.add_theme_font_size_override("font_size", 22)
+		h.add_child(tag)
+		var text := Label.new()
+		text.text = " · ".join(GameData.level_unlocks(n))
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.add_theme_font_size_override("font_size", 21)
+		text.add_theme_constant_override("outline_size", 0)
+		text.add_theme_color_override("font_color", INK if n <= lv else Color("#8a7a6a"))
+		h.add_child(text)
+	_levels_layer.visible = true
 
 
 func _build_market_window(root: Control) -> void:

@@ -68,7 +68,9 @@ func _ready() -> void:
 	check(gs.coins == 50 and not gs.buy("field"), "Lv1 밭 6칸이 다 차서 못 삼")
 	gs.sell("turnip", 999)
 	check(gs.coins == 58 and gs.inventory.turnip == 0, "순무 팔기 +8 코인")
-	check(gs.buy("fertilizer") and gs.coins == 48, "비료 사기 -10 코인")
+	check(not gs.buy("fertilizer") and gs.coins == 58, "Lv1 에는 비료를 못 삼")
+	gs.inventory["fertilizer"] = 1  # 비료 주기 시험용
+	gs.coins = 48
 	gs.do_action(f4, "fertilize")
 	check(gs.tiles[f4].nutrient == 60 and gs.inventory.fertilizer == 0, "비료 주기 영양분 +50")
 
@@ -197,6 +199,21 @@ func _ready() -> void:
 	gs.tiles[wf].moisture = 0.0
 	gs._advance(1.0)
 	check(gs.tiles[wf].moisture >= 148.0, "비 오는 날은 밭이 저절로 젖음")
+
+	# 레벨 해금표
+	var u2: Array = gs.GameData.level_unlocks(2)
+	check("감자 씨앗" in u2 and "요리: 찐 감자" in u2 and "상점에서 비료 사기" in u2 and "밭 9칸까지" in u2, "Lv2 해금표 %s" % str(u2))
+	check("동쪽 숲길 너머 새 땅" in gs.GameData.level_unlocks(4), "Lv4 에 새 땅")
+	gs.reset_game()
+	gs.coins = 100
+	check(not gs.buy("fertilizer"), "Lv1 에는 비료를 못 삼")
+	for k in 6:
+		gs.turtle_request = k
+		check(gs.current_request().level <= 1, "Lv1 에는 Lv1 부탁만 (%d)" % k)
+	var base_price: int = gs.sell_price("pumpkin")
+	gs.add_xp(gs.GameData.LEVEL_XP[4])
+	check(gs.level == 5 and gs.sell_price("pumpkin") == 60 and base_price == 50, "Lv5 단골: 호박 60 코인")
+	check(gs.buy("fertilizer"), "Lv5 에는 비료를 삼")
 
 	gs.reset_game()
 	gs.set_process(true)
