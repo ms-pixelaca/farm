@@ -15,8 +15,9 @@ var hop := 0.0                        # 걸을 때 콩콩 뛰는 높이
 var anim := "idle_front"              # 지금 동작 (assets/art/otter_<anim>.png)
 var anim_frame := 0
 
-const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 9.0, "plant_front": 8.0}
-const ACTION_FRAMES := {"hoe_front": 5, "water_front": 5, "plant_front": 4}
+const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 8.0, "plant_front": 8.0}
+const ACTION_FRAMES := {"hoe_front": 5, "water_front": 6, "plant_front": 4}
+var water_target := Vector2.ZERO      # 물을 뿜는 칸의 화면 위치 (farm.gd 가 물줄기를 그려요)
 var _action_anim := "hoe_front"       # 지금 하는 동작 (괭이질, 물 주기, 씨 뿌리기)
 var _anim_time := 0.0
 var _action_time := 0.0               # 0보다 크면 괭이질 같은 동작 중
@@ -142,6 +143,7 @@ func _act(tile: Vector2i, action: String) -> void:
 		act_anim = "hoe_front"
 	elif action == "water":
 		act_anim = "water_front"
+		water_target = Iso.tile_center(tile)
 	elif action.begins_with("plant:"):
 		act_anim = "plant_front"
 	if act_anim != "":
@@ -150,6 +152,11 @@ func _act(tile: Vector2i, action: String) -> void:
 		_anim_time = 0.0
 		flip = Iso.to_screen(Vector2(tile) + Vector2(0.5, 0.5)).x < position.x
 	GameState.do_action(tile, action)
+
+
+func is_spraying() -> bool:
+	## 입에서 물을 뿜는 중인가요? (물 주기 동작의 3~5번째 그림)
+	return _action_time > 0.0 and _action_anim == "water_front" and anim_frame >= 2 and anim_frame <= 4
 
 
 func _update_anim(delta: float, dir: Vector2) -> void:

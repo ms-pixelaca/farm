@@ -50,13 +50,35 @@ def can(d, cx, cy, ang, pour):
             d.ellipse([(x - 6) * S, (y - 8) * S, (x + 6) * S, (y + 8) * S], fill=(120, 200, 255, 240), outline=(60, 140, 210, 255), width=S)
 
 
-water = Image.new("RGBA", (F * 5, F), (0, 0, 0, 0))
-for i, (ang, pour) in enumerate([(0.0, 0), (0.25, 0), (0.55, 1), (0.6, 3), (0.3, 1)]):
-    fr = base.copy()
+# 물 주기: 볼을 빵빵하게 부풀렸다가 입으로 물을 뿜어요 (물줄기는 게임이 그려요)
+MOUTH = (194, 170)
+FUR = (150, 98, 66, 255)
+
+
+def lean(img, deg):
+    """발을 중심으로 몸을 기울여요 (+ 는 뒤로 젖히기)."""
+    return img.rotate(deg, resample=Image.BICUBIC, center=FOOT)
+
+
+water = Image.new("RGBA", (F * 6, F), (0, 0, 0, 0))
+for i, (deg, pose) in enumerate([(0, ""), (5, "puff"), (-4, "spray"), (-5, "spray"), (-4, "spray"), (0, "")]):
     ov = overlay()
-    can(ImageDraw.Draw(ov), 196, 200, ang, pour)
+    d = ImageDraw.Draw(ov)
+    mx, my = MOUTH
+    if pose == "puff":
+        # 빵빵한 볼 + 꼭 다문 입
+        for cx, cy in ((156, 172), (226, 160)):
+            d.ellipse([(cx - 20) * S, (cy - 16) * S, (cx + 20) * S, (cy + 16) * S], fill=(236, 200, 160, 255))
+            d.ellipse([(cx - 10) * S, (cy - 5) * S, (cx + 10) * S, (cy + 7) * S], fill=(255, 150, 150, 200))
+        d.ellipse([(mx - 14) * S, (my - 10) * S, (mx + 14) * S, (my + 10) * S], fill=(240, 210, 175, 255))
+        d.line([((mx - 8) * S, my * S), ((mx + 8) * S, my * S)], fill=OUT_C, width=3 * S)
+    elif pose == "spray":
+        # 동그랗게 벌린 입
+        d.ellipse([(mx - 14) * S, (my - 10) * S, (mx + 14) * S, (my + 12) * S], fill=(240, 210, 175, 255))
+        d.ellipse([(mx - 9) * S, (my - 8) * S, (mx + 9) * S, (my + 9) * S], fill=(120, 50, 50, 255), outline=OUT_C, width=2 * S)
+    fr = base.copy()
     fr.alpha_composite(finish(ov))
-    water.paste(fr, (i * F, 0))
+    water.paste(lean(fr, deg), (i * F, 0))
 water.save(ART / "otter_water_front.png")
 
 plant = Image.new("RGBA", (F * 4, F), (0, 0, 0, 0))
