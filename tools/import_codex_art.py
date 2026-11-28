@@ -306,3 +306,80 @@ def import_building(src, out, marks):
 
 import_building("kitchen.png", "kitchen", {"pot_top": (515, 440)})
 import_building("market.png", "market", {"sign": (575, 290)})
+
+
+# ---------------- 6차: 한 장에 모아 온 감자, 호박, 요리, 아이콘 ----------------
+# 원본: art_src/codex/sheet6_crops_dishes_icons.png (투명 배경, 5줄)
+# 줄마다 물건 사이 빈 세로줄로 나눠요. 붙어 있는 것은 같은 폭으로 나눠요.
+def cut_row(im, y0, y1, count, thr=245, merged=None):
+    a = im.getchannel("A").point(lambda v: 255 if v > thr else 0)
+    w = im.size[0]
+    band = a.crop((0, y0, w, y1))
+    filled = [band.crop((x, 0, x + 1, y1 - y0)).getbbox() is not None for x in range(w)]
+    runs, start, last = [], None, None
+    for x, f in enumerate(filled):
+        if f:
+            if start is None:
+                start = x
+            last = x
+        elif start is not None and x - last > 3:
+            runs.append([start, last + 1])
+            start = None
+    if start is not None:
+        runs.append([start, last + 1])
+    if merged:  # (조각 번호, 나눌 개수): 붙어 있는 조각을 같은 폭으로 나눠요
+        i, k = merged
+        x0, x1 = runs[i]
+        step = (x1 - x0) / k
+        runs[i:i + 1] = [[round(x0 + j * step), round(x0 + (j + 1) * step)] for j in range(k)]
+    assert len(runs) == count, (y0, len(runs), runs)
+    out = []
+    for x0, x1 in runs:
+        part = im.crop((x0 - 2, y0, x1 + 2, y1))
+        out.append(part.crop(part.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox()))
+    return out
+
+
+def fit_square(part, size, fill=0.88, bottom=None):
+    """part 를 size x size 안에 비율 유지해서 넣어요. bottom 이 있으면 밑변을 그 높이에 맞춰요."""
+    w, h = part.size
+    s = size * fill / max(w, h)
+    small = part.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    x = (size - small.size[0]) // 2
+    y = (size - small.size[1]) // 2 if bottom is None else bottom - small.size[1]
+    canvas.paste(small, (x, y), small)
+    return canvas
+
+
+sheet6 = load_clean("sheet6_crops_dishes_icons.png")
+rows6 = [(0, 226), (226, 430), (430, 630), (630, 836), (836, 1024)]
+crop_rows = {"potato": cut_row(sheet6, *rows6[0], 6), "pumpkin": cut_row(sheet6, *rows6[1], 6)}
+for name, parts in crop_rows.items():
+    # 1단계 흙 폭을 순무 흙더미와 비슷하게 (화면 96px) 맞춰요
+    scale = (96 * X2) / parts[0].size[0]
+    FR = 128 * X2
+    sheet = Image.new("RGBA", (FR * 5, FR), (0, 0, 0, 0))
+    for i in range(5):
+        p = parts[i]
+        sheet.paste(place(p, FR, FR, (64 * X2, 108 * X2), (p.size[0] / 2, p.size[1]), scale), (i * FR, 0))
+    sheet.save(OUT / f"crop_{name}.png")
+    fit_square(parts[5], 128 * X2).save(OUT / f"item_{name}.png")
+    print(f"crop_{name}", sheet.size)
+
+for name, part in zip(["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "field", "fertilizer"],
+                      cut_row(sheet6, *rows6[2], 7)):
+    fit_square(part, 128 * X2).save(OUT / f"item_{name}.png")
+for name, part in zip(["shop", "seed", "hoe", "water", "fertilizer", "pickup", "back", "bag"], cut_row(sheet6, *rows6[3], 8)):
+    fit_square(part, 96 * X2, fill=0.98).save(OUT / f"icon_{name}.png")
+last = cut_row(sheet6, *rows6[4], 11, merged=(0, 4))
+for name, part in zip(["energy", "level", "temperature", "nutrient"], last[:4]):
+    fit_square(part, 96 * X2, fill=0.98).save(OUT / f"icon_{name}.png")
+for name, part in zip(["sunny", "cloudy", "rain", "snow"], last[4:8]):
+    fit_square(part, 64 * X2, fill=0.95).save(OUT / f"weather_{name}.png")
+fit_square(last[8], 96 * X2, fill=0.95).save(OUT / "icon_coin.png")
+b = last[9]
+b.resize((80 * X2, 92 * X2), Image.LANCZOS).save(OUT / "bubble.png")
+d = last[10]
+d.resize((40 * X2, 48 * X2), Image.LANCZOS).save(OUT / "drop.png")
+print("sheet6 done")

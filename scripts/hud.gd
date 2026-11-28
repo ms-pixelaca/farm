@@ -9,6 +9,7 @@ const FONT_PATH := "res://assets/fonts/Jua-Regular.ttf"
 const INK := Color(0.29, 0.18, 0.13)
 
 var _date_label: Label
+var _weather_icon: TextureRect
 var _level_label: Label
 var _xp_bar: ProgressBar
 var _energy_label: Label
@@ -113,10 +114,19 @@ func _ready() -> void:
 	date_pill.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	date_pill.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	date_pill.position.y = 14
+	var date_row := HBoxContainer.new()
+	date_row.add_theme_constant_override("separation", 6)
+	date_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	date_pill.add_child(date_row)
+	_weather_icon = TextureRect.new()
+	_weather_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_weather_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_weather_icon.custom_minimum_size = Vector2(36, 36)
+	date_row.add_child(_weather_icon)
 	_date_label = Label.new()
 	_date_label.add_theme_color_override("font_color", INK)
 	_date_label.add_theme_constant_override("outline_size", 0)
-	date_pill.add_child(_date_label)
+	date_row.add_child(_date_label)
 
 	# ----- 알림 메시지 -----
 	_toast = Label.new()
@@ -176,6 +186,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	var d := GameState.date_info()
+	var w := GameState.current_weather()
+	if _weather_icon.get_meta("w", "") != w:
+		_weather_icon.set_meta("w", w)
+		_weather_icon.texture = load("res://assets/art/weather_%s.png" % w)
 	_date_label.text = "%d년차 · %s · %d월 %d일 · %s %d°C" % [d.year, GameData.SEASON_NAMES[d.season], d.month, d.day,
 			GameData.WEATHER_NAMES[GameState.current_weather()], GameState.temperature()]
 
@@ -987,7 +1001,7 @@ func _show_menu_mode(mode: String) -> void:
 				if GameState.level < c.unlock_level:
 					label = "Lv.%d 해금" % c.unlock_level
 				items.append(["item_" + id, label, not ok, "plant:" + id])
-			items.append(["icon_reset", "뒤로", false, "back"])
+			items.append(["icon_back", "뒤로", false, "back"])
 		"crop":
 			_build_status_panel(t)
 			return
