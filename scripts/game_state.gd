@@ -6,7 +6,7 @@ signal message(text: String)
 signal tile_event(tile: Vector2i, kind: String, text: String)  # 효과용: clear/plant/water/harvest
 signal leveled_up(level: int, unlock_text: String)
 signal open_tile_menu(tile: Vector2i)
-signal open_place(kind: String)  # "kitchen"(야외 부엌) 또는 "market"(공판장) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
+signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
 const GameData = preload("res://scripts/game_data.gd")
 const SAVE_PATH := "user://save.json"
@@ -23,6 +23,7 @@ const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
 const KITCHEN_TILE := Vector2i(3, 6)   # 집 앞 야외 부엌(화덕)
 const MARKET_TILE := Vector2i(5, 10)   # 길 끝 공판장
+const TURTLE_TILE := Vector2i(5, 11)   # 공판장 앞 거북 할아버지
 
 var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
 var energy := GameData.BASE_MAX_ENERGY
@@ -32,6 +33,8 @@ var level := 1
 var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
 var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
+var turtle_met := false    # 거북 할아버지와 처음 인사했는지
+var turtle_request := 0    # 몇 번째 부탁인지
 var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0 이 되면 꺼낼 수 있어요
 var time_scale := 1.0      # 테스트용 빨리 감기 (1배 또는 60배)
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
@@ -193,7 +196,8 @@ func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
 		return true
-	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market"] or t.obstacle != ""
+	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market"] or t.obstacle != "" \
+			or p == TURTLE_TILE
 
 
 func is_ready(t: Dictionary) -> bool:
@@ -210,6 +214,9 @@ func act_on_tile(p: Vector2i) -> void:
 			collect_cooking()
 		else:
 			open_place.emit("kitchen")
+		return
+	if p == TURTLE_TILE:
+		open_place.emit("turtle")
 		return
 	if t.ground == "market":
 		open_place.emit("market")
@@ -401,7 +408,7 @@ func start_placing_field() -> bool:
 
 func can_place_field(p: Vector2i) -> bool:
 	var t = tiles.get(p)
-	return t != null and t.ground == "grass" and t.obstacle == ""
+	return t != null and t.ground == "grass" and t.obstacle == "" and p != TURTLE_TILE
 
 
 func place_field(p: Vector2i) -> bool:
@@ -435,6 +442,37 @@ func pick_up_field(p: Vector2i) -> void:
 	inventory["field"] = inventory.get("field", 0) + 1
 	message.emit("밭을 가방에 넣었어요")
 	Sfx.play("click")
+
+
+# ---------------- 거북 할아버지 부탁 ----------------
+
+func current_request() -> Dictionary:
+	return GameData.TURTLE_REQUESTS[turtle_request % GameData.TURTLE_REQUESTS.size()]
+
+
+func can_deliver() -> bool:
+	var r := current_request()
+	for item in r.needs:
+		if inventory.get(item, 0) < r.needs[item]:
+			return false
+	return true
+
+
+func deliver_request() -> bool:
+	if not can_deliver():
+		Sfx.play("nope")
+		message.emit("아직 부탁한 물건이 모자라요")
+		return false
+	var r := current_request()
+	for item in r.needs:
+		inventory[item] -= r.needs[item]
+	coins += r.coins
+	turtle_request += 1
+	Sfx.play("harvest")
+	message.emit("거북 할아버지: 고맙네! (+%d 코인, +%d 경험치)" % [r.coins, r.xp])
+	tile_event.emit(TURTLE_TILE, "harvest", "+%d XP" % r.xp)
+	add_xp(r.xp)
+	return true
 
 
 # ---------------- 요리 ----------------
@@ -525,6 +563,8 @@ func new_game() -> void:
 	coins = GameData.START_COINS
 	placing_field = false
 	cooking = {"recipe": "", "left": 0.0}
+	turtle_met = false
+	turtle_request = 0
 	tiles = {}
 	intro_seen = false
 	var rng := RandomNumberGenerator.new()
@@ -563,6 +603,11 @@ func new_game() -> void:
 
 func _place_buildings() -> void:
 	## 야외 부엌과 공판장 자리 (옛 저장 파일에도 넣어 줘요)
+	if tiles.has(TURTLE_TILE):
+		tiles[TURTLE_TILE].obstacle = ""
+		tiles[TURTLE_TILE].crop = ""
+		if tiles[TURTLE_TILE].ground == "soil":
+			tiles[TURTLE_TILE].ground = "grass"
 	for pair in [[KITCHEN_TILE, "kitchen"], [MARKET_TILE, "market"]]:
 		if tiles.has(pair[0]):
 			tiles[pair[0]].ground = pair[1]
@@ -593,6 +638,8 @@ func save_game() -> void:
 		"inventory": inventory,
 		"coins": coins,
 		"cooking": cooking,
+		"turtle_met": turtle_met,
+		"turtle_request": turtle_request,
 		"intro_seen": intro_seen,
 		"tiles": tile_list,
 	}
@@ -628,6 +675,8 @@ func load_game() -> bool:
 		t.nutrient = int(row[8])
 		tiles[Vector2i(int(row[0]), int(row[1]))] = t
 	_place_buildings()
+	turtle_met = bool(data.get("turtle_met", false))
+	turtle_request = int(data.get("turtle_request", 0))
 	var ck = data.get("cooking", {})
 	cooking = {"recipe": str(ck.get("recipe", "")), "left": float(ck.get("left", 0.0))}
 	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.

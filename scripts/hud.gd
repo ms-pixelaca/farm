@@ -22,6 +22,10 @@ var _shop_layer: Control
 var _kitchen_layer: Control
 var _kitchen_rows := {}
 var _market_layer: Control
+var _talk_layer: Control
+var _talk_text: Label
+var _talk_buttons: HBoxContainer
+var _talk_page := 0
 var _shop_rows := {}       # 상점 글자들 (열려 있을 때 매 프레임 갱신)
 var _place_bar: Control
 var _place_label: Label
@@ -30,9 +34,6 @@ var _menu_anchor: Control  # 칸 위치를 따라다니는 상자
 var _menu_tile := Vector2i(-1, -1)
 var _menu_mode := ""       # "field", "seeds", "crop"
 var _status := {}          # 상태 창 글자와 막대
-var _speed_button: Button
-var _reset_button: Button
-var _reset_armed_time := 0.0
 var _levelup: Control
 var _levelup_title: Label
 var _levelup_text: Label
@@ -41,6 +42,7 @@ var _intro: Control
 var _intro_text: Label
 var _intro_button: Button
 var _intro_page := 0
+var _reset_key_time := -10000
 
 const INTRO_PAGES := [
 	"바다에서 잘나가던 투자자 해달.\n조개 주식, 진주 펀드... 모든 게 순조로웠어요.",
@@ -108,10 +110,6 @@ func _ready() -> void:
 	root.add_child(side)
 	var shop := _round_button(side, "res://assets/art/icon_shop.png", "상점")
 	shop.pressed.connect(func(): _set_shop_open(true))
-	_speed_button = _round_button(side, "res://assets/art/icon_speed.png", "보통 속도")
-	_speed_button.pressed.connect(_toggle_speed)
-	_reset_button = _round_button(side, "res://assets/art/icon_reset.png", "처음부터")
-	_reset_button.pressed.connect(_on_reset)
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
 	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -127,11 +125,14 @@ func _ready() -> void:
 	_build_shop_window(root)
 	_build_kitchen_window(root)
 	_build_market_window(root)
+	_build_talk_window(root)
 	GameState.open_place.connect(func(kind):
 		_close_tile_menu()
 		Sfx.play("click")
 		if kind == "kitchen":
 			_kitchen_layer.visible = true
+		elif kind == "turtle":
+			_open_turtle()
 		else:
 			_market_layer.visible = true)
 	_build_place_bar(root)
@@ -175,12 +176,6 @@ func _process(delta: float) -> void:
 		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
 	_update_tile_menu()
 
-	_speed_button.text = "빨리감기 x60" if GameState.time_scale > 1.0 else "보통 속도"
-
-	if _reset_armed_time > 0.0:
-		_reset_armed_time -= delta
-		if _reset_armed_time <= 0.0:
-			_reset_button.text = "처음부터"
 
 	if _levelup_time > 0.0:
 		_levelup_time -= delta
@@ -557,6 +552,120 @@ func _build_market_window(root: Control) -> void:
 		var all := _shop_button("모두")
 		all.pressed.connect(func(): GameState.sell(id, 999))
 		row.line.add_child(all)
+
+
+# ---------- 거북 할아버지 대화 ----------
+
+func _build_talk_window(root: Control) -> void:
+	## 화면 아래 대화 상자: 왼쪽 거북이 얼굴, 이름, 대사, 버튼들
+	_talk_layer = Control.new()
+	root.add_child(_talk_layer)
+	_talk_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_talk_layer.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.2)
+	_talk_layer.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var win := PanelContainer.new()
+	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 5, 28)
+	sb.set_content_margin_all(18)
+	win.add_theme_stylebox_override("panel", sb)
+	_talk_layer.add_child(win)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	win.add_child(row)
+	var face := TextureRect.new()
+	var atlas := AtlasTexture.new()
+	atlas.atlas = load("res://assets/art/turtle_idle.png")
+	atlas.region = Rect2(40, 20, 240, 200)
+	face.texture = atlas
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(150, 130)
+	row.add_child(face)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+	var name_l := Label.new()
+	name_l.text = GameData.TURTLE_NAME
+	name_l.add_theme_font_size_override("font_size", 26)
+	name_l.add_theme_color_override("font_color", Color("#5a9a48"))
+	name_l.add_theme_constant_override("outline_size", 0)
+	col.add_child(name_l)
+	_talk_text = _ink_label("", 22)
+	_talk_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_talk_text.custom_minimum_size = Vector2(700, 64)
+	col.add_child(_talk_text)
+	_talk_buttons = HBoxContainer.new()
+	_talk_buttons.add_theme_constant_override("separation", 10)
+	_talk_buttons.alignment = BoxContainer.ALIGNMENT_END
+	col.add_child(_talk_buttons)
+	win.custom_minimum_size.x = 980
+	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	win.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
+
+
+func _talk_button(text: String, on_press: Callable, dimmed := false) -> void:
+	var b := _shop_button(text)
+	b.custom_minimum_size.x = 160
+	if dimmed:
+		b.modulate.a = 0.5
+	b.pressed.connect(on_press)
+	_talk_buttons.add_child(b)
+
+
+func _open_turtle() -> void:
+	_talk_page = 0
+	_talk_layer.visible = true
+	_show_turtle_talk()
+
+
+func _show_turtle_talk() -> void:
+	for c in _talk_buttons.get_children():
+		c.queue_free()
+	if not GameState.turtle_met:
+		# 처음 만났을 때 인사 (여러 장)
+		_talk_text.text = GameData.TURTLE_HELLO[_talk_page]
+		_talk_button("다음", _next_hello)
+		return
+	var r: Dictionary = GameState.current_request()
+	var parts := []
+	for item in r.needs:
+		parts.append("%s %d개 (가진 것 %d)" % [GameData.item_name(item), r.needs[item], GameState.inventory.get(item, 0)])
+	_talk_text.text = "%s\n부탁: %s · 보상: %d 코인, 경험치 %d" % [r.talk, ", ".join(parts), r.coins, r.xp]
+	var ok := GameState.can_deliver()
+	_talk_button("건네주기", _on_deliver, not ok)
+	_talk_button("공판장 열기", _turtle_to_market)
+	_talk_button("다음에요", _close_talk)
+
+
+func _on_deliver() -> void:
+	if not GameState.deliver_request():
+		return
+	for c in _talk_buttons.get_children():
+		c.queue_free()
+	_talk_text.text = "고맙네, 고마워! 역시 믿음직하구먼."
+	_talk_button("다음 부탁 듣기", _show_turtle_talk)
+	_talk_button("닫기", _close_talk)
+
+
+func _next_hello() -> void:
+	_talk_page += 1
+	if _talk_page >= GameData.TURTLE_HELLO.size():
+		GameState.turtle_met = true
+		GameState.save_game()
+	_show_turtle_talk()
+
+
+func _turtle_to_market() -> void:
+	_talk_layer.visible = false
+	_market_layer.visible = true
+
+
+func _close_talk() -> void:
+	_talk_layer.visible = false
 
 
 func _build_kitchen_window(root: Control) -> void:
@@ -971,20 +1080,21 @@ func show_message(text: String) -> void:
 	_toast.modulate.a = 1.0
 
 
-func _toggle_speed() -> void:
-	# 테스트용: 시간이 60배 빨리 흘러요 (1초 = 1일). 계절과 성장 확인에 편해요.
-	GameState.time_scale = 1.0 if GameState.time_scale > 1.0 else 60.0
-
-
-func _on_reset() -> void:
-	if _reset_armed_time > 0.0:
-		_reset_armed_time = 0.0
-		_reset_button.text = "처음부터"
-		GameState.reset_game()
-		show_intro()
-	else:
-		_reset_armed_time = 2.0
-		_reset_button.text = "한 번 더!"
+func _unhandled_key_input(event: InputEvent) -> void:
+	# 개발용 숨은 키 (PC 에서만): F9 = 시간 60배 빨리감기 켜고 끄기, F10 두 번 = 새 게임
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_F9:
+		GameState.time_scale = 1.0 if GameState.time_scale > 1.0 else 60.0
+		show_message("개발용 빨리감기 %s" % ("켜짐 (x60)" if GameState.time_scale > 1.0 else "꺼짐"))
+	elif event.keycode == KEY_F10:
+		var now := Time.get_ticks_msec()
+		if now - _reset_key_time < 1500:
+			GameState.reset_game()
+			show_intro()
+		else:
+			show_message("새 게임을 하려면 F10 을 한 번 더 눌러요")
+		_reset_key_time = now
 
 
 # ---------- 작은 도우미들 ----------

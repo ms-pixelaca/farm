@@ -153,6 +153,15 @@ func _ready() -> void:
 	gs.add_xp(200)
 	check(gs.level >= 4 and gs.tiles[east].ground != "locked" and not gs.is_blocked(gs.GATE_TILES[0]), "Lv.4 에 확장 땅과 숲길이 열림")
 
+	# 거북 할아버지 부탁
+	gs.reset_game()
+	check(gs.is_blocked(gs.TURTLE_TILE) and not gs.can_place_field(gs.TURTLE_TILE), "거북 할아버지 자리는 못 지나감")
+	check(not gs.can_deliver(), "순무가 없으면 못 건네줌")
+	gs.inventory["turnip"] = 4
+	var c0: int = gs.coins
+	check(gs.deliver_request() and gs.coins == c0 + 30 and gs.inventory.turnip == 1 and gs.turtle_request == 1, "순무 3개 건네고 30 코인")
+	check(gs.current_request().needs.has("turnip") and gs.current_request().needs.turnip == 5, "다음 부탁은 순무 5개")
+
 	gs.reset_game()
 	gs.set_process(true)
 	print("FAILS: ", _fails)

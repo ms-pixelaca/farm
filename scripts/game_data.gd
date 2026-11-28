@@ -85,6 +85,32 @@ const RECIPES := {
 const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge"]
 
 
+# ---------- 거북이 할아버지 (공판장 주인 NPC) [임시] ----------
+const TURTLE_NAME := "거북 할아버지"
+const TURTLE_HELLO := [
+	"허허, 바다에서 올라온 해달 아닌가. 소문 들었다네.",
+	"나는 이 공판장을 백 년째 지키는 거북이라네. 천천히 가도 끝까지 가면 되는 법이지.",
+	"가끔 부탁을 할 테니 들어주면 섭섭지 않게 쳐 주겠네. 작물은 언제든 공판장에 팔아도 좋고.",
+]
+# 차례대로 부탁해요. 끝까지 가면 처음부터 다시 (보상은 그대로)
+const TURTLE_REQUESTS := [
+	{"needs": {"turnip": 3}, "coins": 30, "xp": 10, "talk": "순무 3개만 가져다주겠나? 국 끓일 때 넣으면 그만이거든."},
+	{"needs": {"turnip": 5}, "coins": 50, "xp": 15, "talk": "손주들이 놀러 온다네. 순무 5개면 넉넉하겠어."},
+	{"needs": {"turnip_soup": 1}, "coins": 60, "xp": 20, "talk": "요즘 입맛이 없구먼. 따끈한 순무 수프 한 그릇이 생각나네."},
+	{"needs": {"potato": 3}, "coins": 80, "xp": 20, "talk": "감자 3개 부탁하네. 찐 감자는 등딱지까지 따뜻해지거든."},
+	{"needs": {"pumpkin": 2}, "coins": 150, "xp": 30, "talk": "가을 잔치에 쓸 호박 2개가 필요하다네."},
+	{"needs": {"potato_stew": 1}, "coins": 120, "xp": 30, "talk": "감자 스튜를 먹어 본 지가 오래야. 한 그릇 끓여 주겠나?"},
+]
+
+
+static func item_name(id: String) -> String:
+	if CROPS.has(id):
+		return CROPS[id].name
+	if RECIPES.has(id):
+		return RECIPES[id].name
+	return id
+
+
 static func season_of_month(month: int) -> String:
 	if month >= 3 and month <= 5:
 		return "spring"

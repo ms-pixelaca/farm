@@ -15,7 +15,9 @@ var hop := 0.0                        # 걸을 때 콩콩 뛰는 높이
 var anim := "idle_front"              # 지금 동작 (assets/art/otter_<anim>.png)
 var anim_frame := 0
 
-const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0}
+const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 9.0, "plant_front": 8.0}
+const ACTION_FRAMES := {"hoe_front": 5, "water_front": 5, "plant_front": 4}
+var _action_anim := "hoe_front"       # 지금 하는 동작 (괭이질, 물 주기, 씨 뿌리기)
 var _anim_time := 0.0
 var _action_time := 0.0               # 0보다 크면 괭이질 같은 동작 중
 
@@ -133,10 +135,18 @@ func _face(g: Vector2) -> void:
 
 
 func _act(tile: Vector2i, action: String) -> void:
-	# 장애물 치우기, 밭 갈기, 씨 뿌리기는 괭이질 동작을 보여 줘요
+	# 치우기와 밭 갈기는 괭이질, 물 주기는 물뿌리개, 씨 뿌리기는 쪼그려 앉아 씨 뿌리는 동작
 	var t = GameState.get_tile(tile)
-	if t != null and (t.obstacle != "" or action == "till" or action.begins_with("plant:")):
-		_action_time = 5.0 / ANIM_FPS.hoe_front
+	var act_anim := ""
+	if t != null and (t.obstacle != "" or action == "till"):
+		act_anim = "hoe_front"
+	elif action == "water":
+		act_anim = "water_front"
+	elif action.begins_with("plant:"):
+		act_anim = "plant_front"
+	if act_anim != "":
+		_action_anim = act_anim
+		_action_time = ACTION_FRAMES[act_anim] / ANIM_FPS[act_anim]
 		_anim_time = 0.0
 		flip = Iso.to_screen(Vector2(tile) + Vector2(0.5, 0.5)).x < position.x
 	GameState.do_action(tile, action)
@@ -147,7 +157,7 @@ func _update_anim(delta: float, dir: Vector2) -> void:
 	hop = 0.0
 	if _action_time > 0.0:
 		_action_time -= delta
-		next = "hoe_front"
+		next = _action_anim
 	elif dir != Vector2.ZERO:
 		var s := Iso.to_screen(dir)
 		if looks_back:

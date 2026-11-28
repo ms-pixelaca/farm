@@ -583,6 +583,51 @@ for k in range(1, 8, 2):
 c.rrect((88, 2, 168, 36), 8, rgba("#fff4dc"), rgba("#e8d0a8"), width=3)
 c.save("market")
 
+# ----- 거북이 할아버지 (NPC, 임시): 2배 크기 프레임 320x320, 발 (160,296), 2프레임 숨쉬기 -----
+def turtle(bob):
+    c = Canvas(320, 320)
+    c.shadow(160, 296, 72, 16, alpha=90)
+    c.ellipse((112, 262, 152, 302), rgba("#9ad070"), rgba("#6aa850"))
+    c.ellipse((168, 262, 208, 302), rgba("#9ad070"), rgba("#6aa850"))
+    y = -bob
+    # 등딱지 (뒤)
+    c.ellipse((82, 120 + y, 238, 286 + y), rgba("#6fb050"), rgba("#3f7a38"), width=3)
+    for (x0, y0, x1, y1) in ((100, 150, 140, 190), (180, 150, 220, 190), (96, 200, 130, 240), (190, 200, 224, 240)):
+        c.ellipse((x0, y0 + y, x1, y1 + y), rgba("#8acb62"), rgba("#5a9a48"), width=2, shine=False)
+    # 배 + 앞치마
+    c.ellipse((112, 150 + y, 208, 284 + y), rgba("#f8ecb8"), rgba("#e8d08a"), width=3)
+    c.rrect((124, 190 + y, 196, 270 + y), 14, rgba("#d89a60"), rgba("#b07440"), width=3)
+    c.rrect((144, 222 + y, 176, 246 + y), 6, rgba("#c08450"), shine=False, width=2)
+    # 팔
+    c.ellipse((88, 176 + y, 122, 224 + y), rgba("#9ad070"), rgba("#6aa850"), width=3)
+    c.ellipse((198, 176 + y, 232, 224 + y), rgba("#9ad070"), rgba("#6aa850"), width=3)
+    # 지팡이
+    c.line([(236, 290), (224, 168 + y)], rgba("#8a5a34"), 8)
+    c.line([(224, 168 + y), (210, 156 + y)], rgba("#8a5a34"), 8)
+    # 머리
+    c.ellipse((110, 56 + y, 214, 158 + y), rgba("#a8dc80"), rgba("#78b858"), width=3)
+    c.dot(140, 104 + y, 7, OUTLINE)
+    c.dot(184, 104 + y, 7, OUTLINE)
+    c.dot(142, 101 + y, 2.5, (255, 255, 255, 255))
+    c.dot(186, 101 + y, 2.5, (255, 255, 255, 255))
+    ImageDraw.Draw(c.img).ellipse([v * S for v in (124, 88 + y, 156, 120 + y)], outline=OUTLINE, width=3 * S)
+    ImageDraw.Draw(c.img).ellipse([v * S for v in (168, 88 + y, 200, 120 + y)], outline=OUTLINE, width=3 * S)
+    c.line([(156, 102 + y), (168, 102 + y)], OUTLINE, 3)
+    c.dot(128, 128 + y, 7, rgba("#ff9a9a", 160))
+    c.dot(196, 128 + y, 7, rgba("#ff9a9a", 160))
+    ImageDraw.Draw(c.img).arc([v * S for v in (150, 118 + y, 174, 136 + y)], 20, 160, fill=OUTLINE, width=3 * S)
+    # 흰 눈썹 (할아버지)
+    c.line([(128, 82 + y), (150, 84 + y)], (255, 255, 255, 255), 5)
+    c.line([(174, 84 + y), (196, 82 + y)], (255, 255, 255, 255), 5)
+    return c.final()
+
+
+sheet = Image.new("RGBA", (640, 320), (0, 0, 0, 0))
+sheet.paste(turtle(0), (0, 0))
+sheet.paste(turtle(4), (320, 0))
+if "turtle_idle" not in FROM_CODEX:
+    sheet.save(OUT / "turtle_idle.png")
+
 # 말풍선 (다 자란 작물 위)
 c = Canvas(80, 92)
 c.poly([(32, 70), (48, 70), (40, 86)], (255, 255, 255, 255), outline=rgba("#6a5040"), width=2, shine=False)

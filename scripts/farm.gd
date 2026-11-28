@@ -23,7 +23,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	_make_outer_decor()
 	GameState.tile_event.connect(_on_tile_event)
@@ -104,6 +104,7 @@ func _draw() -> void:
 		items.append([Iso.tile_center(p).y, p])
 	items.append([Iso.tile_center(GameState.HOUSE_RECT.get_center()).y + 1.0, "house"])
 	items.append([player.position.y, "player"])
+	items.append([Iso.tile_center(GameState.TURTLE_TILE).y, "turtle"])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	for it in items:
 		match it[1]:
@@ -112,6 +113,8 @@ func _draw() -> void:
 				draw_texture_rect(_tex.house, Rect2(hc - Vector2(192, 272), Vector2(384, 384)), false)
 			"player":
 				_draw_player()
+			"turtle":
+				_draw_turtle()
 			_:
 				_draw_tile_object(it[1])
 
@@ -302,6 +305,29 @@ func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
 	var size := tex.get_size() * 0.5 * scale
 	# 프레임 바닥에서 12px 위가 물건의 밑동 -> 칸 중심보다 12px 아래에 오게
 	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24 * scale), size), false)
+
+
+func _draw_turtle() -> void:
+	## 거북 할아버지: 해달과 같은 크기 프레임(320, 2배). 머리 위에 부탁한 물건 말풍선
+	var c := Iso.tile_center(GameState.TURTLE_TILE)
+	var tex: Texture2D = _tex.turtle_idle
+	var frame := int(_time * 1.5) % int(tex.get_width() / 320)
+	draw_texture_rect_region(tex, Rect2(c + Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
+	var bob := sin(_time * 3.0) * 4.0
+	var b := c + Vector2(-34, -200 + bob)
+	if not GameState.turtle_met:
+		draw_circle(b + Vector2(34, 34), 26, Color(1.0, 0.82, 0.25))
+		draw_arc(b + Vector2(34, 34), 26, 0, TAU, 32, Color(0.29, 0.18, 0.13), 3.0, true)
+		draw_string(_font, b + Vector2(4, 50), "!", HORIZONTAL_ALIGNMENT_CENTER, 60, 40, Color.WHITE)
+		return
+	var req: Dictionary = GameState.current_request()
+	var item: String = req.needs.keys()[0]
+	draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
+	draw_texture_rect(load("res://assets/art/item_%s.png" % item), Rect2(b + Vector2(8, 4), Vector2(52, 52)), false)
+	if GameState.can_deliver():
+		# 건네줄 수 있으면 초록 동그라미
+		draw_circle(b + Vector2(62, 6), 13, Color(0.45, 0.8, 0.3))
+		draw_arc(b + Vector2(62, 6), 13, 0, TAU, 24, Color.WHITE, 3.0, true)
 
 
 func _draw_player() -> void:
