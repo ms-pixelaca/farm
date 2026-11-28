@@ -6,6 +6,7 @@ extends Node2D
 const Iso = preload("res://scripts/iso.gd")
 const SPEED := 3.0        # 초당 칸 수
 const REACH := 0.8        # 목표 칸 중심에서 이 거리(칸) 안에 들어오면 행동해요
+const WATER_REACH := 2.0  # 물 주기는 2칸 떨어진 곳에서 입으로 물을 뿜어요
 
 var grid_pos := Vector2.ZERO          # 격자 좌표 (칸 단위, 소수)
 var facing := Vector2i(1, 0)          # 바라보는 칸 방향 (격자)
@@ -15,7 +16,7 @@ var hop := 0.0                        # 걸을 때 콩콩 뛰는 높이
 var anim := "idle_front"              # 지금 동작 (assets/art/otter_<anim>.png)
 var anim_frame := 0
 
-const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 8.0, "plant_front": 8.0}
+const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 5.0, "plant_front": 8.0}
 const ACTION_FRAMES := {"hoe_front": 5, "water_front": 6, "plant_front": 4}
 var water_target := Vector2.ZERO      # 물을 뿜는 칸의 화면 위치 (farm.gd 가 물줄기를 그려요)
 var _action_anim := "hoe_front"       # 지금 하는 동작 (괭이질, 물 주기, 씨 뿌리기)
@@ -100,7 +101,9 @@ func _process(delta: float) -> void:
 			dir = to_npc.normalized()
 	elif _has_target:
 		var to_goal := Vector2(_target) + Vector2(0.5, 0.5) - grid_pos
-		if to_goal.length() <= REACH:
+		# 물대포는 조금 떨어져서 쏴요 (물줄기가 잘 보이게)
+		var reach := WATER_REACH if _action == "water" else REACH
+		if to_goal.length() <= reach:
 			_face(to_goal)
 			_has_target = false
 			_act(_target, _action)

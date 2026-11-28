@@ -365,18 +365,29 @@ func _draw_water_jet() -> void:
 	## 해달 입에서 밭까지 포물선으로 날아가는 물줄기 (물대포!)
 	var mouth: Vector2 = player.position + Vector2(-17 if player.flip else 17, -64 - player.hop)
 	var goal: Vector2 = player.water_target + Vector2(0, 4)
-	var top := (mouth + goal) * 0.5 + Vector2(0, -60)  # 포물선 꼭대기
-	var n := 16
-	for i in n:
-		# 물방울이 입에서 밭 쪽으로 계속 흘러가요
-		var t := fmod(i / float(n) + _time * 2.2, 1.0)
-		var p := mouth.lerp(top, t).lerp(top.lerp(goal, t), t)
-		var r := lerpf(5.0, 9.0, t)
-		draw_circle(p, r + 2.0, Color(0.3, 0.6, 0.9, 0.9))
-		draw_circle(p, r, Color(0.62, 0.86, 1.0, 0.95))
-		draw_circle(p + Vector2(-r * 0.3, -r * 0.3), r * 0.35, Color(1, 1, 1, 0.8))
-	# 밭에 닿는 곳: 물보라
-	for k in 5:
-		var a := _time * 9.0 + k * 1.3
-		var sp := goal + Vector2(cos(a) * 18.0, -absf(sin(a)) * 16.0)
-		draw_circle(sp, 4.0, Color(0.7, 0.9, 1.0, 0.85))
+	var top := (mouth + goal) * 0.5 + Vector2(0, -90)  # 포물선 꼭대기
+	var pts := PackedVector2Array()
+	for i in 25:
+		var t := i / 24.0
+		pts.append(mouth.lerp(top, t).lerp(top.lerp(goal, t), t))
+	# 굵은 물줄기: 진한 테두리 -> 밝은 물 -> 하이라이트
+	var wob := sin(_time * 30.0) * 1.5
+	draw_polyline(pts, Color(0.2, 0.5, 0.85, 0.95), 20.0 + wob, true)
+	draw_polyline(pts, Color(0.55, 0.85, 1.0, 1.0), 14.0 + wob, true)
+	draw_polyline(pts, Color(0.92, 0.98, 1.0, 0.9), 4.0, true)
+	# 물줄기를 따라 흘러가는 물방울
+	for i in 10:
+		var t := fmod(i / 10.0 + _time * 2.5, 1.0)
+		var p := mouth.lerp(top, t).lerp(top.lerp(goal, t), t) + Vector2(sin(i * 2.3) * 9.0, cos(i * 1.7) * 7.0)
+		draw_circle(p, 6.0, Color(0.2, 0.5, 0.85, 0.9))
+		draw_circle(p, 4.5, Color(0.75, 0.93, 1.0, 1.0))
+	# 밭에 닿는 곳: 물보라와 퍼지는 물결
+	for k in 7:
+		var a := _time * 8.0 + k * 0.9
+		var sp := goal + Vector2(cos(a) * 26.0, -absf(sin(a * 1.3)) * 30.0)
+		draw_circle(sp, 6.0, Color(0.2, 0.5, 0.85, 0.9))
+		draw_circle(sp, 4.5, Color(0.8, 0.95, 1.0, 1.0))
+	var ring := fmod(_time * 2.0, 1.0)
+	draw_set_transform(goal, 0.0, Vector2(1.0, 0.5))
+	draw_arc(Vector2.ZERO, 14.0 + ring * 30.0, 0, TAU, 32, Color(0.85, 0.95, 1.0, 1.0 - ring), 4.0, true)
+	draw_set_transform(Vector2.ZERO)
