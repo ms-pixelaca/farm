@@ -61,6 +61,20 @@ var _intro: Control
 var _intro_text: Label
 var _intro_button: Button
 var _intro_page := 0
+var _fest_btn: Button        # 축제 중일 때만 보이는 왼쪽 버튼
+var _fest_dot: Control
+var _fest_layer: Control
+var _fest_box: VBoxContainer
+var _raccoon_layer: Control
+var _raccoon_box: VBoxContainer
+var _story: Control          # 이야기 장면 (레벨이 되면 한 번 나와요)
+var _story_title: Label
+var _story_face: TextureRect
+var _story_name: Label
+var _story_text: Label
+var _story_button: Button
+var _story_page := 0
+var _story_lines: Array = []
 var _reset_key_time := -10000
 var _settings_layer: Control # 설정 창 (소리 켜고 끄기)
 var _music_btn: Button
@@ -126,6 +140,29 @@ func _ready() -> void:
 	_coin_label = Label.new()
 	_coin_label.add_theme_font_size_override("font_size", 26)
 	coin_row.add_child(_coin_label)
+
+	# ----- 왼쪽: 축제 버튼 (축제 중일 때만) -----
+	_fest_btn = Button.new()
+	_fest_btn.focus_mode = Control.FOCUS_NONE
+	_fest_btn.position = Vector2(16, 200)
+	_fest_btn.custom_minimum_size = Vector2(0, 52)
+	_fest_btn.add_theme_font_size_override("font_size", 22)
+	var fsb := _round_style(Color("#ff9ab8"), Color.WHITE, 4, 26)
+	fsb.content_margin_left = 18
+	fsb.content_margin_right = 18
+	for st in ["normal", "hover", "pressed"]:
+		_fest_btn.add_theme_stylebox_override(st, fsb)
+	_fest_btn.pressed.connect(func():
+		Sfx.play("click")
+		_open_festival())
+	root.add_child(_fest_btn)
+	_fest_dot = Panel.new()
+	_fest_dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 13))
+	_fest_dot.size = Vector2(26, 26)
+	_fest_dot.position = Vector2(-8, -8)
+	_fest_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fest_btn.add_child(_fest_dot)
+	_fest_btn.visible = false
 
 	# ----- 가운데 위: 날짜 -----
 	var date_pill := _pill(root, Color(1, 1, 1, 0.9))
@@ -200,6 +237,8 @@ func _ready() -> void:
 	_build_levels_window(root)
 	_build_daily_window(root)
 	_build_settings_window(root)
+	_build_festival_window(root)
+	_build_raccoon_window(root)
 	_build_talk_window(root)
 	_build_guide(root)
 	GameState.open_place.connect(func(kind):
@@ -211,6 +250,8 @@ func _ready() -> void:
 			_open_turtle()
 		elif kind in ["coop", "barn"]:
 			_open_home(kind)
+		elif kind == "raccoon":
+			_open_raccoon()
 		else:
 			_market_layer.visible = true)
 	_build_place_bar(root)
@@ -220,6 +261,7 @@ func _ready() -> void:
 	GameState.open_tile_menu.connect(_open_tile_menu)
 
 	_build_levelup(root)
+	_build_story(root)
 	_build_intro(root)
 	GameState.leveled_up.connect(_on_leveled_up)
 	GameState.message.connect(show_message)
@@ -280,6 +322,14 @@ func _process(delta: float) -> void:
 		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
 	_update_tile_menu()
 	_update_guide(delta)
+	_maybe_show_story()
+	_update_festival()
+	if _raccoon_layer.visible:
+		if not GameState.raccoon_here():
+			_raccoon_layer.visible = false
+			show_message("너구리 상인이 떠났어요. 또 올게요!")
+		elif _raccoon_sig() != _raccoon_layer.get_meta("sig", ""):
+			_fill_raccoon()
 	_daily_dot.visible = GameState.daily_alert()
 	if _daily_layer.visible and _daily_sig() != _daily_layer.get_meta("sig", ""):
 		_fill_daily()  # 진행이 바뀌었을 때만 다시 그려요
@@ -346,7 +396,7 @@ func _build_bag_window(root: Control) -> void:
 	grid.add_theme_constant_override("v_separation", 10)
 	bag_scroll.add_child(grid)
 	# 작물, 밭, 비료, 장식, 요리 (칸 수는 8의 배수로 맞춰요)
-	var bag_items: Array = GameData.CROP_ORDER + GameData.PRODUCT_ORDER + ["field", "fertilizer"] + GameData.DECO_ORDER + GameData.RECIPE_ORDER
+	var bag_items: Array = GameData.CROP_ORDER + GameData.PRODUCT_ORDER + ["field", "fertilizer"] + GameData.all_decos() + GameData.RECIPE_ORDER
 	for i in int(ceil(bag_items.size() / 8.0)) * 8:
 		var slot := PanelContainer.new()
 		slot.custom_minimum_size = Vector2(96, 96)
@@ -495,6 +545,292 @@ func _next_intro_page() -> void:
 		GameState.save_game()
 	else:
 		_show_intro_page()
+
+
+# ---------- 계절 축제 ----------
+
+func _build_festival_window(root: Control) -> void:
+	var p := _popup(root, "계절 축제", 900)
+	_fest_layer = p[0]
+	_fest_box = VBoxContainer.new()
+	_fest_box.add_theme_constant_override("separation", 8)
+	p[1].add_child(_fest_box)
+
+
+func _update_festival() -> void:
+	var f := GameState.festival_info()
+	_fest_btn.visible = not f.is_empty()
+	if f.is_empty():
+		_fest_layer.visible = false
+		return
+	GameState.festival_tier_ready()  # 새 축제면 점수를 처음부터
+	_fest_btn.text = "%s 중! %d점" % [f.name, GameState.festival_points]
+	_fest_dot.visible = GameState.festival_tier_ready()
+	if _fest_layer.visible and _fest_sig() != _fest_layer.get_meta("sig", ""):
+		_fill_festival()
+
+
+func _open_festival() -> void:
+	GameState.festival_tier_ready()
+	_fill_festival()
+	_fest_layer.visible = true
+
+
+func _fest_sig() -> String:
+	var inv := []
+	var f := GameState.festival_info()
+	for id in f.get("items", {}):
+		inv.append(GameState.inventory.get(id, 0))
+	return "%s|%d|%d|%s" % [GameState.festival_id, GameState.festival_points, GameState.festival_claimed, str(inv)]
+
+
+func _fill_festival() -> void:
+	_fest_layer.set_meta("sig", _fest_sig())
+	for c in _fest_box.get_children():
+		c.queue_free()
+	var f := GameState.festival_info()
+	if f.is_empty():
+		return
+	var d := GameState.date_info()
+	_fest_box.add_child(_ink_label("%s (%d월 한 달 동안) · 지금 %d점" % [f.name, d.month, GameState.festival_points], 26))
+	_fest_box.add_child(_ink_label("축제에 작물과 요리를 내면 점수를 받아요. 점수를 모아 선물을 받아요!", 18))
+	# ----- 보상 단계 -----
+	var tiers := HBoxContainer.new()
+	tiers.add_theme_constant_override("separation", 10)
+	_fest_box.add_child(tiers)
+	for i in GameData.FESTIVAL_TIERS.size():
+		var tier: Dictionary = GameData.FESTIVAL_TIERS[i]
+		var got := i < GameState.festival_claimed
+		var ready := i == GameState.festival_claimed and GameState.festival_points >= int(tier.points)
+		var cell := PanelContainer.new()
+		var bg := Color("#ffe7a8") if ready else (Color("#dff0d0") if got else Color("#f3ead6"))
+		var sb := _round_style(bg, Color("#ffb020") if ready else Color(0, 0, 0, 0), 3, 14)
+		sb.set_content_margin_all(8)
+		cell.add_theme_stylebox_override("panel", sb)
+		cell.custom_minimum_size = Vector2(270, 0)
+		tiers.add_child(cell)
+		var v := VBoxContainer.new()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		cell.add_child(v)
+		var r := GameState.festival_tier_reward(i)
+		v.add_child(_ink_label("%d점%s" % [tier.points, "  ✓" if got else ""], 22))
+		var rl := _ink_label(GameData.reward_text(r), 17)
+		rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(rl)
+		for k in r:
+			if GameData.DECOS.has(k):
+				var icon := TextureRect.new()
+				icon.texture = load("res://assets/art/%s.png" % k)
+				icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				icon.custom_minimum_size = Vector2(64, 64)
+				v.add_child(icon)
+		if ready:
+			var b := _shop_button("받기")
+			b.pressed.connect(func():
+				GameState.claim_festival()
+				_fill_festival())
+			v.add_child(b)
+	# ----- 낼 수 있는 물건 -----
+	_shop_section(_fest_box, "축제에 내기 (1개당 점수)")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 6)
+	_fest_box.add_child(grid)
+	for id in f.items:
+		var row := _shop_row(grid, "item_" + id, "fest_" + id)
+		row.line.custom_minimum_size.x = 400
+		_shop_rows["fest_" + id].text = "%s %d점 (가진 것 %d)" % [GameData.item_name(id), f.items[id], GameState.inventory.get(id, 0)]
+		row.button.text = "1개"
+		var item: String = id
+		row.button.pressed.connect(func(): GameState.festival_give(item, 1))
+		var all := _shop_button("모두")
+		all.pressed.connect(func(): GameState.festival_give(item, 999))
+		row.line.add_child(all)
+
+
+# ---------- 너구리 상인 ----------
+
+func _build_raccoon_window(root: Control) -> void:
+	var p := _popup(root, "너구리 상인", 880)
+	_raccoon_layer = p[0]
+	_raccoon_box = VBoxContainer.new()
+	_raccoon_box.add_theme_constant_override("separation", 8)
+	p[1].add_child(_raccoon_box)
+
+
+func _open_raccoon() -> void:
+	if not GameState.raccoon_here():
+		return
+	_fill_raccoon()
+	_raccoon_layer.visible = true
+
+
+func _raccoon_sig() -> String:
+	var want := GameState.raccoon_wants()
+	return "%d|%s|%d|%d|%d" % [GameState.raccoon_visit, str(GameState.raccoon_sold), GameState.raccoon_bought,
+			GameState.inventory.get(want, 0), int(GameState.raccoon_left())]
+
+
+func _fill_raccoon() -> void:
+	_raccoon_layer.set_meta("sig", _raccoon_sig())
+	for c in _raccoon_box.get_children():
+		c.queue_free()
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	_raccoon_box.add_child(top)
+	var face := TextureRect.new()
+	face.texture = load("res://assets/art/portrait_raccoon.png")
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(110, 110)
+	top.add_child(face)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(col)
+	var talk := _ink_label(GameData.RACCOON_TALK[GameState.raccoon_visit % GameData.RACCOON_TALK.size()], 22)
+	talk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(talk)
+	var left := int(GameState.raccoon_left())
+	col.add_child(_ink_label("코인 %d · 떠나기까지 %d분 %02d초" % [GameState.coins, left / 60, left % 60], 18))
+	# ----- 사기 -----
+	_shop_section(_raccoon_box, "너구리의 특별한 물건 (이번 방문에 살 수 있는 개수가 정해져 있어요)")
+	for i in GameData.RACCOON_SELLS.size():
+		var it: Dictionary = GameData.RACCOON_SELLS[i]
+		var icon_name: String = it.id if GameData.DECOS.has(it.id) else ("item_fertilizer" if it.id == "fertilizer_pack" else "icon_energy")
+		var row := _shop_row(_raccoon_box, icon_name, "rac_" + it.id)
+		var left_n := int(it.limit) - GameState.raccoon_sold_count(it.id)
+		var lock := ""
+		if GameData.DECOS.has(it.id) and GameState.level < int(GameData.DECOS[it.id].level):
+			lock = " · Lv.%d 부터" % GameData.DECOS[it.id].level
+		_shop_rows["rac_" + it.id].text = "%s · 남은 %d개%s" % [it.name, left_n, lock]
+		row.button.text = "%d 코인" % it.price if left_n > 0 else "다 팔림"
+		row.button.disabled = left_n <= 0
+		var idx := i
+		row.button.pressed.connect(func(): GameState.raccoon_buy(idx))
+	# ----- 팔기 -----
+	var want := GameState.raccoon_wants()
+	_shop_section(_raccoon_box, "오늘 찾는 물건 (공판장의 두 배 값!)")
+	var row := _shop_row(_raccoon_box, "item_" + want, "rac_want")
+	_shop_rows["rac_want"].text = "%s 1개 %d 코인 · 가진 것 %d · 앞으로 %d개 더 사요" % [GameData.item_name(want),
+			GameState.raccoon_price(want), GameState.inventory.get(want, 0), GameState.raccoon_buy_left()]
+	row.button.text = "1개 팔기"
+	row.button.disabled = GameState.raccoon_buy_left() <= 0
+	row.button.pressed.connect(func(): GameState.raccoon_sell(1))
+	var all := _shop_button("모두")
+	all.disabled = GameState.raccoon_buy_left() <= 0
+	all.pressed.connect(func(): GameState.raccoon_sell(999))
+	row.line.add_child(all)
+
+
+# ---------- 해달 이야기 장면 ----------
+
+func _build_story(root: Control) -> void:
+	## 아래쪽 대화 상자: 말하는 이 얼굴 + 이름 + 대사. 누르면 다음 대사
+	_story = ColorRect.new()
+	_story.color = Color(0.08, 0.12, 0.18, 0.6)
+	root.add_child(_story)
+	_story.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_story_title = Label.new()
+	_story_title.add_theme_font_size_override("font_size", 40)
+	_story_title.add_theme_color_override("font_outline_color", Color("#3a2a1a"))
+	_story_title.add_theme_constant_override("outline_size", 10)
+	_story_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_story.add_child(_story_title)
+	_story_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 60)
+	_story_title.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var panel := PanelContainer.new()
+	var sb := _round_style(Color(1.0, 0.96, 0.86, 0.97), Color("#5a9a48"), 5, 26)
+	sb.set_content_margin_all(18)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.custom_minimum_size = Vector2(1000, 230)
+	_story.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 30)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	panel.add_child(row)
+	_story_face = TextureRect.new()
+	_story_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_story_face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_story_face.custom_minimum_size = Vector2(180, 180)
+	row.add_child(_story_face)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 8)
+	row.add_child(col)
+	_story_name = _ink_label("", 26)
+	_story_name.add_theme_color_override("font_color", Color("#4a8a38"))
+	col.add_child(_story_name)
+	_story_text = _ink_label("", 26)
+	_story_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_story_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(_story_text)
+	_story_button = _shop_button("다음")
+	_story_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_story_button.pressed.connect(_next_story_page)
+	col.add_child(_story_button)
+	_story.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_next_story_page())
+	_story.visible = false
+
+
+func _story_face_texture(who: String) -> Texture2D:
+	if who == "otter":
+		var atlas := AtlasTexture.new()
+		atlas.atlas = load("res://assets/art/otter_idle_front.png")
+		atlas.region = Rect2(0, 0, 320, 320)
+		return atlas
+	if who == "turtle":
+		return load("res://assets/art/turtle_portrait.png")
+	return load("res://assets/art/portrait_%s.png" % who)
+
+
+func _maybe_show_story() -> void:
+	if _story.visible or not GameState.story_scene_pending():
+		return
+	if _intro.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
+			or _home_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
+			or GameState.placing_deco != "":
+		return
+	show_story()
+
+
+func show_story() -> void:
+	## 지금 장의 장면을 처음부터 보여 줘요 (할 일 창에서 다시 볼 수도 있어요)
+	var c := GameState.story_current()
+	if c.is_empty():
+		return
+	_story_lines = c.scene
+	_story_page = 0
+	_story_title.text = "이야기 %d장 · %s" % [GameState.story_chapter + 1, c.title]
+	_show_story_page()
+	_story.visible = true
+
+
+func _show_story_page() -> void:
+	var line: Array = _story_lines[_story_page]
+	_story_face.texture = _story_face_texture(line[0])
+	_story_name.text = GameData.SPEAKER_NAMES.get(line[0], "")
+	_story_text.text = line[1]
+	_story_button.text = "목표 확인!" if _story_page == _story_lines.size() - 1 else "다음"
+
+
+func _next_story_page() -> void:
+	Sfx.play("click")
+	_story_page += 1
+	if _story_page >= _story_lines.size():
+		_story.visible = false
+		var first := not GameState.story_seen
+		GameState.story_mark_seen()
+		if first:
+			show_message("이야기 목표: %s ('할 일'에서 볼 수 있어요)" % GameState.story_goal_text())
+	else:
+		_show_story_page()
 
 
 func show_intro() -> void:
@@ -795,13 +1131,15 @@ func _open_daily() -> void:
 
 
 func _daily_sig() -> String:
-	return "%s|%s|%s|%d" % [GameState.quest_date, str(GameState.quests), GameState.quest_bonus_claimed, GameState.attend_count]
+	return "%s|%s|%s|%d|%d|%s|%d" % [GameState.quest_date, str(GameState.quests), GameState.quest_bonus_claimed, GameState.attend_count,
+			GameState.story_chapter, GameState.story_seen, GameState.story_progress()]
 
 
 func _fill_daily() -> void:
 	_daily_layer.set_meta("sig", _daily_sig())
 	for c in _daily_box.get_children():
 		c.queue_free()
+	_fill_story_row()
 	# ----- 출석 -----
 	_daily_box.add_child(_ink_label("출석 보상 (하루에 한 번)", 24))
 	var cells := HBoxContainer.new()
@@ -889,6 +1227,73 @@ func _fill_daily() -> void:
 		bonus_row.add_child(b)
 
 
+func _fill_story_row() -> void:
+	## 할 일 창 맨 위: 지금 이야기 장과 목표
+	var c := GameState.story_current()
+	var row := PanelContainer.new()
+	var ready := GameState.story_ready()
+	var sb := _round_style(Color("#ffe7a8") if ready else Color("#e8f0f8"), Color("#ffb020") if ready else Color(0, 0, 0, 0), 3, 16)
+	sb.set_content_margin_all(10)
+	row.add_theme_stylebox_override("panel", sb)
+	_daily_box.add_child(row)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	row.add_child(h)
+	var face := TextureRect.new()
+	face.texture = _story_face_texture("otter")
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(70, 70)
+	h.add_child(face)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(left)
+	if c.is_empty():
+		left.add_child(_ink_label("해달 이야기 · 끝", 22))
+		left.add_child(_ink_label(GameData.STORY_DONE_TEXT, 18))
+		return
+	var num := GameState.story_chapter + 1
+	if not GameState.story_available():
+		left.add_child(_ink_label("해달 이야기 %d장 · %s" % [num, c.title], 22))
+		left.add_child(_ink_label("Lv.%d 이 되면 이어져요" % c.level, 18))
+		return
+	if not GameState.story_seen:
+		left.add_child(_ink_label("해달 이야기 %d장 · %s" % [num, c.title], 22))
+		left.add_child(_ink_label("새 이야기가 있어요!", 18))
+		var b := _shop_button("이야기 보기")
+		b.pressed.connect(func():
+			_daily_layer.visible = false
+			show_story())
+		h.add_child(b)
+		return
+	left.add_child(_ink_label("해달 이야기 %d장 · %s: %s" % [num, c.title, GameState.story_goal_text()], 22))
+	var bar_row := HBoxContainer.new()
+	bar_row.add_theme_constant_override("separation", 10)
+	left.add_child(bar_row)
+	var bar := ProgressBar.new()
+	bar.max_value = 1.0
+	bar.step = 0.0
+	bar.show_percentage = false
+	bar.value = float(GameState.story_progress()) / int(c.need)
+	bar.custom_minimum_size = Vector2(300, 20)
+	bar.add_theme_stylebox_override("background", _round_style(Color(0.18, 0.12, 0.08, 0.25), Color(0, 0, 0, 0), 0, 10))
+	bar.add_theme_stylebox_override("fill", _round_style(Color("#5aa0e0"), Color(0, 0, 0, 0), 0, 10))
+	bar_row.add_child(bar)
+	bar_row.add_child(_ink_label("%d/%d · 보상 %s" % [GameState.story_progress(), c.need, GameData.reward_text(c.reward)], 18))
+	if ready:
+		var b := _shop_button("보상 받기")
+		b.pressed.connect(func():
+			GameState.claim_story()
+			_fill_daily())
+		h.add_child(b)
+	else:
+		var again := _shop_button("다시 보기")
+		again.pressed.connect(func():
+			_daily_layer.visible = false
+			show_story())
+		h.add_child(again)
+
+
 func _on_cook(id: String) -> void:
 	## 요리 버튼: 창을 닫고 해달이 화덕 앞에서 뚝딱뚝딱 만들어요
 	if GameState.can_cook(id) != "":
@@ -971,7 +1376,7 @@ func _build_guide(root: Control) -> void:
 
 
 func _update_guide(delta: float) -> void:
-	var busy := _intro.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	var busy := _intro.visible or _story.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():

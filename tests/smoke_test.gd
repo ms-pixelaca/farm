@@ -1,4 +1,5 @@
 extends Node
+const GameData = preload("res://scripts/game_data.gd")
 ## 자동 점검: Godot 에서 tests/smoke_test.tscn 을 실행하면 핵심 규칙이 맞는지 확인해요.
 ## 명령줄: godot --headless --path . res://tests/smoke_test.tscn
 
@@ -349,6 +350,75 @@ func _ready() -> void:
 	gs.refresh_daily()
 	check(gs.attend_ready() and not gs.quests[0].claimed and not gs.quest_bonus_claimed, "다음 날 새 할 일과 출석")
 	gs.today_override = ""
+
+	# 해달 이야기
+	gs.story_chapter = 0
+	gs.story_seen = false
+	gs.story_have = 0
+	gs.intro_seen = true
+	gs.tutorial_over = true
+	check(gs.story_scene_pending(), "이야기 1장 장면이 기다림")
+	gs.quest_event("harvest_turnip", 3)
+	check(gs.story_have == 0, "장면을 보기 전에는 세지 않음")
+	gs.story_mark_seen()
+	gs.quest_event("harvest_turnip", 3)
+	gs.quest_event("harvest_potato", 9)
+	check(gs.story_progress() == 3 and not gs.story_ready(), "다른 작물은 세지 않음")
+	gs.quest_event("harvest_turnip", 9)
+	var sc: int = gs.coins
+	check(gs.story_ready() and gs.daily_alert() and gs.claim_story() and gs.coins == sc + 30, "1장 보상")
+	check(gs.story_chapter == 1 and not gs.story_seen, "2장으로 넘어감")
+	gs.story_chapter = GameData.STORY.size() - 1
+	gs.level = 10
+	gs.story_mark_seen()
+	gs.coins = 2500
+	check(gs.story_ready(), "코인 목표는 가진 코인으로 확인")
+	var wells: int = gs.inventory.get("deco_well", 0)
+	check(gs.claim_story() and gs.inventory.get("deco_well", 0) == wells + 1 and gs.story_current().is_empty(), "마지막 장 보상에 우물")
+	gs.save_game()
+	gs.load_game()
+	check(gs.story_chapter == GameData.STORY.size(), "이야기 진행이 저장됨")
+
+	# 계절 축제: 4월은 봄 축제
+	gs.level = 5
+	gs.total_seconds = 0.0
+	var d0: Dictionary = gs.date_info()
+	var days_to_april := int(((4 - d0.month + 12) % 12) * GameData.DAYS_PER_MONTH - (d0.day - 1))
+	gs.total_seconds = days_to_april * 60.0 + 5.0
+	check(gs.date_info().month == 4 and gs.festival_season() == "spring", "4월에 벚꽃 축제")
+	gs.inventory["turnip"] = 12
+	check(gs.festival_give("turnip", 999) and gs.festival_points == 12 and gs.inventory.turnip == 0, "축제에 순무 내기")
+	check(not gs.festival_give("potato", 1), "축제에 없는 물건은 못 냄")
+	check(gs.festival_tier_ready() and gs.claim_festival() and not gs.festival_tier_ready(), "축제 1단계 보상")
+	gs.festival_points = 60
+	gs.claim_festival()
+	var cherries: int = gs.inventory.get("deco_cherry", 0)
+	check(gs.claim_festival() and gs.inventory.get("deco_cherry", 0) == cherries + 1, "축제 마지막 보상은 벚나무")
+	gs.total_seconds += 30 * 60.0
+	check(gs.festival_season() == "", "5월에는 축제 없음")
+	gs.total_seconds += 60 * 60.0
+	check(gs.festival_season() == "summer" and not gs.festival_tier_ready() and gs.festival_points == 0, "여름 축제는 점수가 처음부터")
+
+	# 너구리 상인
+	gs.total_seconds = GameData.RACCOON_CYCLE * 4 + 10.0
+	check(gs.raccoon_here(), "너구리가 옴")
+	gs.coins = 1000
+	var re0: int = gs.energy
+	check(gs.raccoon_buy(1) and gs.energy == re0 + 30, "기운 사탕")
+	gs.raccoon_buy(1)
+	check(not gs.raccoon_buy(1), "기운 사탕은 2개까지")
+	var want: String = gs.raccoon_wants()
+	gs.inventory[want] = 9
+	var rc: int = gs.coins
+	check(gs.raccoon_sell(999) and gs.inventory[want] == 4 and gs.coins == rc + 5 * gs.raccoon_price(want), "찾는 물건 5개를 두 배 값에")
+	check(gs.raccoon_price(want) == int(round(gs.sell_price(want) * 2.0)), "두 배 값")
+	check(gs.raccoon_buy(2) and gs.inventory.get("deco_windmill", 0) >= 1, "풍차 사기")
+	gs.total_seconds = GameData.RACCOON_CYCLE * 4 + GameData.RACCOON_STAY + 10.0
+	check(not gs.raccoon_here() and not gs.raccoon_buy(0), "너구리가 떠나면 못 삼")
+	gs.total_seconds = GameData.RACCOON_CYCLE * 5 + 10.0
+	check(gs.raccoon_sold_count("energy_candy") == 0 and gs.raccoon_buy_left() == GameData.RACCOON_BUY_LIMIT, "다음 방문엔 다시 채워짐")
+	gs.level = 2
+	check(not gs.raccoon_here(), "Lv.3 전에는 안 옴")
 
 	gs.reset_game()
 	gs.set_process(true)

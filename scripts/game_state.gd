@@ -51,6 +51,15 @@ var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
 var tutorial_done := {}    # 끝낸 안내 단계 {"plant": true, ...}
 var tutorial_over := false # 안내를 다 마쳤거나 건너뛰었는지
+var story_chapter := 0     # 지금 이야기 장 (GameData.STORY 의 번호). 끝까지 가면 STORY.size()
+var story_seen := false    # 지금 장의 장면을 봤는지 (봐야 목표를 세기 시작해요)
+var story_have := 0        # 지금 장 목표를 얼마나 했는지
+var festival_id := ""      # 점수를 모으고 있는 축제 ("<년>-<월>"). 새 축제가 열리면 점수가 처음부터
+var festival_points := 0
+var festival_claimed := 0  # 받은 보상 단계 수
+var raccoon_visit := -1    # 너구리가 몇 번째로 온 건지 (바뀌면 살 수 있는 개수가 다시 채워져요)
+var raccoon_sold := {}     # 이번에 너구리에게서 산 개수 {"energy_candy": 1}
+var raccoon_bought := 0    # 이번에 너구리가 사 간 찾는 물건 개수
 var tips_done := {}        # 끝낸 새 기능 안내 {"coop": true, ...}
 var quest_date := ""       # 하루 퀘스트를 만든 현실 날짜 "2026-11-28"
 var quests := []           # [{"id": "harvest", "need": 5, "have": 0, "claimed": false}]
@@ -334,7 +343,8 @@ func harvest(p: Vector2i) -> void:
 	var crop: Dictionary = GameData.CROPS[t.crop]
 	if not try_spend(GameData.HARVEST_COST):
 		return
-	inventory[t.crop] = inventory.get(t.crop, 0) + 1
+	var cid: String = t.crop
+	inventory[cid] = inventory.get(cid, 0) + 1
 	message.emit("%s 수확! (+%d 경험치)" % [crop.name, crop.xp])
 	t.crop = ""
 	t.elapsed = 0.0
@@ -343,6 +353,7 @@ func harvest(p: Vector2i) -> void:
 	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
 	tutorial_mark("harvest")
 	quest_event("harvest")
+	quest_event("harvest_" + cid)
 	add_xp(crop.xp)
 
 
@@ -791,6 +802,7 @@ func quest_reward(q: Dictionary) -> Dictionary:
 
 
 func quest_event(id: String, n := 1) -> void:
+	_story_event(id, n)
 	for q in quests:
 		if q.id == id and q.have < q.need:
 			q.have = mini(q.need, q.have + n)
@@ -847,7 +859,270 @@ func claim_attendance() -> bool:
 
 func daily_alert() -> bool:
 	## 받을 보상이 있으면 true (버튼에 빨간 점)
-	return attend_ready() or bonus_ready() or quests.any(func(q): return not q.claimed and q.have >= q.need)
+	return story_ready() or attend_ready() or bonus_ready() or quests.any(func(q): return not q.claimed and q.have >= q.need)
+
+
+# ---------------- 해달 이야기 ----------------
+
+func story_current() -> Dictionary:
+	## 지금 장 (다 끝났으면 빈 사전)
+	if story_chapter >= GameData.STORY.size():
+		return {}
+	return GameData.STORY[story_chapter]
+
+
+func story_available() -> bool:
+	## 지금 장을 시작할 수 있는지 (레벨이 되고, 처음 안내가 끝났을 때)
+	var c := story_current()
+	return not c.is_empty() and intro_seen and tutorial_over and level >= int(c.level)
+
+
+func story_scene_pending() -> bool:
+	## 아직 안 본 장면이 있으면 true (화면이 장면을 띄워요)
+	return story_available() and not story_seen
+
+
+func story_mark_seen() -> void:
+	if not story_available() or story_seen:
+		return
+	story_seen = true
+	story_have = 0
+	save_game()
+
+
+func story_progress() -> int:
+	var c := story_current()
+	if c.is_empty():
+		return 0
+	if c.goal == "coins":
+		return mini(int(c.need), coins)
+	return story_have
+
+
+func story_goal_text() -> String:
+	var c := story_current()
+	if c.is_empty():
+		return GameData.STORY_DONE_TEXT
+	return c.goal_text % int(c.need)
+
+
+func story_ready() -> bool:
+	## 목표를 이뤄서 보상을 받을 수 있으면 true
+	var c := story_current()
+	return story_seen and not c.is_empty() and story_progress() >= int(c.need)
+
+
+func _story_event(id: String, n: int) -> void:
+	var c := story_current()
+	if c.is_empty() or not story_seen or c.goal != id or story_have >= int(c.need):
+		return
+	story_have = mini(int(c.need), story_have + n)
+	if story_have >= int(c.need):
+		message.emit("이야기 목표 완료: %s! '할 일'에서 보상을 받아요" % c.title)
+
+
+func claim_story() -> bool:
+	if not story_ready():
+		return false
+	var c := story_current()
+	var r: Dictionary = c.reward
+	_give_items(r)
+	message.emit("이야기 '%s' 보상: %s" % [c.title, GameData.reward_text(r)])
+	story_chapter += 1
+	story_seen = false
+	story_have = 0
+	save_game()
+	return true
+
+
+# ---------------- 계절 축제 ----------------
+
+func festival_season() -> String:
+	## 지금 열린 축제의 계절 (안 열렸으면 "")
+	var d := date_info()
+	if d.month % 3 != 1 or level < GameData.FESTIVAL_LEVEL:
+		return ""
+	return d.season
+
+
+func festival_info() -> Dictionary:
+	var s := festival_season()
+	return GameData.FESTIVALS[s] if s != "" else {}
+
+
+func _festival_sync() -> void:
+	## 새 축제가 열리면 점수를 처음부터 모아요
+	var s := festival_season()
+	if s == "":
+		return
+	var d := date_info()
+	var id := "%d-%d" % [d.year, d.month]
+	if id != festival_id:
+		festival_id = id
+		festival_points = 0
+		festival_claimed = 0
+
+
+func festival_give(item: String, count := 1) -> bool:
+	_festival_sync()
+	var f := festival_info()
+	if f.is_empty() or not f.items.has(item):
+		return false
+	count = mini(count, inventory.get(item, 0))
+	if count <= 0:
+		Sfx.play("nope")
+		message.emit("낼 %s 가 없어요" % GameData.item_name(item))
+		return false
+	inventory[item] -= count
+	var got: int = int(f.items[item]) * count
+	festival_points += got
+	Sfx.play("coin")
+	message.emit("%s 에 %s %d개를 냈어요 (+%d점)" % [f.name, GameData.item_name(item), count, got])
+	save_game()
+	return true
+
+
+func festival_tier_ready() -> bool:
+	_festival_sync()
+	if festival_season() == "" or festival_claimed >= GameData.FESTIVAL_TIERS.size():
+		return false
+	return festival_points >= int(GameData.FESTIVAL_TIERS[festival_claimed].points)
+
+
+func festival_tier_reward(i: int) -> Dictionary:
+	var tier: Dictionary = GameData.FESTIVAL_TIERS[i]
+	var r: Dictionary = tier.reward.duplicate()
+	if tier.get("deco", false):
+		var s := festival_season()
+		if s != "":
+			r[GameData.FESTIVAL_DECO[s]] = 1
+	return r
+
+
+func claim_festival() -> bool:
+	if not festival_tier_ready():
+		return false
+	var r := festival_tier_reward(festival_claimed)
+	festival_claimed += 1
+	_give_items(r)
+	message.emit("%s 보상: %s" % [festival_info().name, GameData.reward_text(r)])
+	save_game()
+	return true
+
+
+# ---------------- 너구리 상인 ----------------
+
+func raccoon_here() -> bool:
+	if level < GameData.RACCOON_LEVEL or not tutorial_over or not has_building("market"):
+		return false
+	return fmod(total_seconds, GameData.RACCOON_CYCLE) < GameData.RACCOON_STAY
+
+
+func raccoon_left() -> float:
+	## 너구리가 떠나기까지 남은 초
+	return maxf(0.0, GameData.RACCOON_STAY - fmod(total_seconds, GameData.RACCOON_CYCLE))
+
+
+func raccoon_tile() -> Vector2i:
+	## 공판장 옆 빈 풀밭이나 길 (거북 할아버지 자리는 피해요)
+	var m := building_tile("market")
+	for off in [Vector2i(1, 1), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1)]:
+		var p: Vector2i = m + off
+		var t = tiles.get(p)
+		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and t.crop == "" and p != turtle_tile:
+			return p
+	return m + Vector2i(1, 1)
+
+
+func _raccoon_sync() -> void:
+	var v := int(total_seconds / GameData.RACCOON_CYCLE)
+	if v != raccoon_visit:
+		raccoon_visit = v
+		raccoon_sold = {}
+		raccoon_bought = 0
+
+
+func raccoon_wants() -> String:
+	## 이번에 너구리가 찾는 물건 (풀린 작물과 동물 생산품 가운데 하나)
+	var pool := []
+	for id in GameData.CROP_ORDER:
+		if level >= GameData.CROPS[id].unlock_level:
+			pool.append(id)
+	for a in GameData.ANIMALS.values():
+		if level >= a.unlock_level:
+			pool.append(a.product)
+	var v := int(total_seconds / GameData.RACCOON_CYCLE)
+	return pool[(v * 7 + 3) % pool.size()]
+
+
+func raccoon_price(item: String) -> int:
+	return int(round(sell_price(item) * GameData.RACCOON_BUY_RATE))
+
+
+func raccoon_sold_count(id: String) -> int:
+	_raccoon_sync()
+	return int(raccoon_sold.get(id, 0))
+
+
+func raccoon_buy_left() -> int:
+	_raccoon_sync()
+	return GameData.RACCOON_BUY_LIMIT - raccoon_bought
+
+
+func raccoon_buy(i: int) -> bool:
+	## 너구리에게서 물건 사기
+	_raccoon_sync()
+	if not raccoon_here():
+		return false
+	var it: Dictionary = GameData.RACCOON_SELLS[i]
+	if raccoon_sold_count(it.id) >= int(it.limit):
+		Sfx.play("nope")
+		message.emit("너구리: 그건 다 팔렸어요! 다음에 또 가져올게요")
+		return false
+	if GameData.DECOS.has(it.id) and level < int(GameData.DECOS[it.id].level):
+		Sfx.play("nope")
+		message.emit("너구리: 그건 Lv.%d 부터 팔 수 있어요" % GameData.DECOS[it.id].level)
+		return false
+	if coins < int(it.price):
+		Sfx.play("nope")
+		message.emit("코인이 부족해요 (%d 필요)" % it.price)
+		return false
+	coins -= int(it.price)
+	raccoon_sold[it.id] = raccoon_sold_count(it.id) + 1
+	_give_items(it.give)
+	message.emit("너구리: 고마워요! %s 를 드렸어요" % it.name)
+	save_game()
+	return true
+
+
+func raccoon_sell(count := 1) -> bool:
+	## 너구리가 찾는 물건을 두 배 값에 팔기
+	_raccoon_sync()
+	if not raccoon_here():
+		return false
+	var item := raccoon_wants()
+	count = mini(count, mini(inventory.get(item, 0), raccoon_buy_left()))
+	if count <= 0:
+		Sfx.play("nope")
+		message.emit("팔 %s 가 없어요" % GameData.item_name(item) if raccoon_buy_left() > 0 else "너구리: 이번엔 충분히 샀어요!")
+		return false
+	inventory[item] -= count
+	raccoon_bought += count
+	var got := count * raccoon_price(item)
+	coins += got
+	Sfx.play("coin")
+	message.emit("너구리에게 %s %d개를 팔았어요 (+%d 코인)" % [GameData.item_name(item), count, got])
+	quest_event("sell", count)
+	save_game()
+	return true
+
+
+func _give_items(r: Dictionary) -> void:
+	## _give 에 더해 장식도 가방에 넣어요
+	_give(r)
+	for k in r:
+		if GameData.DECOS.has(k):
+			inventory[k] = inventory.get(k, 0) + int(r[k])
 
 
 func _give(r: Dictionary) -> void:
@@ -888,6 +1163,7 @@ func cook(recipe_id: String) -> bool:
 	Sfx.play("cook")
 	tutorial_mark("cook")
 	quest_event("cook")
+	quest_event("cook_" + recipe_id)
 	if r.seconds <= 0.0:
 		inventory[recipe_id] = inventory.get(recipe_id, 0) + 1
 		message.emit("%s 완성! 가방에 넣었어요" % r.name)
@@ -1005,6 +1281,15 @@ func new_game() -> void:
 	intro_seen = false
 	tutorial_done = {}
 	tips_done = {}
+	story_chapter = 0
+	story_seen = false
+	story_have = 0
+	festival_id = ""
+	festival_points = 0
+	festival_claimed = 0
+	raccoon_visit = -1
+	raccoon_sold = {}
+	raccoon_bought = 0
 	quest_date = ""
 	quests = []
 	quest_bonus_claimed = false
@@ -1233,6 +1518,15 @@ func save_game() -> void:
 		"tutorial_done": tutorial_done,
 		"tutorial_over": tutorial_over,
 		"tips_done": tips_done,
+		"story_chapter": story_chapter,
+		"story_seen": story_seen,
+		"story_have": story_have,
+		"festival_id": festival_id,
+		"festival_points": festival_points,
+		"festival_claimed": festival_claimed,
+		"raccoon_visit": raccoon_visit,
+		"raccoon_sold": raccoon_sold,
+		"raccoon_bought": raccoon_bought,
 		"quest_date": quest_date,
 		"quests": quests,
 		"quest_bonus_claimed": quest_bonus_claimed,
@@ -1270,6 +1564,18 @@ func load_game() -> bool:
 	var tdn = data.get("tips_done", {})
 	for k in tdn:
 		tips_done[k] = bool(tdn[k])
+	story_chapter = clampi(int(data.get("story_chapter", 0)), 0, GameData.STORY.size())
+	story_seen = bool(data.get("story_seen", false))
+	story_have = int(data.get("story_have", 0))
+	festival_id = str(data.get("festival_id", ""))
+	festival_points = int(data.get("festival_points", 0))
+	festival_claimed = int(data.get("festival_claimed", 0))
+	raccoon_visit = int(data.get("raccoon_visit", -1))
+	raccoon_sold = {}
+	var rs = data.get("raccoon_sold", {})
+	for k in rs:
+		raccoon_sold[k] = int(rs[k])
+	raccoon_bought = int(data.get("raccoon_bought", 0))
 	quest_date = str(data.get("quest_date", ""))
 	quests = []
 	for q in data.get("quests", []):

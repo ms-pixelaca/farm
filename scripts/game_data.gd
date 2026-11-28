@@ -282,6 +282,67 @@ const ATTEND_REWARDS := [
 ]
 
 
+# ---------- 해달 이야기 (챕터) ----------
+# 레벨이 되면 짧은 장면을 보여 주고, 목표를 이루면 보상을 받고 다음 장으로 가요.
+# goal: quest_event 와 같은 이름 ("harvest", "harvest_turnip", "sell", "cook", "cook_kimchi", "egg", "clear", "request", ...)
+#       "coins" 는 그만큼 코인을 모으면 돼요 (쓰지는 않아요).
+# scene: [말하는 이, 대사]. 말하는 이: otter(해달), turtle(거북 할아버지), seagull(갈매기 편지), raccoon(너구리)
+const STORY := [
+	{"level": 1, "title": "빈손의 시작", "goal": "harvest_turnip", "need": 5, "goal_text": "순무 %d개 수확하기",
+		"reward": {"coins": 30}, "scene": [
+		["otter", "통장 잔고 0원... 그래도 흙냄새는 생각보다 좋네."],
+		["turtle", "허허, 처음엔 다 그렇다네. 순무부터 키워 보게. 순무는 거짓말을 안 하거든."],
+		["otter", "주식은 거짓말을 했지만... 좋아요, 순무를 믿어 볼게요!"]]},
+	{"level": 2, "title": "첫 장부", "goal": "sell", "need": 10, "goal_text": "공판장에 작물 %d개 팔기",
+		"reward": {"coins": 40, "fertilizer": 2}, "scene": [
+		["otter", "투자자 시절 버릇이 남았나 봐요. 수입, 지출... 장부를 쓰고 있어요."],
+		["turtle", "좋은 버릇일세. 공판장에 내다 팔면서 장부를 채워 보게."]]},
+	{"level": 3, "title": "달걀 한 바구니", "goal": "egg", "need": 3, "goal_text": "달걀 %d개 거두기",
+		"reward": {"coins": 60}, "scene": [
+		["turtle", "닭을 들여 보는 건 어떤가? 매일 조금씩 쌓이는 게 진짜 수익이라네."],
+		["otter", "배당주 같은 거네요! ...아, 닭한테 그런 말 하면 안 되나."]]},
+	{"level": 4, "title": "숲 너머", "goal": "clear", "need": 10, "goal_text": "잡초, 돌, 그루터기 %d개 치우기",
+		"reward": {"coins": 80}, "scene": [
+		["otter", "동쪽 숲길이 열렸어요! 땅이 넓어지니 마음도 넓어지는 것 같아요."],
+		["turtle", "새 땅은 손이 많이 간다네. 하나씩 치우다 보면 금방이지."]]},
+	{"level": 5, "title": "든든한 동료", "goal": "cook", "need": 5, "goal_text": "요리 %d번 하기",
+		"reward": {"coins": 100}, "scene": [
+		["otter", "소가 밭을 갈아 주니 손이 남아요. 요리를 더 해 볼까?"],
+		["turtle", "배가 든든해야 일도 즐겁지. 화덕을 자주 쓰게나."]]},
+	{"level": 6, "title": "갈매기의 편지", "goal": "cook_corn_soup", "need": 1, "goal_text": "옥수수 수프 %d번 만들기",
+		"reward": {"coins": 150}, "scene": [
+		["seagull", "해달! 나야, 갈매기. 요즘 '파도 코인'이 뜬대. 다시 바다로 와서 한탕 하자고!"],
+		["otter", "...한때라면 바로 달려갔겠지. 근데 지금은 옥수수가 익어 가는 중이라."],
+		["otter", "답장 대신 옥수수 수프를 끓여 보내야겠다."]]},
+	{"level": 7, "title": "할아버지의 부탁", "goal": "request", "need": 2, "goal_text": "거북 할아버지 부탁 %d번 들어주기",
+		"reward": {"coins": 200}, "scene": [
+		["turtle", "자네 덕에 공판장이 북적이네. 요즘은 손주들도 자네 얘기를 한다네."],
+		["otter", "제가요? 투자 실패한 해달 말고, 농부 해달로요?"],
+		["turtle", "허허, 그럼. 몇 가지 더 부탁해도 되겠나?"]]},
+	{"level": 8, "title": "한여름의 수확", "goal": "harvest", "need": 40, "goal_text": "작물 %d개 수확하기",
+		"reward": {"coins": 250, "fertilizer": 3}, "scene": [
+		["otter", "수박이 이렇게 무거운 줄 몰랐어요. 기분 좋은 무게예요."],
+		["turtle", "부지런히 거두게. 여름 해는 길다네."]]},
+	{"level": 9, "title": "김장하는 날", "goal": "cook_kimchi", "need": 2, "goal_text": "김치 %d번 담그기",
+		"reward": {"coins": 300}, "scene": [
+		["turtle", "겨울이 오기 전에 김치를 담가야지. 혼자 먹는 김치보다 나눠 먹는 김치가 맛있다네."],
+		["otter", "바다에선 늘 혼자였는데... 이번엔 이웃들과 나눠 볼게요."]]},
+	{"level": 10, "title": "인생 2막", "goal": "coins", "need": 2000, "goal_text": "코인 %d개 모으기",
+		"reward": {"coins": 500, "deco_well": 1}, "scene": [
+		["seagull", "해달! 소문 들었어. 육지에서 제일 멋진 농장을 한다며? 파도 코인은... 망했어."],
+		["otter", "하하, 그럴 줄 알았어. 언제든 놀러 와. 밥은 내가 살게."],
+		["turtle", "이제 자네는 진짜 농부일세. 마지막으로, 든든한 곳간을 채워 보게나."]]},
+]
+const STORY_DONE_TEXT := "해달의 인생 2막은 계속돼요. 앞으로도 즐거운 농장 생활!"
+const SPEAKER_NAMES := {"otter": "해달", "turtle": "거북 할아버지", "seagull": "갈매기의 편지", "raccoon": "너구리 상인"}
+const RACCOON_TALK := [
+	"헤헤, 좋은 물건 있어요! 도시에서 막 떼 온 거라니까요.",
+	"오늘은 특별히 찾는 게 있어요. 두 배로 쳐 드릴게요!",
+	"해달 씨, 소문 들었어요. 육지 농사 솜씨가 보통이 아니라던데요?",
+	"코인은 돌고 도는 거예요. 저처럼요! 헤헤.",
+]
+
+
 # ---------- 꾸미기 물건 [임시] ----------
 # 상점에서 사서 풀밭에 놓아요. 칸 정보에서는 obstacle 자리에 "deco_..." 로 들어가요 (그래서 길을 막아요).
 const DECOS := {
@@ -291,8 +352,55 @@ const DECOS := {
 	"deco_bench": {"name": "나무 벤치", "price": 50, "level": 3},
 	"deco_scarecrow": {"name": "허수아비", "price": 80, "level": 4},
 	"deco_well": {"name": "우물", "price": 150, "level": 6},
+	# 상점에서는 못 사요: 축제 보상과 너구리 상인만 (shop: false)
+	"deco_cherry": {"name": "벚나무", "price": 0, "level": 1, "shop": false},
+	"deco_parasol": {"name": "비치 파라솔", "price": 0, "level": 1, "shop": false},
+	"deco_lantern": {"name": "호박 등불", "price": 0, "level": 1, "shop": false},
+	"deco_snowman": {"name": "눈사람", "price": 0, "level": 1, "shop": false},
+	"deco_windmill": {"name": "작은 풍차", "price": 300, "level": 5, "shop": false},
 }
 const DECO_ORDER := ["deco_fence", "deco_flowers", "deco_lamp", "deco_bench", "deco_scarecrow", "deco_well"]
+const DECO_SPECIAL := ["deco_cherry", "deco_parasol", "deco_lantern", "deco_snowman", "deco_windmill"]
+
+
+static func all_decos() -> Array:
+	return DECO_ORDER + DECO_SPECIAL
+
+
+# ---------- 계절 축제 ----------
+# 계절의 가운데 달(4, 7, 10, 1월) 한 달 동안 열려요 (현실 30분). Lv.3 부터.
+# items: 축제에 내면 받는 점수 (1개당). 점수를 모으면 단계별 보상, 마지막 단계는 축제에서만 주는 장식.
+const FESTIVAL_LEVEL := 3
+const FESTIVALS := {
+	"spring": {"name": "벚꽃 축제", "color": "#ff9ab8",
+		"items": {"turnip": 1, "strawberry": 3, "roast_turnip": 2, "turnip_soup": 5, "strawberry_cake": 12, "egg": 2}},
+	"summer": {"name": "수박 축제", "color": "#ff6a5a",
+		"items": {"potato": 1, "corn": 2, "watermelon": 4, "fried_egg": 3, "grilled_corn": 6, "watermelon_punch": 12}},
+	"autumn": {"name": "풍년 축제", "color": "#f0a030",
+		"items": {"potato": 1, "pumpkin": 2, "pumpkin_porridge": 6, "potato_stew": 6, "corn_soup": 10, "ginseng": 5}},
+	"winter": {"name": "눈꽃 축제", "color": "#8ac8f0",
+		"items": {"turnip": 1, "milk": 3, "cabbage": 2, "turnip_soup": 5, "kimchi": 12, "ginseng_porridge": 14}},
+}
+const FESTIVAL_TIERS := [
+	{"points": 10, "reward": {"coins": 60, "fertilizer": 1}},
+	{"points": 25, "reward": {"coins": 120, "xp": 20}},
+	{"points": 50, "reward": {"coins": 200}, "deco": true},  # 계절 장식 1개 더
+]
+const FESTIVAL_DECO := {"spring": "deco_cherry", "summer": "deco_parasol", "autumn": "deco_lantern", "winter": "deco_snowman"}
+
+
+# ---------- 너구리 상인 ----------
+# Lv.3 부터, 현실 15분마다 5분 동안 공판장 옆에 와요. 특별한 물건을 팔고, 찾는 물건은 두 배 값에 사 줘요.
+const RACCOON_LEVEL := 3
+const RACCOON_CYCLE := 900.0
+const RACCOON_STAY := 300.0
+const RACCOON_SELLS := [
+	{"id": "fertilizer_pack", "name": "비료 꾸러미 (비료 3)", "price": 60, "limit": 2, "give": {"fertilizer": 3}},
+	{"id": "energy_candy", "name": "기운 사탕 (에너지 +30)", "price": 45, "limit": 2, "give": {"energy": 30}},
+	{"id": "deco_windmill", "name": "작은 풍차 (특별 장식)", "price": 300, "limit": 1, "give": {"deco_windmill": 1}},
+]
+const RACCOON_BUY_LIMIT := 5   # 한 번 올 때 찾는 물건을 몇 개까지 사 주는지
+const RACCOON_BUY_RATE := 2.0  # 공판장 값의 몇 배
 
 
 static func reward_text(r: Dictionary) -> String:
@@ -305,4 +413,7 @@ static func reward_text(r: Dictionary) -> String:
 		parts.append("비료 %d" % r.fertilizer)
 	if r.has("energy"):
 		parts.append("에너지 %d" % r.energy)
+	for k in r:
+		if DECOS.has(k):
+			parts.append("%s %d" % [DECOS[k].name, r[k]])
 	return " + ".join(parts)

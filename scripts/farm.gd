@@ -27,9 +27,9 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
-	for id in GameData.DECO_ORDER:
+	for id in GameData.all_decos():
 		_tex[id] = load("res://assets/art/%s.png" % id)
 	for id in GameData.CROP_ORDER:
 		_tex["crop_" + id] = load("res://assets/art/crop_%s.png" % id)
@@ -80,6 +80,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not GameState.placing_field and GameState.placing_deco == "" and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
 			get_viewport().set_input_as_handled()
 			player.go_talk(turtle)
+			return
+		# 너구리 상인을 누르면 바로 사고파는 창
+		if not GameState.placing_field and GameState.placing_deco == "" and not GameState.edit_mode and GameState.raccoon_here() \
+				and mouse.distance_to(Iso.tile_center(GameState.raccoon_tile()) + Vector2(0, -50)) < 60.0:
+			get_viewport().set_input_as_handled()
+			Sfx.play("click")
+			GameState.open_place.emit("raccoon")
 			return
 		var tile := Iso.tile_of(Iso.to_grid(mouse))
 		if GameState.get_tile(tile) == null:
@@ -177,6 +184,8 @@ func _draw() -> void:
 	items.append([Iso.tile_center(GameState.HOUSE_RECT.get_center()).y + 1.0, "house"])
 	items.append([player.position.y, "player"])
 	items.append([turtle.position.y, "turtle"])
+	if GameState.raccoon_here():
+		items.append([Iso.tile_center(GameState.raccoon_tile()).y, "raccoon"])
 	if ox.visible:
 		items.append([ox.position.y, "ox"])
 	for i in animals.walkers.size():
@@ -191,6 +200,8 @@ func _draw() -> void:
 				_draw_player()
 			"turtle":
 				_draw_turtle()
+			"raccoon":
+				_draw_raccoon()
 			"ox":
 				_draw_ox()
 			_:
@@ -364,6 +375,9 @@ func _draw_tile_object(p: Vector2i) -> void:
 		_draw_building("market", c)
 		var sign := c + Vector2(2 - 60, -115 + 8)
 		draw_string(_font, sign, "공판장", HORIZONTAL_ALIGNMENT_CENTER, 120, 24, Color(0.36, 0.2, 0.1))
+		var fest := GameState.festival_info()
+		if not fest.is_empty():
+			_draw_bunting(c + Vector2(-90, -150), c + Vector2(90, -150), Color(fest.color))
 		return
 	if t.obstacle != "":
 		var name: String = t.obstacle
@@ -434,6 +448,22 @@ func _draw_kitchen(c: Vector2) -> void:
 		draw_texture_rect(icon, Rect2(b + Vector2(8, 4), Vector2(52, 52)), false)
 
 
+func _draw_bunting(a: Vector2, b: Vector2, col: Color) -> void:
+	## 축제 깃발 줄: 살짝 처진 줄에 삼각 깃발이 흔들려요
+	var n := 9
+	var pts := PackedVector2Array()
+	for i in n + 1:
+		var k := float(i) / n
+		pts.append(a.lerp(b, k) + Vector2(0, sin(k * PI) * 22.0))
+	draw_polyline(pts, Color(0.36, 0.22, 0.12), 2.5, true)
+	var cols := [col, Color("#fff4c0"), Color("#7cc650"), Color("#5fb4f5")]
+	for i in n:
+		var p0: Vector2 = pts[i]
+		var p1: Vector2 = pts[i + 1]
+		var mid := (p0 + p1) * 0.5 + Vector2(sin(_time * 3.0 + i) * 2.0, 20)
+		draw_colored_polygon(PackedVector2Array([p0, p1, mid]), cols[i % cols.size()])
+
+
 func _draw_building(name: String, c: Vector2) -> void:
 	## 1칸 건물 (야외 부엌, 공판장): 프레임 맨 아래가 칸 중심보다 34px 아래
 	var tex: Texture2D = _tex[name]
@@ -453,6 +483,19 @@ func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
 	var size := tex.get_size() * 0.5 * scale
 	# 프레임 바닥에서 12px 위가 물건의 밑동 -> 칸 중심보다 12px 아래에 오게
 	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24 * scale), size), false, _season_tint(name))
+
+
+func _draw_raccoon() -> void:
+	## 너구리 상인: 공판장 옆에 보따리를 메고 서 있어요. 머리 위에 코인 말풍선
+	var c := Iso.tile_center(GameState.raccoon_tile())
+	var tex: Texture2D = _tex.raccoon_idle
+	var frames := int(tex.get_width() / 320)
+	var frame := int(_time * 2.0) % frames
+	draw_texture_rect_region(tex, Rect2(c + Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
+	var bob := sin(_time * 3.0) * 4.0
+	var b := c + Vector2(-30, -186 + bob)
+	draw_texture_rect(_tex.bubble, Rect2(b, Vector2(60, 70)), false)
+	draw_texture_rect(load("res://assets/art/icon_coin.png"), Rect2(b + Vector2(10, 6), Vector2(40, 40)), false)
 
 
 func _draw_turtle() -> void:
