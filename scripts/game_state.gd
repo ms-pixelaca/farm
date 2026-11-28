@@ -24,6 +24,7 @@ const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
 const KITCHEN_TILE := Vector2i(3, 6)   # 집 앞 야외 부엌(화덕)
 const MARKET_TILE := Vector2i(5, 10)   # 길 끝 공판장
+const POND_TILES := [Vector2i(2, 9), Vector2i(3, 9), Vector2i(2, 10)]  # 집 아래 작은 연못
 const TURTLE_HOME := Vector2i(5, 11)   # 거북 할아버지가 처음 서 있는 곳 (여기서 돌아다녀요)
 
 var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
@@ -910,6 +911,8 @@ func new_game() -> void:
 				ground = "soil"
 			elif (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10):
 				ground = "path"  # 집 문에서 밭까지 길
+			elif p in POND_TILES:
+				ground = "water"
 			var obstacle := ""
 			if ground == "grass" or ground == "locked":
 				# 확장 땅은 장애물이 빽빽, 아래쪽과 오른쪽은 많고, 집 주변은 조금만
@@ -930,6 +933,10 @@ func new_game() -> void:
 
 func _place_buildings() -> void:
 	## 야외 부엌과 공판장 자리. 이미 있으면(옮겨 둔 자리) 그대로 둬요. 옛 저장 파일에도 넣어 줘요
+	for p in POND_TILES:  # 옛 저장에도 연못을 파 줘요 (빈 풀밭일 때만)
+		var t = tiles.get(p)
+		if t != null and t.ground == "grass" and t.obstacle == "":
+			t.ground = "water"
 	_bpos = {}
 	for p in tiles:
 		if tiles[p].ground in GameData.BUILDINGS:

@@ -27,7 +27,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "chicken_idle", "cow_idle", "item_egg", "item_milk", "icon_seed"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "otter_cook_front", "item_egg", "item_milk", "icon_seed"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	for id in GameData.CROP_ORDER:
 		_tex["crop_" + id] = load("res://assets/art/crop_%s.png" % id)
@@ -369,9 +369,10 @@ func _draw_tile_object(p: Vector2i) -> void:
 	c += Vector2(0, 8)
 	var sheet: Texture2D = _tex["crop_" + t.crop]
 	if sheet.get_height() > 200:
-		# Codex 그림: 5단계(마지막은 시든 모습), 칸 256(2배), 밑동 (64,108)
-		draw_texture_rect_region(sheet, Rect2(c - Vector2(64, 108), Vector2(128, 128)),
-				Rect2(stage * 256, 0, 256, 256))
+		# Codex 그림: 5단계(마지막은 시든 모습), 칸 폭 256(2배), 밑동은 칸 바닥에서 40(2배) 위
+		var fh := float(sheet.get_height())
+		draw_texture_rect_region(sheet, Rect2(c - Vector2(64, fh * 0.5 - 20), Vector2(128, fh * 0.5)),
+				Rect2(stage * 256, 0, 256, fh))
 	else:
 		# 임시 그림: 4단계, 칸 96, 밑동 (48,80)
 		draw_texture_rect_region(sheet, Rect2(c - Vector2(48, 80), Vector2(96, 96)),
@@ -471,10 +472,10 @@ func _draw_animal(i: int) -> void:
 	## 닭, 젖소 (임시 그림은 왼쪽을 봐요). 다 되면 머리 위에 달걀/우유, 배고프면 모이 말풍선
 	var w: Dictionary = animals.walkers[i]
 	var c: Vector2 = animals.screen_pos(i)
-	var tex: Texture2D = _tex[w.kind + "_idle"]
+	var tex: Texture2D = _tex[w.kind + ("_walk" if w.walking else "_idle")]
 	var frames := int(tex.get_width() / 320)
-	var frame := int(_time * (4.0 if w.walking else 1.2) + i) % frames
-	var hop := absf(sin(_time * 10.0 + i)) * 3.0 if w.walking else 0.0
+	var frame := int(_time * (6.0 if w.walking else 1.2) + i) % frames
+	var hop := absf(sin(_time * 10.0 + i)) * 1.5 if w.walking else 0.0
 	var sc := 1.0
 	draw_set_transform(c + Vector2(0, -hop), 0.0, Vector2(-sc if w.flip else sc, sc))
 	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
@@ -518,16 +519,18 @@ func _draw_ox() -> void:
 	var sway := 0.0
 	var hop := 0.0
 	if ox.walking:
-		frame = int(_time * 4.0) % frames
-		sway = sin(_time * 8.0) * 0.05
-		hop = absf(sin(_time * 8.0)) * 3.0
+		tex = _tex.ox_walk
+		frame = int(_time * 6.0) % int(tex.get_width() / 320)
+		sway = sin(_time * 6.0) * 0.02
 	elif ox.tilling > 0.0:
-		hop = absf(sin(_time * 14.0)) * 4.0
+		tex = _tex.ox_walk  # 밭 가는 그림이 아직 없어서 걷는 그림을 빨리 돌려요
+		frame = int(_time * 10.0) % int(tex.get_width() / 320)
+		hop = absf(sin(_time * 14.0)) * 2.0
 		for k in 4:
 			var a := _time * 3.0 + k * 1.7
 			var r := fmod(_time * 30.0 + k * 9.0, 28.0)
 			draw_circle(c + Vector2(cos(a) * r, -4 - absf(sin(a)) * r * 0.5), 6.0 - r * 0.15, Color(0.55, 0.38, 0.22, 0.6))
-	draw_set_transform(c + Vector2(0, -hop), sway, Vector2(-1 if ox.flip else 1, 1) * 0.85)
+	draw_set_transform(c + Vector2(0, -hop), sway, Vector2(-1 if ox.flip else 1, 1))
 	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
 	draw_set_transform(Vector2.ZERO)
 
