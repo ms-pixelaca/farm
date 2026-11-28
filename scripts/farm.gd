@@ -146,9 +146,29 @@ func _draw() -> void:
 		if GameState.tiles[p].ground == "locked" and _on_screen(p, view):
 			_draw_cloud(p)
 
-	# 5) 행동 효과와 떠오르는 글자
+	# 5) 처음 하는 사람 안내: 할 일을 가리키는 통통 튀는 화살표
+	if GameState.intro_seen:
+		var tt := GameState.tutorial_target()
+		if tt.x >= 0:
+			_draw_guide_arrow(tt)
+
+	# 6) 행동 효과와 떠오르는 글자
 	for f in _fx:
 		_draw_fx(f)
+
+
+func _draw_guide_arrow(p: Vector2i) -> void:
+	var t: Dictionary = GameState.tiles[p]
+	var high := 160.0 if t.ground in ["kitchen", "market"] else (150.0 if t.crop != "" else 90.0)
+	var c := Iso.tile_center(p) + Vector2(0, -high + sin(_time * 5.0) * 10.0)
+	var pts := PackedVector2Array([c + Vector2(-16, -40), c + Vector2(16, -40), c + Vector2(16, -14),
+			c + Vector2(30, -14), c + Vector2(0, 16), c + Vector2(-30, -14), c + Vector2(-16, -14)])
+	var outline := pts.duplicate()
+	outline.append(pts[0])
+	draw_colored_polygon(pts, Color(1.0, 0.82, 0.25))
+	draw_polyline(outline, Color(0.29, 0.18, 0.13), 4.0, true)
+	# 바닥에 반짝이는 테두리
+	_draw_diamond(p, Color(1.0, 0.9, 0.3, 0.5 + 0.4 * sin(_time * 6.0)), false)
 
 
 func _draw_diamond(p: Vector2i, col: Color, filled: bool) -> void:

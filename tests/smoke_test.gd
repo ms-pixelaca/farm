@@ -162,6 +162,20 @@ func _ready() -> void:
 	check(gs.deliver_request() and gs.coins == c0 + 30 and gs.inventory.turnip == 1 and gs.turtle_request == 1, "순무 3개 건네고 30 코인")
 	check(gs.current_request().needs.has("turnip") and gs.current_request().needs.turnip == 5, "다음 부탁은 순무 5개")
 
+	# 처음 하는 사람 안내
+	gs.reset_game()
+	check(gs.tutorial_step().id == "plant" and gs.tutorial_target() != Vector2i(-1, -1), "안내 1단계: 씨 뿌리기, 화살표 칸 있음")
+	var tf: Vector2i = gs.tutorial_target()
+	gs.do_action(tf, "plant:turnip")
+	check(gs.tutorial_step().id == "water" and gs.tutorial_target() == tf, "안내 2단계: 물 주기, 심은 칸을 가리킴")
+	gs.inventory["turnip"] = 1
+	gs.sell("turnip", 1)
+	check(gs.tutorial_done.get("sell", false) and gs.tutorial_step().id == "water", "먼저 한 단계(판매)는 미리 끝남")
+	var c1: int = gs.coins
+	for id in ["water", "clear", "harvest", "cook", "eat"]:
+		gs.tutorial_mark(id)
+	check(gs.tutorial_over and gs.tutorial_step().is_empty() and gs.coins == c1 + 30 and gs.turtle_met, "안내 완료: 30 코인")
+
 	gs.reset_game()
 	gs.set_process(true)
 	print("FAILS: ", _fails)

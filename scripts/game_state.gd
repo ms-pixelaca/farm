@@ -40,6 +40,8 @@ var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0
 var time_scale := 1.0      # 테스트용 빨리 감기 (1배 또는 60배)
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
+var tutorial_done := {}    # 끝낸 안내 단계 {"plant": true, ...}
+var tutorial_over := false # 안내를 다 마쳤거나 건너뛰었는지
 
 var _last_tick_unix := 0.0
 var _autosave_timer := 0.0
@@ -227,6 +229,7 @@ func act_on_tile(p: Vector2i) -> void:
 			message.emit("%s 치움 (에너지 -%d)" % [ob.name, ob.cost])
 			t.obstacle = ""
 			tile_event.emit(p, "clear", "+%d XP" % ob.xp)
+			tutorial_mark("clear")
 			add_xp(ob.xp)
 		return
 	if t.ground != "soil":
@@ -272,6 +275,7 @@ func harvest(p: Vector2i) -> void:
 	t.tilled = false  # 수확하면 흙이 굳어서 다시 갈아야 해요
 	t.nutrient = max(0, t.nutrient - crop.nutrient_use)
 	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
+	tutorial_mark("harvest")
 	add_xp(crop.xp)
 
 
@@ -299,6 +303,7 @@ func water(p: Vector2i) -> void:
 	if try_spend(GameData.WATER_COST):
 		t.moisture = GameData.WATER_LASTS
 		tile_event.emit(p, "water", "+%d XP" % GameData.WATER_XP)
+		tutorial_mark("water")
 		add_xp(GameData.WATER_XP)
 
 
@@ -344,6 +349,7 @@ func plant(p: Vector2i, crop_id: String) -> void:
 		t.elapsed = 0.0
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
 		tile_event.emit(p, "plant", "+1 XP")
+		tutorial_mark("plant")
 		add_xp(1)
 
 
@@ -393,6 +399,7 @@ func sell(crop_id: String, count: int) -> void:
 	coins += got
 	Sfx.play("harvest")
 	message.emit("%s %d개를 팔았어요 (+%d 코인)" % [GameData.CROPS[crop_id].name, count, got])
+	tutorial_mark("sell")
 
 
 func start_placing_field() -> bool:
@@ -439,6 +446,73 @@ func pick_up_field(p: Vector2i) -> void:
 	inventory["field"] = inventory.get("field", 0) + 1
 	message.emit("밭을 가방에 넣었어요")
 	Sfx.play("click")
+
+
+# ---------------- 처음 하는 사람 안내 ----------------
+
+func tutorial_step() -> Dictionary:
+	## 지금 보여 줄 안내 단계. 다 끝났으면 빈 Dictionary
+	if tutorial_over:
+		return {}
+	for step in GameData.TUTORIAL:
+		if not tutorial_done.get(step.id, false):
+			return step
+	return {}
+
+
+func tutorial_mark(id: String) -> void:
+	if tutorial_over or tutorial_done.get(id, false):
+		return
+	tutorial_done[id] = true
+	if tutorial_step().is_empty():
+		finish_tutorial(true)
+
+
+func finish_tutorial(reward: bool) -> void:
+	tutorial_over = true
+	turtle_met = true  # 안내에서 이미 인사했으니 첫 인사는 건너뛰어요
+	if reward:
+		coins += GameData.TUTORIAL_REWARD
+		message.emit("안내 완료! 거북 할아버지가 %d 코인을 줬어요" % GameData.TUTORIAL_REWARD)
+	save_game()
+
+
+func tutorial_target() -> Vector2i:
+	## 안내 화살표가 가리킬 칸. 없으면 (-1, -1)
+	var step := tutorial_step()
+	if step.is_empty():
+		return Vector2i(-1, -1)
+	match step.id:
+		"plant":
+			return _find_tile(func(t): return t.ground == "soil" and t.crop == "" and t.tilled)
+		"water":
+			return _find_tile(func(t): return t.crop != "" and t.moisture <= 0.0 and not is_ready(t))
+		"clear":
+			return _find_tile(func(t): return t.obstacle == "weed", true)
+		"harvest":
+			return _find_tile(func(t): return t.crop != "")
+		"cook", "eat":
+			return KITCHEN_TILE
+		"sell":
+			return MARKET_TILE
+	return Vector2i(-1, -1)
+
+
+func _find_tile(cond: Callable, nearest_home := false) -> Vector2i:
+	## 조건에 맞는 칸 찾기. nearest_home 이면 집에서 가장 가까운 칸
+	var best := Vector2i(-1, -1)
+	var best_d := 1e9
+	for p in tiles:
+		var t: Dictionary = tiles[p]
+		if p.x >= FARM_W or not cond.call(t):
+			continue
+		var d: float = Vector2(p).distance_to(Vector2(PLAYER_START)) if nearest_home else float(p.y * 100 + p.x)
+		if is_ready(t):
+			d -= 10000.0  # 다 자란 작물을 먼저 가리켜요
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
 
 
 # ---------------- 거북 할아버지 부탁 ----------------
@@ -497,6 +571,7 @@ func cook(recipe_id: String) -> bool:
 	for item in r.needs:
 		inventory[item] -= r.needs[item]
 	Sfx.play("cook")
+	tutorial_mark("cook")
 	if r.seconds <= 0.0:
 		inventory[recipe_id] = inventory.get(recipe_id, 0) + 1
 		message.emit("%s 완성! 가방에 넣었어요" % r.name)
@@ -530,6 +605,7 @@ func eat(recipe_id: String) -> void:
 	inventory[recipe_id] -= 1
 	energy = min(max_energy(), energy + r.energy)
 	message.emit("%s 냠냠! 에너지 +%d" % [r.name, r.energy])
+	tutorial_mark("eat")
 	Sfx.play("cook")
 
 
@@ -564,6 +640,8 @@ func new_game() -> void:
 	turtle_request = 0
 	tiles = {}
 	intro_seen = false
+	tutorial_done = {}
+	tutorial_over = false
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026  # 항상 같은 지도가 나오도록 고정
 	for y in MAP_H:
@@ -635,6 +713,8 @@ func save_game() -> void:
 		"turtle_met": turtle_met,
 		"turtle_request": turtle_request,
 		"intro_seen": intro_seen,
+		"tutorial_done": tutorial_done,
+		"tutorial_over": tutorial_over,
 		"tiles": tile_list,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -656,6 +736,11 @@ func load_game() -> bool:
 	coins = int(data.get("coins", GameData.START_COINS))
 	placing_field = false
 	intro_seen = bool(data.get("intro_seen", false))
+	tutorial_done = {}
+	var td = data.get("tutorial_done", {})
+	for k in td:
+		tutorial_done[k] = bool(td[k])
+	tutorial_over = bool(data.get("tutorial_over", false))
 	inventory = {}
 	for k in data.inventory:
 		inventory[k] = int(data.inventory[k])

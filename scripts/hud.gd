@@ -26,6 +26,9 @@ var _talk_layer: Control
 var _talk_text: Label
 var _talk_buttons: HBoxContainer
 var _talk_page := 0
+var _guide: Control
+var _guide_text: Label
+var _guide_done_time := 0.0
 var _shop_rows := {}       # 상점 글자들 (열려 있을 때 매 프레임 갱신)
 var _place_bar: Control
 var _place_label: Label
@@ -126,6 +129,7 @@ func _ready() -> void:
 	_build_kitchen_window(root)
 	_build_market_window(root)
 	_build_talk_window(root)
+	_build_guide(root)
 	GameState.open_place.connect(func(kind):
 		_close_tile_menu()
 		Sfx.play("click")
@@ -175,6 +179,7 @@ func _process(delta: float) -> void:
 	if _place_bar.visible:
 		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
 	_update_tile_menu()
+	_update_guide(delta)
 
 
 	if _levelup_time > 0.0:
@@ -552,6 +557,77 @@ func _build_market_window(root: Control) -> void:
 		var all := _shop_button("모두")
 		all.pressed.connect(func(): GameState.sell(id, 999))
 		row.line.add_child(all)
+
+
+# ---------- 처음 하는 사람 안내 ----------
+
+func _build_guide(root: Control) -> void:
+	## 왼쪽 아래 작은 안내 상자: 거북 할아버지 얼굴 + 지금 할 일 + 건너뛰기
+	_guide = PanelContainer.new()
+	var sb := _round_style(Color(1.0, 0.96, 0.86, 0.95), Color("#5a9a48"), 4, 22)
+	sb.set_content_margin_all(12)
+	_guide.add_theme_stylebox_override("panel", sb)
+	root.add_child(_guide)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_guide.add_child(row)
+	var face := TextureRect.new()
+	var atlas := AtlasTexture.new()
+	atlas.atlas = load("res://assets/art/turtle_idle.png")
+	atlas.region = Rect2(90, 40, 140, 130)
+	face.texture = atlas
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(76, 76)
+	row.add_child(face)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	row.add_child(col)
+	_guide_text = _ink_label("", 19)
+	_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guide_text.custom_minimum_size = Vector2(420, 0)
+	col.add_child(_guide_text)
+	var skip := Button.new()
+	skip.text = "안내 건너뛰기"
+	skip.flat = true
+	skip.focus_mode = Control.FOCUS_NONE
+	skip.size_flags_horizontal = Control.SIZE_SHRINK_END
+	skip.add_theme_font_size_override("font_size", 16)
+	skip.add_theme_color_override("font_color", Color("#a07050"))
+	skip.add_theme_color_override("font_hover_color", Color("#7a4c30"))
+	skip.add_theme_constant_override("outline_size", 0)
+	skip.pressed.connect(func(): GameState.finish_tutorial(false))
+	col.add_child(skip)
+	_guide.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_guide.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+	_guide.visible = false
+
+
+func _update_guide(delta: float) -> void:
+	var busy := _intro.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+			or _market_layer.visible or _bag_layer.visible
+	var step := GameState.tutorial_step()
+	if step.is_empty():
+		if GameState.tutorial_over and _guide_text.text != GameData.TUTORIAL_DONE_TEXT and _guide.visible:
+			# 방금 다 끝냈어요: 마지막 인사를 잠깐 보여 줘요
+			_guide_text.text = GameData.TUTORIAL_DONE_TEXT
+			_guide_done_time = 6.0
+		if _guide_done_time > 0.0:
+			_guide_done_time -= delta
+		_guide.visible = _guide_done_time > 0.0 and not busy
+		return
+	var text: String = step.text
+	if step.id == "harvest":
+		var tt := GameState.tutorial_target()
+		if tt.x >= 0 and not GameState.is_ready(GameState.tiles[tt]):
+			var left := int(ceil(GameState.time_left(GameState.tiles[tt])))
+			text += "\n(다 자라기까지 %d분 %d초. 물이 마르면 다시 줘야 해요)" % [left / 60, left % 60]
+	elif step.id == "eat" and GameState.energy >= GameState.max_energy():
+		text += "\n(에너지가 가득하면 못 먹어요. 일을 좀 하고 와요)"
+	elif step.id == "sell" and GameState.inventory.get("turnip", 0) + GameState.inventory.get("potato", 0) + GameState.inventory.get("pumpkin", 0) == 0:
+		text += "\n(팔 작물이 없으면 하나 더 키워서 와요)"
+	_guide_text.text = text
+	_guide.visible = not busy
 
 
 # ---------- 거북 할아버지 대화 ----------
