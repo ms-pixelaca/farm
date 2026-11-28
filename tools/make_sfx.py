@@ -91,4 +91,25 @@ save("cook", bub)
 
 # 안 돼요: 낮은 두 음
 save("nope", seq([330, 262], 0.08, 0.15, vol=0.3))
+
+# 코인: 짤랑 (높은 두 음, 빠르게)
+save("coin", seq([1568, 2093], 0.05, 0.2, vol=0.3))
+
+# 할 일 완료 / 보상: 밝은 세 음
+save("reward", seq([784, 988, 1175, 1568], 0.07, 0.3, vol=0.28))
+
+# 닭: 꼬꼬 (빠르게 떨리는 높은 소리 두 번)
+cluck = [0.0] * int(RATE * 0.38)
+for k, base in enumerate((900, 1100)):
+    sg = tone(lambda t, b=base: b + 180 * math.sin(2 * math.pi * 38 * t) - 600 * t, 0.11, release=1.5,
+              wave_fn=lambda x: math.copysign(abs(math.sin(x)) ** 0.6, math.sin(x)), vol=0.35)
+    o = int(RATE * 0.16 * k)
+    for i, v in enumerate(sg):
+        cluck[o + i] += v
+save("chicken", cluck)
+
+# 소: 음매 (낮고 길게, 살짝 올라갔다 내려와요)
+moo = tone(lambda t: 150 + 40 * math.sin(math.pi * t / 0.7) + 3 * math.sin(2 * math.pi * 6 * t), 0.7, release=0.8,
+           wave_fn=lambda x: math.sin(x) + 0.5 * math.sin(2 * x) + 0.25 * math.sin(3 * x), vol=0.3)
+save("cow", moo)
 print("효과음 생성 완료:", OUT)

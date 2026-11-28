@@ -107,6 +107,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# 닭, 젖소를 누르면 집(닭장/축사) 창을 열어요
 		for i in animals.walkers.size():
 			if mouse.distance_to(animals.screen_pos(i) + Vector2(0, -30)) < 44.0:
+				Sfx.play(animals.walkers[i].kind, -6.0)
 				GameState.open_place.emit(GameData.ANIMALS[animals.walkers[i].kind].home)
 				return
 		if GameState.placing_field:

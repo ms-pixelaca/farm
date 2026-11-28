@@ -457,7 +457,7 @@ func buy(item: String) -> bool:
 		return false
 	coins -= price
 	inventory[item] = inventory.get(item, 0) + 1
-	Sfx.play("harvest")
+	Sfx.play("coin")
 	return true
 
 
@@ -471,7 +471,7 @@ func sell(crop_id: String, count: int) -> void:
 	inventory[crop_id] = have - count
 	var got: int = count * sell_price(crop_id)
 	coins += got
-	Sfx.play("harvest")
+	Sfx.play("coin")
 	message.emit("%s %d개를 팔았어요 (+%d 코인)" % [GameData.item_name(crop_id), count, got])
 	tutorial_mark("sell")
 	quest_event("sell", count)
@@ -503,7 +503,7 @@ func buy_deco(id: String) -> bool:
 		return false
 	coins -= d.price
 	inventory[id] = inventory.get(id, 0) + 1
-	Sfx.play("harvest")
+	Sfx.play("coin")
 	return true
 
 
@@ -738,7 +738,7 @@ func deliver_request() -> bool:
 		inventory[item] -= r.needs[item]
 	coins += r.coins
 	turtle_request = _request_index() + 1
-	Sfx.play("harvest")
+	Sfx.play("reward")
 	message.emit("거북 할아버지: 고맙네! (+%d 코인, +%d 경험치)" % [r.coins, r.xp])
 	tile_event.emit(turtle_tile, "harvest", "+%d XP" % r.xp)
 	add_xp(r.xp)
@@ -856,7 +856,7 @@ func _give(r: Dictionary) -> void:
 		inventory["fertilizer"] = inventory.get("fertilizer", 0) + int(r.fertilizer)
 	if r.has("energy"):
 		energy = mini(max_energy() + int(r.energy), energy + int(r.energy))  # 가득 차 있어도 넘쳐서 받아요
-	Sfx.play("harvest")
+	Sfx.play("reward")
 	if r.has("xp"):
 		add_xp(int(r.xp))
 
@@ -1153,7 +1153,7 @@ func buy_animal(kind: String) -> bool:
 	coins -= info.price
 	animals.append({"kind": kind, "state": "hungry", "left": 0.0})
 	message.emit("%s 를 데려왔어요! 먹이를 주면 %s 을(를) 줘요" % [info.name, GameData.PRODUCTS[info.product].name])
-	Sfx.play("harvest")
+	Sfx.play("chicken" if kind == "chicken" else "cow")
 	return true
 
 
@@ -1171,7 +1171,7 @@ func feed_animals(home: String) -> int:
 		n += 1
 	if n > 0:
 		tip_mark(home)  # 닭장/축사 안내 끝
-		Sfx.play("plant")
+		Sfx.play("chicken" if home == "coop" else "cow")
 		tile_event.emit(building_tile(home), "plant", "냠냠")
 		message.emit("%d마리에게 먹이를 줬어요" % n)
 	elif not animals.any(func(a): return GameData.ANIMALS[a.kind].home == home and a.state == "hungry"):
@@ -1193,7 +1193,7 @@ func collect_animals(home: String) -> int:
 		xp_sum += info.xp
 		n += 1
 	if n > 0:
-		Sfx.play("harvest")
+		Sfx.play("chicken" if home == "coop" else "cow", -8.0)
 		tile_event.emit(building_tile(home), "harvest", "+%d XP" % xp_sum)
 		message.emit("%d개 거뒀어요! 가방에 넣었어요" % n)
 		add_xp(xp_sum)

@@ -849,6 +849,20 @@ def quest_paper(c):
 
 badge("icon_quest", rgba("#ffe27a"), rgba("#f0b030"), quest_paper)
 
+
+def gear(c):
+    """설정: 톱니바퀴"""
+    pts = []
+    for i in range(16):
+        r = 32 if i % 2 == 0 else 24
+        a = math.radians(i * 22.5 + 11.25)
+        pts.append((48 + math.cos(a) * r, 48 + math.sin(a) * r))
+    c.poly(pts, rgba("#ffffff"), rgba("#e0e4ea"), outline=OUTLINE, width=2)
+    c.ellipse((38, 38, 58, 58), rgba("#b8c4d0"), rgba("#8a98a8"), outline=OUTLINE, width=2, shine=False)
+
+
+badge("icon_settings", rgba("#c8d8e8"), rgba("#7a94b0"), gear)
+
 wood = ((rgba("#e8b878"), rgba("#c8945a")), (rgba("#c8945a"), rgba("#a87440")), (rgba("#a87440"), rgba("#865830")))
 red = ((rgba("#ff8a70"), rgba("#e05a40")), (rgba("#d85a40"), rgba("#b04030")), (rgba("#c04a34"), rgba("#963828")))
 

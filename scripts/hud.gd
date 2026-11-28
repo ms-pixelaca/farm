@@ -62,6 +62,9 @@ var _intro_text: Label
 var _intro_button: Button
 var _intro_page := 0
 var _reset_key_time := -10000
+var _settings_layer: Control # 설정 창 (소리 켜고 끄기)
+var _music_btn: Button
+var _sfx_btn: Button
 var _daily_layer: Control    # 하루 할 일 + 출석 창
 var _daily_box: VBoxContainer
 var _daily_dot: Control      # 받을 보상이 있으면 버튼에 빨간 점
@@ -177,6 +180,8 @@ func _ready() -> void:
 	_daily_dot.size = Vector2(26, 26)
 	_daily_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	daily.add_child(_daily_dot)
+	var settings := _round_button(side, "res://assets/art/icon_settings.png", "설정")
+	settings.pressed.connect(_open_settings)
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
 	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -194,6 +199,7 @@ func _ready() -> void:
 	_build_market_window(root)
 	_build_levels_window(root)
 	_build_daily_window(root)
+	_build_settings_window(root)
 	_build_talk_window(root)
 	_build_guide(root)
 	GameState.open_place.connect(func(kind):
@@ -727,6 +733,51 @@ func _open_levels() -> void:
 	_levels_layer.visible = true
 
 
+func _build_settings_window(root: Control) -> void:
+	## 설정: 배경 음악, 효과음 켜고 끄기
+	var p := _popup(root, "설정", 520)
+	_settings_layer = p[0]
+	var box: VBoxContainer = p[1]
+	for kind in ["music", "sfx"]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 16)
+		box.add_child(row)
+		var l := _ink_label("배경 음악" if kind == "music" else "효과음", 26)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		var b := _shop_button("")
+		b.custom_minimum_size.x = 130
+		row.add_child(b)
+		if kind == "music":
+			_music_btn = b
+			b.pressed.connect(func():
+				Sfx.set_music(not Sfx.music_on)
+				_refresh_settings())
+		else:
+			_sfx_btn = b
+			b.pressed.connect(func():
+				Sfx.set_sfx(not Sfx.sfx_on)
+				_refresh_settings())
+	var ver := _ink_label("해달 농장 %s" % ProjectSettings.get_setting("application/config/version", ""), 18)
+	ver.add_theme_color_override("font_color", Color("#a08a70"))
+	box.add_child(ver)
+
+
+func _open_settings() -> void:
+	_refresh_settings()
+	_settings_layer.visible = true
+
+
+func _refresh_settings() -> void:
+	for pair in [[_music_btn, Sfx.music_on], [_sfx_btn, Sfx.sfx_on]]:
+		var b: Button = pair[0]
+		var on: bool = pair[1]
+		b.text = "켜짐" if on else "꺼짐"
+		var st := _round_style(Color("#7cc650") if on else Color("#b8aa98"), Color.WHITE, 3, 26)
+		b.add_theme_stylebox_override("normal", st)
+		b.add_theme_stylebox_override("hover", st)
+
+
 func _build_daily_window(root: Control) -> void:
 	## 하루 할 일 3개 + 7일 출석 보상. 현실 날짜가 바뀌면 새로 나와요
 	var p := _popup(root, "오늘의 할 일", 860)
@@ -921,7 +972,7 @@ func _build_guide(root: Control) -> void:
 
 func _update_guide(delta: float) -> void:
 	var busy := _intro.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
-			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _home_layer.visible or _levels_layer.visible
+			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():
 		if _tutorial_running:
