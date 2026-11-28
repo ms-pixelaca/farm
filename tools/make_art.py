@@ -38,7 +38,8 @@ FROM_CODEX = {"tile_grass", "tile_grass2", "house", "crop_turnip", "item_turnip"
               "raccoon_idle", "portrait_raccoon", "portrait_seagull",
               "deco_cherry", "deco_parasol", "deco_lantern", "deco_snowman", "deco_windmill",
               # 13차
-              "lab", "deco_sprinkler", "deco_sprinkler2", "portrait_owl", "portrait_beaver", "portrait_squirrel", "crop_rice", "crop_tomato", "crop_carrot", "crop_sweet_potato", "crop_blueberry", "crop_pepper", "crop_melon", "crop_sunflower", "crop_grape", "crop_peach", "item_rice", "item_tomato", "item_carrot", "item_sweet_potato", "item_blueberry", "item_pepper", "item_melon", "item_sunflower", "item_grape", "item_peach", "item_tomato_soup", "item_veggie_stir_fry", "item_roast_sweet_potato", "item_spicy_stir_fry", "item_fried_rice", "item_yogurt", "item_gochujang", "item_blueberry_jam", "item_melon_bingsu", "item_roasted_seeds", "item_grape_ade", "item_peach_pie", "item_baked_potato", "item_steamed_egg", "item_steamed_pumpkin"}
+              "lab", "deco_sprinkler", "deco_sprinkler2", "portrait_owl", "portrait_beaver", "portrait_squirrel", "crop_rice", "crop_tomato", "crop_carrot", "crop_sweet_potato", "crop_blueberry", "crop_pepper", "crop_melon", "crop_sunflower", "crop_grape", "crop_peach", "item_rice", "item_tomato", "item_carrot", "item_sweet_potato", "item_blueberry", "item_pepper", "item_melon", "item_sunflower", "item_grape", "item_peach", "item_tomato_soup", "item_veggie_stir_fry", "item_roast_sweet_potato", "item_spicy_stir_fry", "item_fried_rice", "item_yogurt", "item_gochujang", "item_blueberry_jam", "item_melon_bingsu", "item_roasted_seeds", "item_grape_ade", "item_peach_pie", "item_baked_potato", "item_steamed_egg", "item_steamed_pumpkin",
+              "dish_grill", "dish_boil", "dish_steam", "dish_bake", "dish_mix", "dish_fry", "dish_ferment"}
 
 
 def rgba(h, a=255):

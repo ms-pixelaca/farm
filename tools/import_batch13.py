@@ -126,3 +126,13 @@ parts = [p for row in rows for p in parts_of(row, 5)]
 for name, p in zip(DISHES, parts):
     fit_square(p, 256).save(OUT / f"item_{name}.png")
 print("dishes", len(parts))
+
+# ---------------- 마음대로 요리용 빈 그릇 7개 (재료 아이콘을 위에 얹어요) ----------------
+for name, p in zip(["grill", "boil", "steam", "bake", "mix", "fry", "ferment"], parts_of(load("vessels.png"), 7)):
+    # 키 큰 그릇(찜기, 항아리)도 아이콘이 입구에 걸치게 높이를 60% 로 묶어요
+    s = min(256 * 0.92 / p.size[0], 256 * 0.6 / p.size[1])
+    small = p.resize((round(p.size[0] * s), round(p.size[1] * s)), Image.LANCZOS)
+    canvas = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    canvas.paste(small, ((256 - small.size[0]) // 2, 244 - small.size[1]), small)
+    canvas.save(OUT / f"dish_{name}.png")
+print("vessels")
