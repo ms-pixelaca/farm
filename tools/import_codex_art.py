@@ -199,3 +199,59 @@ for src, out, frame, anchor, width in PROPS:
     res = place(im, frame[0] * X2, frame[1] * X2, (anchor[0] * X2, anchor[1] * X2), ((bb[0] + bb[2]) / 2, bb[3]), scale)
     res.save(OUT / f"{out}.png")
     print(out, res.size)
+
+
+# ---------------- 밭, 길 타일 (3차) ----------------
+def strip_green_shadow(im):
+    """타일 아래 깔린 초록 그림자를 지워요 (흙은 빨강이 초록보다 커요)."""
+    px = im.load()
+    w, h = im.size
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a > 0 and (g >= r or a < 160):
+                px[x, y] = (0, 0, 0, 0)
+    return im
+
+
+def import_tile(src, out):
+    im = strip_green_shadow(load_clean(src))
+    bb = solid_bbox(im)
+    x0, y0, x1, y1 = bb
+    w = x1 - x0
+    a = im.getchannel("A").load()
+    col = [y for y in range(y0, y1) if a[x0 + 3, y] > 200]
+    left_corner_y = min(col)
+    diamond_h = 2 * (left_corner_y - y0)
+    sy = 64 * X2 / diamond_h
+    tile = im.crop(bb).resize((128 * X2, round((y1 - y0) * sy)), Image.LANCZOS)
+    tile.save(OUT / out)
+    print(out, tile.size, "diamond ratio", round(w / diamond_h, 2))
+
+
+import_tile("soil_tilled.png", "tile_soil.png")
+import_tile("soil_tilled_wet.png", "tile_soil_wet.png")
+import_tile("soil_hard.png", "tile_soil_hard.png")
+import_tile("path_dirt.png", "tile_path.png")
+
+
+# ---------------- 야외 부엌, 공판장 (1칸 건물) ----------------
+# 프레임 1배 160x210. 칸 중심은 (80, 210-34). 건물 바닥 모서리가 프레임 맨 아래(칸 중심보다 34 아래).
+BUILD_FRAME = (160, 210)
+BUILD_WIDTH = 140
+
+
+def import_building(src, out, marks):
+    im = load_clean(src)
+    bb = solid_bbox(im)
+    scale = BUILD_WIDTH * X2 / (bb[2] - bb[0])
+    cx = (bb[0] + bb[2]) / 2
+    res = place(im, BUILD_FRAME[0] * X2, BUILD_FRAME[1] * X2, (BUILD_FRAME[0] // 2 * X2, BUILD_FRAME[1] * X2), (cx, bb[3]), scale)
+    res.save(OUT / f"{out}.png")
+    # 게임에서 쓸 위치 (칸 중심 기준, 1배)
+    for name, (sx, sy) in marks.items():
+        print(out, name, "offset", round((sx - cx) * scale / X2), round((sy - bb[3]) * scale / X2 + 34))
+
+
+import_building("kitchen.png", "kitchen", {"pot_top": (510, 400)})
+import_building("market.png", "market", {"sign": (550, 250)})

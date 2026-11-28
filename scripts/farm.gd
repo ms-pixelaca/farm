@@ -20,7 +20,7 @@ var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
 
 
 func _ready() -> void:
-	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_path", "tile_water",
+	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
 			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front"]:
@@ -184,13 +184,12 @@ func _draw_ground(p: Vector2i) -> void:
 	var tex: Texture2D
 	match t.ground:
 		"soil":
-			tex = _tex.tile_soil_wet if t.moisture > 0.0 else _tex.tile_soil
 			if not t.tilled:
-				# 갈지 않은(굳은) 밭: 밝고 흐릿한 흙
-				var size := tex.get_size() * (0.5 if tex.get_width() > 200 else 1.0)
-				draw_texture_rect(tex, Rect2(Iso.to_screen(Vector2(p)) - Vector2(64, 0), size), false,
-						Color(1.25, 1.15, 0.95))
+				# 수확 뒤 굳은 흙 (다시 갈아야 해요). 흙길과 헷갈리지 않게 조금 더 붉고 어둡게
+				_draw_tile_tex(_tex.tile_soil_hard, p, Color(0.9, 0.78, 0.7))
 				return
+			else:
+				tex = _tex.tile_soil_wet if t.moisture > 0.0 else _tex.tile_soil
 		"path":
 			tex = _tex.tile_path
 		"water":
@@ -200,10 +199,10 @@ func _draw_ground(p: Vector2i) -> void:
 	_draw_tile_tex(tex, p)
 
 
-func _draw_tile_tex(tex: Texture2D, p: Vector2i) -> void:
+func _draw_tile_tex(tex: Texture2D, p: Vector2i, tint := Color.WHITE) -> void:
 	# Codex 그림은 2배 크기라서 절반으로 그려요
 	var size := tex.get_size() * (0.5 if tex.get_width() > 200 else 1.0)
-	draw_texture_rect(tex, Rect2(Iso.to_screen(Vector2(p)) - Vector2(64, 0), size), false)
+	draw_texture_rect(tex, Rect2(Iso.to_screen(Vector2(p)) - Vector2(64, 0), size), false, tint)
 
 
 func _draw_tile_object(p: Vector2i) -> void:
@@ -221,9 +220,9 @@ func _draw_tile_object(p: Vector2i) -> void:
 		_draw_kitchen(c)
 		return
 	if t.ground == "market":
-		_draw_prop("market", c, 1.3)
-		var sign := c + Vector2(-50, -158)
-		draw_string(_font, sign, "공판장", HORIZONTAL_ALIGNMENT_CENTER, 100, 20, Color(0.29, 0.18, 0.13))
+		_draw_building("market", c)
+		var sign := c + Vector2(-2 - 60, -122 + 8)
+		draw_string(_font, sign, "공판장", HORIZONTAL_ALIGNMENT_CENTER, 120, 24, Color(0.36, 0.2, 0.1))
 		return
 	if t.obstacle != "":
 		var name: String = t.obstacle
@@ -265,11 +264,11 @@ func _draw_tile_object(p: Vector2i) -> void:
 
 
 func _draw_kitchen(c: Vector2) -> void:
-	_draw_prop("kitchen", c, 1.3)
+	_draw_building("kitchen", c)
 	var ck: Dictionary = GameState.cooking
 	if ck.recipe == "":
 		return
-	var pot := c + Vector2(0, -86)
+	var pot := c + Vector2(-8, -97)
 	if ck.left > 0.0:
 		# 끓는 중: 김이 모락모락
 		for i in 3:
@@ -284,10 +283,17 @@ func _draw_kitchen(c: Vector2) -> void:
 	else:
 		# 다 됐어요: 말풍선에 요리 그림
 		var bob := sin(_time * 3.0) * 4.0
-		var b := pot + Vector2(-34, -86 + bob)
+		var b := pot + Vector2(-34, -84 + bob)
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
 		var icon: Texture2D = load("res://assets/art/item_%s.png" % ck.recipe)
 		draw_texture_rect(icon, Rect2(b + Vector2(8, 4), Vector2(52, 52)), false)
+
+
+func _draw_building(name: String, c: Vector2) -> void:
+	## 1칸 건물 (야외 부엌, 공판장): 프레임 맨 아래가 칸 중심보다 34px 아래
+	var tex: Texture2D = _tex[name]
+	var size := tex.get_size() * 0.5
+	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 34), size), false)
 
 
 func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
