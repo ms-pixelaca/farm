@@ -70,6 +70,52 @@ var _action := ""                     # 도착하면 할 행동 ("" = 알아서)
 var _talk_to: Node2D = null           # 말 걸러 가는 상대 (돌아다니는 거북 할아버지)
 
 
+# ---------- 확대/축소: 두 손가락 벌리기·오므리기, 마우스 휠 ----------
+const ZOOM_MIN := 0.55
+const ZOOM_MAX := 1.3
+var _touches := {}          # 화면에 닿은 손가락: index -> 위치
+var _pinch_dist := 0.0
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+		else:
+			_touches.erase(event.index)
+		_pinch_dist = _touch_dist()
+	elif event is InputEventScreenDrag:
+		_touches[event.index] = event.position
+		if _touches.size() >= 2:
+			var d := _touch_dist()
+			if _pinch_dist > 10.0 and d > 10.0:
+				_set_zoom(camera.zoom.x * d / _pinch_dist)
+			_pinch_dist = d
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMagnifyGesture:
+		_set_zoom(camera.zoom.x * event.factor)
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_set_zoom(camera.zoom.x * 1.1)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_set_zoom(camera.zoom.x / 1.1)
+
+
+func pinching() -> bool:
+	## 두 손가락으로 확대 중이면 탭으로 걷지 않게 해요
+	return _touches.size() >= 2
+
+
+func _touch_dist() -> float:
+	var pts := _touches.values()
+	return pts[0].distance_to(pts[1]) if pts.size() >= 2 else 0.0
+
+
+func _set_zoom(z: float) -> void:
+	z = clampf(z, ZOOM_MIN, ZOOM_MAX)
+	camera.zoom = Vector2(z, z)
+
+
 func go_talk(npc: Node2D) -> void:
 	## 움직이는 NPC 를 따라가서 가까워지면 말을 걸어요
 	_talk_to = npc

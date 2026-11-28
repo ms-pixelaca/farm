@@ -71,6 +71,8 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# 터치는 마우스 클릭으로 자동 변환돼요 (project.godot: emulate_mouse_from_touch)
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if player.pinching():
+			return
 		var mouse := get_global_mouse_position()
 		# 거북 할아버지를 누르면 다가가서 말을 걸어요 (몸통 근처를 누르면 돼요)
 		if not GameState.placing_field and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:

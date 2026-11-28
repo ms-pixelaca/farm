@@ -108,3 +108,12 @@ tests/               자동 점검 (tests/smoke_test.tscn 실행)
 - Lv.3 에 닭장, Lv.5 에 축사가 생겨요. 닭장/축사(또는 동물)를 누르면 창이 열려요: 동물 사기, 먹이 주기(에너지), 거두기.
 - 닭은 먹이를 먹고 5분 뒤 달걀, 젖소는 10분 뒤 우유를 줘요. 공판장에서 팔거나 요리(달걀 프라이, 감자 그라탕, 호박 푸딩)에 써요.
 - 오른쪽 꾸미기 버튼: 건물(부엌, 공판장, 닭장, 축사)을 누르고 풀밭을 누르면 옮겨요. 방향 바꾸기로 좌우를 뒤집어요.
+
+## 휴대폰(안드로이드)용 파일 만들기
+
+- `export_presets.cfg` 에 Android(arm64, 가로 화면, 앱 이름 "해달 농장")와 Web 설정이 들어 있어요.
+- Godot 4.3 내보내기 템플릿과 Android SDK(build-tools 의 apksigner, zipalign)가 필요해요.
+- 서명 키는 저장소에 넣지 않아요. 환경 변수로 알려 줘요:
+  `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER`, `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`
+- 만들기: `godot --headless --path . --export-release "Android" build/haedal-farm.apk`
+- 휴대폰: 두 손가락으로 벌리거나 오므리면 확대/축소돼요 (PC 는 마우스 휠).
