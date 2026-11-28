@@ -63,3 +63,16 @@ for i, p in enumerate(parts):
     sheet.paste(place(p, 480, 320, (walk_horn_x, 296), (hx, base), scale), (i * 480, 0))
 sheet.save(OUT / "ox_plow.png")
 print("ox_plow", sheet.size)
+
+
+# ---------------- 11차: 꾸미기 물건 6가지 (한 줄) ----------------
+# 프레임 256x320(2배). 그림 밑변(발밑 그림자 끝)이 프레임 맨 아래에 와요 (_draw_prop: 칸 중심이 프레임 바닥 48(2배) 위).
+# 여섯 개를 같은 배율로 줄여서 크기 차이를 그대로 살려요: 울타리 폭이 화면 104px 이 되게.
+decos = Image.open(ROOT / "art_src" / "codex" / "batch11" / "decos.png").convert("RGBA")
+decos.putalpha(decos.getchannel("A").point(lambda v: 0 if v < 40 else v))
+dparts = [p.crop(p.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()) for p in frames_of(decos, 6)]
+dscale = (104 * 2) / dparts[0].size[0]
+for name, part in zip(["fence", "flowers", "lamp", "bench", "scarecrow", "well"], dparts):
+    s = min(dscale, 250 / part.size[0], 316 / part.size[1])
+    place(part, 256, 320, (128, 316), (part.size[0] / 2, part.size[1]), s).save(OUT / f"deco_{name}.png")
+print("decos done")

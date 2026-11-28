@@ -31,7 +31,9 @@ FROM_CODEX = {"tile_grass", "tile_grass2", "house", "crop_turnip", "item_turnip"
               "chicken_walk", "cow_walk", "ox_idle", "ox_walk", "otter_cook_front", "tile_water",
               # 10차 (tools/import_batch10.py)
               "item_grilled_corn", "item_corn_soup", "item_strawberry_milk", "item_strawberry_cake",
-              "item_watermelon_punch", "item_kimchi", "item_ginseng_porridge", "ox_plow"}
+              "item_watermelon_punch", "item_kimchi", "item_ginseng_porridge", "ox_plow",
+              # 11차
+              "deco_fence", "deco_flowers", "deco_lamp", "deco_bench", "deco_scarecrow", "deco_well"}
 
 
 def rgba(h, a=255):
