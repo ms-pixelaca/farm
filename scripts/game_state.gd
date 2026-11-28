@@ -48,6 +48,12 @@ var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
 var tutorial_done := {}    # 끝낸 안내 단계 {"plant": true, ...}
 var tutorial_over := false # 안내를 다 마쳤거나 건너뛰었는지
+var quest_date := ""       # 하루 퀘스트를 만든 현실 날짜 "2026-11-28"
+var quests := []           # [{"id": "harvest", "need": 5, "have": 0, "claimed": false}]
+var quest_bonus_claimed := false
+var attend_count := 0      # 출석 보상을 받은 날 수 (모두 합쳐서)
+var attend_date := ""      # 마지막으로 출석 보상을 받은 현실 날짜
+var today_override := ""   # 시험용: 비어 있지 않으면 이 날짜를 오늘로 써요
 
 var _last_tick_unix := 0.0
 var _autosave_timer := 0.0
@@ -71,6 +77,7 @@ func _process(_delta: float) -> void:
 	else:
 		_advance(real_dt * time_scale)
 
+	refresh_daily()
 	_autosave_timer += real_dt
 	if _autosave_timer >= AUTOSAVE_SECONDS:
 		_autosave_timer = 0.0
@@ -281,6 +288,7 @@ func act_on_tile(p: Vector2i) -> void:
 			t.obstacle = ""
 			tile_event.emit(p, "clear", "+%d XP" % ob.xp)
 			tutorial_mark("clear")
+			quest_event("clear")
 			add_xp(ob.xp)
 		return
 	if t.ground != "soil":
@@ -327,6 +335,7 @@ func harvest(p: Vector2i) -> void:
 	t.nutrient = max(0, t.nutrient - crop.nutrient_use)
 	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
 	tutorial_mark("harvest")
+	quest_event("harvest")
 	add_xp(crop.xp)
 
 
@@ -355,6 +364,7 @@ func water(p: Vector2i) -> void:
 		t.moisture = GameData.WATER_LASTS
 		tile_event.emit(p, "water", "+%d XP" % GameData.WATER_XP)
 		tutorial_mark("water")
+		quest_event("water")
 		add_xp(GameData.WATER_XP)
 
 
@@ -401,6 +411,7 @@ func plant(p: Vector2i, crop_id: String) -> void:
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
 		tile_event.emit(p, "plant", "+1 XP")
 		tutorial_mark("plant")
+		quest_event("plant")
 		add_xp(1)
 
 
@@ -455,6 +466,7 @@ func sell(crop_id: String, count: int) -> void:
 	Sfx.play("harvest")
 	message.emit("%s %d개를 팔았어요 (+%d 코인)" % [GameData.item_name(crop_id), count, got])
 	tutorial_mark("sell")
+	quest_event("sell", count)
 
 
 func sell_price(crop_id: String) -> int:
@@ -616,7 +628,123 @@ func deliver_request() -> bool:
 	message.emit("거북 할아버지: 고맙네! (+%d 코인, +%d 경험치)" % [r.coins, r.xp])
 	tile_event.emit(turtle_tile, "harvest", "+%d XP" % r.xp)
 	add_xp(r.xp)
+	quest_event("request")
 	return true
+
+
+# ---------------- 하루 퀘스트와 출석 ----------------
+
+func today() -> String:
+	if today_override != "":
+		return today_override
+	return Time.get_date_string_from_system()  # 휴대폰의 현지 날짜
+
+
+func refresh_daily() -> void:
+	## 날짜가 바뀌었으면 새 퀘스트 3개를 만들어요
+	var d := today()
+	if d == quest_date:
+		return
+	quest_date = d
+	quest_bonus_claimed = false
+	quests = []
+	var pool := []
+	for q in GameData.DAILY_QUESTS:
+		if level >= q.level:
+			pool.append(q)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(d)
+	var tier := 0 if level < 4 else (1 if level < 7 else 2)
+	while quests.size() < GameData.DAILY_COUNT and not pool.is_empty():
+		var q: Dictionary = pool.pop_at(rng.randi_range(0, pool.size() - 1))
+		quests.append({"id": q.id, "need": int(q.counts[tier]), "have": 0, "claimed": false})
+
+
+func _quest_info(id: String) -> Dictionary:
+	for q in GameData.DAILY_QUESTS:
+		if q.id == id:
+			return q
+	return {}
+
+
+func quest_text(q: Dictionary) -> String:
+	return _quest_info(q.id).text % q.need
+
+
+func quest_reward(q: Dictionary) -> Dictionary:
+	var info := _quest_info(q.id)
+	return {"coins": int(info.coins) * int(q.need), "xp": int(info.xp) * int(q.need)}
+
+
+func quest_event(id: String, n := 1) -> void:
+	for q in quests:
+		if q.id == id and q.have < q.need:
+			q.have = mini(q.need, q.have + n)
+			if q.have >= q.need:
+				message.emit("오늘의 할 일 완료: %s! 보상을 받아요" % quest_text(q))
+
+
+func claim_quest(i: int) -> bool:
+	if i < 0 or i >= quests.size():
+		return false
+	var q: Dictionary = quests[i]
+	if q.claimed or q.have < q.need:
+		return false
+	q.claimed = true
+	var r := quest_reward(q)
+	_give(r)
+	message.emit("보상: %s" % GameData.reward_text(r))
+	return true
+
+
+func bonus_ready() -> bool:
+	return not quest_bonus_claimed and not quests.is_empty() and quests.all(func(q): return q.claimed)
+
+
+func claim_bonus() -> bool:
+	if not bonus_ready():
+		return false
+	quest_bonus_claimed = true
+	_give(GameData.DAILY_BONUS)
+	message.emit("오늘의 할 일을 다 했어요! %s" % GameData.reward_text(GameData.DAILY_BONUS))
+	return true
+
+
+func attend_ready() -> bool:
+	return attend_date != today()
+
+
+func attend_day() -> int:
+	## 오늘(또는 다음에) 받을 출석 칸 (0~6)
+	return attend_count % GameData.ATTEND_REWARDS.size()
+
+
+func claim_attendance() -> bool:
+	if not attend_ready():
+		return false
+	var r: Dictionary = GameData.ATTEND_REWARDS[attend_day()]
+	attend_count += 1
+	attend_date = today()
+	_give(r)
+	message.emit("출석 %d일째 보상: %s" % [(attend_count - 1) % GameData.ATTEND_REWARDS.size() + 1, GameData.reward_text(r)])
+	save_game()
+	return true
+
+
+func daily_alert() -> bool:
+	## 받을 보상이 있으면 true (버튼에 빨간 점)
+	return attend_ready() or bonus_ready() or quests.any(func(q): return not q.claimed and q.have >= q.need)
+
+
+func _give(r: Dictionary) -> void:
+	coins += int(r.get("coins", 0))
+	if r.has("fertilizer"):
+		inventory["fertilizer"] = inventory.get("fertilizer", 0) + int(r.fertilizer)
+	if r.has("energy"):
+		energy = mini(max_energy() + int(r.energy), energy + int(r.energy))  # 가득 차 있어도 넘쳐서 받아요
+	Sfx.play("harvest")
+	if r.has("xp"):
+		add_xp(int(r.xp))
 
 
 # ---------------- 요리 ----------------
@@ -645,6 +773,7 @@ func cook(recipe_id: String) -> bool:
 		inventory[item] -= r.needs[item]
 	Sfx.play("cook")
 	tutorial_mark("cook")
+	quest_event("cook")
 	if r.seconds <= 0.0:
 		inventory[recipe_id] = inventory.get(recipe_id, 0) + 1
 		message.emit("%s 완성! 가방에 넣었어요" % r.name)
@@ -679,6 +808,7 @@ func eat(recipe_id: String) -> void:
 	energy = min(max_energy(), energy + r.energy)
 	message.emit("%s 냠냠! 에너지 +%d" % [r.name, r.energy])
 	tutorial_mark("eat")
+	quest_event("eat")
 	Sfx.play("cook")
 
 
@@ -758,6 +888,11 @@ func new_game() -> void:
 	tiles = {}
 	intro_seen = false
 	tutorial_done = {}
+	quest_date = ""
+	quests = []
+	quest_bonus_claimed = false
+	attend_count = 0
+	attend_date = ""
 	tutorial_over = false
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026  # 항상 같은 지도가 나오도록 고정
@@ -929,6 +1064,7 @@ func collect_animals(home: String) -> int:
 		if info.home != home or a.state != "ready":
 			continue
 		inventory[info.product] = inventory.get(info.product, 0) + 1
+		quest_event(info.product)
 		a.state = "hungry"
 		xp_sum += info.xp
 		n += 1
@@ -972,6 +1108,11 @@ func save_game() -> void:
 		"intro_seen": intro_seen,
 		"tutorial_done": tutorial_done,
 		"tutorial_over": tutorial_over,
+		"quest_date": quest_date,
+		"quests": quests,
+		"quest_bonus_claimed": quest_bonus_claimed,
+		"attend_count": attend_count,
+		"attend_date": attend_date,
 		"tiles": tile_list,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -998,6 +1139,16 @@ func load_game() -> bool:
 	for k in td:
 		tutorial_done[k] = bool(td[k])
 	tutorial_over = bool(data.get("tutorial_over", false))
+	quest_date = str(data.get("quest_date", ""))
+	quests = []
+	for q in data.get("quests", []):
+		if _quest_info(str(q.get("id", ""))).is_empty():
+			continue
+		quests.append({"id": str(q.id), "need": int(q.get("need", 1)), "have": int(q.get("have", 0)),
+				"claimed": bool(q.get("claimed", false))})
+	quest_bonus_claimed = bool(data.get("quest_bonus_claimed", false))
+	attend_count = int(data.get("attend_count", 0))
+	attend_date = str(data.get("attend_date", ""))
 	inventory = {}
 	for k in data.inventory:
 		inventory[k] = int(data.inventory[k])

@@ -268,6 +268,38 @@ func _ready() -> void:
 	gs.load_game()
 	check(gs.animals.size() == 2 and gs.animals[1].kind == "cow", "동물이 저장됨")
 
+	# 하루 할 일과 출석
+	gs.today_override = "2026-11-28"
+	gs.quest_date = ""
+	gs.refresh_daily()
+	check(gs.quests.size() == 3, "하루 할 일 3개")
+	var first_ids := str(gs.quests.map(func(q): return q.id))
+	gs.quest_date = ""
+	gs.refresh_daily()
+	check(str(gs.quests.map(func(q): return q.id)) == first_ids, "같은 날은 같은 할 일")
+	var q0: Dictionary = gs.quests[0]
+	check(not gs.claim_quest(0), "다 안 하면 보상 못 받음")
+	gs.quest_event(q0.id, 999)
+	var c_before: int = gs.coins
+	check(gs.claim_quest(0) and gs.coins == c_before + gs.quest_reward(q0).coins, "할 일 보상 받기")
+	check(not gs.claim_quest(0), "보상은 한 번만")
+	for i in [1, 2]:
+		gs.quest_event(gs.quests[i].id, 999)
+		gs.claim_quest(i)
+	var f_before: int = gs.inventory.get("fertilizer", 0)
+	check(gs.claim_bonus() and gs.inventory.get("fertilizer", 0) == f_before + 1, "3개 다 하면 선물 상자")
+	gs.attend_count = 0
+	gs.attend_date = ""
+	c_before = gs.coins
+	check(gs.claim_attendance() and gs.coins == c_before + 20 and not gs.claim_attendance(), "출석 1일째, 하루 한 번")
+	gs.save_game()
+	gs.load_game()
+	check(gs.quests[0].claimed and gs.attend_count == 1 and not gs.attend_ready(), "할 일과 출석이 저장됨")
+	gs.today_override = "2026-11-29"
+	gs.refresh_daily()
+	check(gs.attend_ready() and not gs.quests[0].claimed and not gs.quest_bonus_claimed, "다음 날 새 할 일과 출석")
+	gs.today_override = ""
+
 	gs.reset_game()
 	gs.set_process(true)
 	print("FAILS: ", _fails)

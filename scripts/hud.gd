@@ -58,6 +58,9 @@ var _intro_text: Label
 var _intro_button: Button
 var _intro_page := 0
 var _reset_key_time := -10000
+var _daily_layer: Control    # 하루 할 일 + 출석 창
+var _daily_box: VBoxContainer
+var _daily_dot: Control      # 받을 보상이 있으면 버튼에 빨간 점
 
 const INTRO_PAGES := [
 	"바다에서 잘나가던 투자자 해달.\n조개 주식, 진주 펀드... 모든 게 순조로웠어요.",
@@ -159,6 +162,14 @@ func _ready() -> void:
 		GameState.placing_field = false
 		GameState.edit_mode = not GameState.edit_mode
 		GameState.moving_building = "")
+	var daily := _round_button(side, "res://assets/art/icon_quest.png", "할 일")
+	daily.pressed.connect(_open_daily)
+	_daily_dot = Panel.new()
+	_daily_dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 13))
+	_daily_dot.position = Vector2(84, 2)
+	_daily_dot.size = Vector2(26, 26)
+	_daily_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	daily.add_child(_daily_dot)
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
 	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -175,6 +186,7 @@ func _ready() -> void:
 	_build_kitchen_window(root)
 	_build_market_window(root)
 	_build_levels_window(root)
+	_build_daily_window(root)
 	_build_talk_window(root)
 	_build_guide(root)
 	GameState.open_place.connect(func(kind):
@@ -246,6 +258,9 @@ func _process(delta: float) -> void:
 		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
 	_update_tile_menu()
 	_update_guide(delta)
+	_daily_dot.visible = GameState.daily_alert()
+	if _daily_layer.visible and _daily_sig() != _daily_layer.get_meta("sig", ""):
+		_fill_daily()  # 진행이 바뀌었을 때만 다시 그려요
 
 
 	if _levelup_time > 0.0:
@@ -664,6 +679,116 @@ func _open_levels() -> void:
 		if n == lv:
 			_levels_scroll.ensure_control_visible.call_deferred(row)
 	_levels_layer.visible = true
+
+
+func _build_daily_window(root: Control) -> void:
+	## 하루 할 일 3개 + 7일 출석 보상. 현실 날짜가 바뀌면 새로 나와요
+	var p := _popup(root, "오늘의 할 일", 860)
+	_daily_layer = p[0]
+	_daily_box = VBoxContainer.new()
+	_daily_box.add_theme_constant_override("separation", 10)
+	p[1].add_child(_daily_box)
+
+
+func _open_daily() -> void:
+	GameState.refresh_daily()
+	_fill_daily()
+	_daily_layer.visible = true
+
+
+func _daily_sig() -> String:
+	return "%s|%s|%s|%d" % [GameState.quest_date, str(GameState.quests), GameState.quest_bonus_claimed, GameState.attend_count]
+
+
+func _fill_daily() -> void:
+	_daily_layer.set_meta("sig", _daily_sig())
+	for c in _daily_box.get_children():
+		c.queue_free()
+	# ----- 출석 -----
+	_daily_box.add_child(_ink_label("출석 보상 (하루에 한 번)", 24))
+	var cells := HBoxContainer.new()
+	cells.add_theme_constant_override("separation", 8)
+	_daily_box.add_child(cells)
+	var ready := GameState.attend_ready()
+	var pos := GameState.attend_day()  # 다음에 받을 칸
+	var last := (GameState.attend_count - 1) % GameData.ATTEND_REWARDS.size()  # 마지막으로 받은 칸
+	for i in GameData.ATTEND_REWARDS.size():
+		var got := i < pos if ready else (GameState.attend_count > 0 and i <= last)
+		var is_today := ready and i == pos
+		var cell := PanelContainer.new()
+		var bg := Color("#ffe7a8") if is_today else (Color("#dff0d0") if got else Color("#f3ead6"))
+		var sb := _round_style(bg, Color("#ffb020") if is_today else Color(0, 0, 0, 0), 3, 14)
+		sb.set_content_margin_all(6)
+		cell.add_theme_stylebox_override("panel", sb)
+		cell.custom_minimum_size = Vector2(108, 92)
+		cells.add_child(cell)
+		var v := VBoxContainer.new()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		cell.add_child(v)
+		var day := _ink_label("%d일째%s" % [i + 1, "  ✓" if got else ""], 20)
+		day.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(day)
+		var rw := _ink_label(GameData.reward_text(GameData.ATTEND_REWARDS[i]).replace(" + ", "\n"), 17)
+		rw.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(rw)
+	if ready:
+		var b := _shop_button("출석 보상 받기")
+		b.pressed.connect(func():
+			GameState.claim_attendance()
+			_fill_daily())
+		_daily_box.add_child(b)
+	# ----- 하루 할 일 -----
+	_daily_box.add_child(_ink_label("오늘의 할 일 (자정에 새로 나와요)", 24))
+	for i in GameState.quests.size():
+		var q: Dictionary = GameState.quests[i]
+		var row := PanelContainer.new()
+		var sb := _round_style(Color("#dff0d0") if q.claimed else Color("#f3ead6"), Color(0, 0, 0, 0), 0, 16)
+		sb.set_content_margin_all(10)
+		row.add_theme_stylebox_override("panel", sb)
+		_daily_box.add_child(row)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		row.add_child(h)
+		var left := VBoxContainer.new()
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(left)
+		left.add_child(_ink_label(GameState.quest_text(q), 22))
+		var bar_row := HBoxContainer.new()
+		bar_row.add_theme_constant_override("separation", 10)
+		left.add_child(bar_row)
+		var bar := ProgressBar.new()
+		bar.max_value = 1.0
+		bar.step = 0.0
+		bar.show_percentage = false
+		bar.value = float(q.have) / q.need
+		bar.custom_minimum_size = Vector2(300, 20)
+		bar.add_theme_stylebox_override("background", _round_style(Color(0.18, 0.12, 0.08, 0.25), Color(0, 0, 0, 0), 0, 10))
+		bar.add_theme_stylebox_override("fill", _round_style(Color("#7cc650"), Color(0, 0, 0, 0), 0, 10))
+		bar_row.add_child(bar)
+		bar_row.add_child(_ink_label("%d/%d · 보상 %s" % [q.have, q.need, GameData.reward_text(GameState.quest_reward(q))], 18))
+		if q.claimed:
+			h.add_child(_ink_label("받았어요 ✓", 22))
+		elif q.have >= q.need:
+			var b := _shop_button("보상 받기")
+			var idx := i
+			b.pressed.connect(func():
+				GameState.claim_quest(idx)
+				_fill_daily())
+			h.add_child(b)
+	var bonus_row := HBoxContainer.new()
+	bonus_row.add_theme_constant_override("separation", 12)
+	_daily_box.add_child(bonus_row)
+	var bl := _ink_label("3개를 다 하면 선물 상자: %s" % GameData.reward_text(GameData.DAILY_BONUS), 20)
+	bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bonus_row.add_child(bl)
+	if GameState.quest_bonus_claimed:
+		bonus_row.add_child(_ink_label("받았어요 ✓", 22))
+	elif GameState.bonus_ready():
+		var b := _shop_button("선물 받기")
+		b.pressed.connect(func():
+			GameState.claim_bonus()
+			_fill_daily())
+		bonus_row.add_child(b)
 
 
 func _on_cook(id: String) -> void:

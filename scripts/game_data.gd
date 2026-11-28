@@ -221,3 +221,46 @@ static func season_of_month(month: int) -> String:
 	if month >= 9 and month <= 11:
 		return "autumn"
 	return "winter"
+
+
+# ---------- 하루 퀘스트와 출석 보상 [임시] ----------
+# 현실 날짜가 바뀌면 (자정) 새 퀘스트 3개가 나와요. 같은 날에는 모두 같은 퀘스트예요.
+# counts: 레벨 1, 4, 7 부터 쓰는 목표 수. coins/xp 는 목표 1개당 보상
+const DAILY_QUESTS := [
+	{"id": "harvest", "text": "작물 %d개 수확하기", "counts": [5, 10, 15], "coins": 4, "xp": 2, "level": 1},
+	{"id": "water", "text": "밭에 물 %d번 주기", "counts": [4, 8, 12], "coins": 3, "xp": 1, "level": 1},
+	{"id": "clear", "text": "잡초나 돌 %d개 치우기", "counts": [3, 5, 6], "coins": 5, "xp": 2, "level": 1},
+	{"id": "cook", "text": "요리 %d번 하기", "counts": [2, 3, 4], "coins": 10, "xp": 4, "level": 1},
+	{"id": "sell", "text": "공판장에 %d개 팔기", "counts": [5, 10, 15], "coins": 3, "xp": 1, "level": 1},
+	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 8, "xp": 3, "level": 1},
+	{"id": "plant", "text": "씨앗 %d개 심기", "counts": [5, 10, 15], "coins": 3, "xp": 1, "level": 1},
+	{"id": "request", "text": "거북 할아버지 부탁 %d번 들어주기", "counts": [1, 1, 2], "coins": 25, "xp": 8, "level": 2},
+	{"id": "egg", "text": "달걀 %d개 거두기", "counts": [2, 4, 6], "coins": 6, "xp": 2, "level": 3},
+	{"id": "milk", "text": "우유 %d개 거두기", "counts": [1, 2, 3], "coins": 12, "xp": 4, "level": 5},
+]
+const DAILY_COUNT := 3
+const DAILY_BONUS := {"coins": 50, "fertilizer": 1}  # 3개를 다 하면 받는 상자
+
+# 출석: 하루에 한 번 받아요. 7일을 다 받으면 다시 1일째부터. 빠진 날이 있어도 이어서 받아요.
+const ATTEND_REWARDS := [
+	{"coins": 20},
+	{"coins": 30},
+	{"fertilizer": 2},
+	{"coins": 50},
+	{"energy": 50},
+	{"coins": 80},
+	{"coins": 150, "fertilizer": 3},
+]
+
+
+static func reward_text(r: Dictionary) -> String:
+	var parts := []
+	if r.has("coins"):
+		parts.append("코인 %d" % r.coins)
+	if r.has("xp"):
+		parts.append("경험치 %d" % r.xp)
+	if r.has("fertilizer"):
+		parts.append("비료 %d" % r.fertilizer)
+	if r.has("energy"):
+		parts.append("에너지 %d" % r.energy)
+	return " + ".join(parts)

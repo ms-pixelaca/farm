@@ -758,6 +758,18 @@ def move_arrows(c):
 
 badge("icon_move", rgba("#ffd08a"), rgba("#f0a040"), move_arrows)
 
+
+def quest_paper(c):
+    """하루 할 일: 종이 위에 체크 표시 두 줄"""
+    c.rrect((26, 18, 70, 80), 6, rgba("#fffaf0"), rgba("#f0e2c4"))
+    for y in (36, 56):
+        c.line([(33, y), (38, y + 5), (46, y - 5)], rgba("#4caf50"), 4)
+        c.line([(51, y), (63, y)], rgba("#c8a878"), 3.5)
+    c.ellipse((58, 62, 80, 84), rgba("#ff8a70"), rgba("#e05a40"))
+
+
+badge("icon_quest", rgba("#ffe27a"), rgba("#f0b030"), quest_paper)
+
 wood = ((rgba("#e8b878"), rgba("#c8945a")), (rgba("#c8945a"), rgba("#a87440")), (rgba("#a87440"), rgba("#865830")))
 red = ((rgba("#ff8a70"), rgba("#e05a40")), (rgba("#d85a40"), rgba("#b04030")), (rgba("#c04a34"), rgba("#963828")))
 
