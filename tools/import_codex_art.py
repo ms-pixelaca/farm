@@ -111,6 +111,56 @@ otter_sheet("otter_walk_side.png", "otter_walk_side.png", 6)
 otter_sheet("otter_walk_back.png", "otter_walk_back.png", 6)
 otter_sheet("otter_hoe_front.png", "otter_hoe_front.png", 5)
 otter_sheet("otter_water_front.png", "otter_water_front.png", 6)
+otter_sheet("otter_plant_front.png", "otter_plant_front.png", 4)
+
+
+# ---------------- 거북 할아버지 ----------------
+# 해달과 같은 프레임(320x320, 2배)과 발 위치. 지팡이 끝은 발 위치 계산에서 빼요.
+TURTLE_HEIGHT = 122 * X2
+
+
+def turtle_feet_x(im, box):
+    x0, y0, x1, y1 = box
+    band = im.crop((x0, y1 - (y1 - y0) // 8, x1, y1)).getchannel("A").point(lambda v: 255 if v > 200 else 0)
+    w, h = band.size
+    cols = [band.crop((x, 0, x + 1, h)).getbbox() is not None for x in range(w)]
+    runs, start = [], None
+    for x, f in enumerate(cols + [False]):
+        if f and start is None:
+            start = x
+        elif not f and start is not None:
+            runs.append((start, x))
+            start = None
+    wide = [r for r in runs if r[1] - r[0] >= (x1 - x0) * 0.08] or runs
+    return x0 + (wide[0][0] + wide[-1][1]) / 2
+
+
+def turtle_sheet(src, out, count, scale=None):
+    im = load_clean(src)
+    runs = split_frames(im, count)
+    if scale is None:
+        bb0 = solid_bbox(im.crop((runs[0][0], 0, runs[0][1], im.size[1])))
+        scale = TURTLE_HEIGHT / (bb0[3] - bb0[1])
+    sheet = Image.new("RGBA", (OTTER_FRAME[0] * count, OTTER_FRAME[1]), (0, 0, 0, 0))
+    for i, (x0, x1) in enumerate(runs):
+        part = im.crop((x0, 0, x1, im.size[1]))
+        bb = solid_bbox(part)
+        f = place(part, *OTTER_FRAME, OTTER_ANCHOR, (turtle_feet_x(part, bb), bb[3]), scale)
+        sheet.paste(f, (i * OTTER_FRAME[0], 0))
+    sheet.save(OUT / out)
+    print(out, sheet.size, "frames", count)
+
+
+turtle_sheet("turtle_idle.png", "turtle_idle.png", 2)
+turtle_sheet("turtle_walk.png", "turtle_walk.png", 6)
+turtle_sheet("turtle_talk.png", "turtle_talk.png", 4)
+im = load_clean("turtle_portrait.png")
+pb = solid_bbox(im, 30)
+side = max(pb[2] - pb[0], pb[3] - pb[1])
+sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+sq.paste(im.crop(pb), ((side - (pb[2] - pb[0])) // 2, side - (pb[3] - pb[1])))
+sq.resize((512, 512), Image.LANCZOS).save(OUT / "turtle_portrait.png")
+print("turtle_portrait (512, 512)")
 
 # ---------------- 잔디 칸 ----------------
 # 위쪽 마름모가 정확히 256x128(2배) 이 되도록 맞추고, 옆면 두께는 원본 비율 그대로

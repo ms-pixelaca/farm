@@ -25,7 +25,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	_make_outer_decor()
 	GameState.tile_event.connect(_on_tile_event)
@@ -388,17 +388,18 @@ func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
 func _draw_turtle() -> void:
 	## 거북 할아버지: 해달과 같은 크기 프레임(320, 2배). 머리 위에 부탁한 물건 말풍선
 	var c: Vector2 = turtle.position
+	# 그림은 왼쪽 아래를 보고 있어요. 오른쪽으로 갈 때만 좌우 반전
 	var tex: Texture2D = _tex.turtle_idle
-	var frames := int(tex.get_width() / 320)
-	var frame := int(_time * 1.5) % frames
-	var sway := 0.0
-	var hop := 0.0
+	var fps := 1.5
 	if turtle.walking:
-		# 걷기 그림이 생기기 전까지: 뒤뚱뒤뚱 흔들며 걸어요
-		frame = int(_time * 4.0) % frames
-		sway = sin(_time * 7.0) * 0.06
-		hop = absf(sin(_time * 7.0)) * 3.0
-	draw_set_transform(c + Vector2(0, -hop), sway, Vector2(-1 if turtle.flip else 1, 1))
+		tex = _tex.turtle_walk
+		fps = 6.0
+	elif turtle.talking:
+		tex = _tex.turtle_talk
+		fps = 4.0
+	var frames := int(tex.get_width() / 320)
+	var frame := int(_time * fps) % frames
+	draw_set_transform(c, 0.0, Vector2(1 if turtle.flip else -1, 1))
 	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
 	draw_set_transform(Vector2.ZERO)
 	var bob := sin(_time * 3.0) * 4.0

@@ -580,10 +580,7 @@ func _build_guide(root: Control) -> void:
 	row.add_theme_constant_override("separation", 12)
 	_guide.add_child(row)
 	var face := TextureRect.new()
-	var atlas := AtlasTexture.new()
-	atlas.atlas = load("res://assets/art/turtle_idle.png")
-	atlas.region = Rect2(90, 40, 140, 130)
-	face.texture = atlas
+	face.texture = load("res://assets/art/turtle_portrait.png")
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	face.custom_minimum_size = Vector2(76, 76)
@@ -659,10 +656,7 @@ func _build_talk_window(root: Control) -> void:
 	row.add_theme_constant_override("separation", 18)
 	win.add_child(row)
 	var face := TextureRect.new()
-	var atlas := AtlasTexture.new()
-	atlas.atlas = load("res://assets/art/turtle_idle.png")
-	atlas.region = Rect2(40, 20, 240, 200)
-	face.texture = atlas
+	face.texture = load("res://assets/art/turtle_portrait.png")
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	face.custom_minimum_size = Vector2(150, 130)
