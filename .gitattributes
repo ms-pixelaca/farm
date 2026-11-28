@@ -1,0 +1,12 @@
+# 줄바꿈을 모든 컴퓨터에서 LF 로 맞춰요 (Godot 권장 설정).
+# Windows 에서 Godot 를 열면 .import 같은 파일의 줄바꿈만 바뀌어 "변경됨"으로 보이는 문제를 막아요.
+* text=auto eol=lf
+
+# 그림, 소리, 글꼴은 텍스트가 아니에요
+*.png binary
+*.jpg binary
+*.wav binary
+*.ogg binary
+*.ttf binary
+*.otf binary
+*.zip binary
