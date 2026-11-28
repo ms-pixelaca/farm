@@ -19,6 +19,20 @@ var _seed_buttons := {}
 var _speed_button: Button
 var _reset_button: Button
 var _reset_armed_time := 0.0
+var _levelup: Control
+var _levelup_title: Label
+var _levelup_text: Label
+var _levelup_time := 0.0
+var _intro: Control
+var _intro_text: Label
+var _intro_button: Button
+var _intro_page := 0
+
+const INTRO_PAGES := [
+	"바다에서 잘나가던 투자자 해달.\n조개 주식, 진주 펀드... 모든 게 순조로웠어요.",
+	"그런데 어느 날 큰 파도가 덮쳤고\n전 재산이 거품처럼 사라졌어요.",
+	"빈손으로 육지에 올라온 해달.\n작은 농장 하나에서 인생 2막을 시작해요!",
+]
 
 
 func _ready() -> void:
@@ -98,6 +112,9 @@ func _ready() -> void:
 
 	_build_bag_window(root)
 
+	_build_levelup(root)
+	_build_intro(root)
+	GameState.leveled_up.connect(_on_leveled_up)
 	GameState.message.connect(show_message)
 	show_message("칸을 누르거나, 방향키 + 스페이스로 농사를 지어요")
 
@@ -140,6 +157,11 @@ func _process(delta: float) -> void:
 		_reset_armed_time -= delta
 		if _reset_armed_time <= 0.0:
 			_reset_button.text = "처음부터"
+
+	if _levelup_time > 0.0:
+		_levelup_time -= delta
+		if _levelup_time <= 0.0:
+			_levelup.visible = false
 
 	if _toast_time > 0.0:
 		_toast_time -= delta
@@ -221,6 +243,118 @@ func _build_bag_window(root: Control) -> void:
 	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 
 
+func _build_levelup(root: Control) -> void:
+	## 레벨업 축하 창: 가운데에 크게 떴다가 2.5초 뒤 사라져요. 누르면 바로 닫혀요.
+	_levelup = PanelContainer.new()
+	var sb := _round_style(Color("#fff4dc"), Color("#ffc83c"), 8, 36)
+	sb.set_content_margin_all(28)
+	sb.shadow_color = Color(0, 0, 0, 0.25)
+	sb.shadow_size = 12
+	_levelup.add_theme_stylebox_override("panel", sb)
+	root.add_child(_levelup)
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_levelup.add_child(box)
+	var star := TextureRect.new()
+	star.texture = load("res://assets/art/icon_level.png")
+	star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	star.custom_minimum_size = Vector2(110, 110)
+	box.add_child(star)
+	_levelup_title = Label.new()
+	_levelup_title.add_theme_font_size_override("font_size", 48)
+	_levelup_title.add_theme_color_override("font_color", Color("#ffb020"))
+	_levelup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_levelup_title)
+	_levelup_text = Label.new()
+	_levelup_text.add_theme_color_override("font_color", INK)
+	_levelup_text.add_theme_constant_override("outline_size", 0)
+	_levelup_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_levelup_text.custom_minimum_size.x = 440
+	_levelup_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_levelup_text)
+	_levelup.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			_levelup.visible = false)
+	_levelup.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_levelup.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_levelup.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	_levelup.visible = false
+
+
+func _on_leveled_up(level: int, unlock_text: String) -> void:
+	_levelup_title.text = "레벨 업! Lv.%d" % level
+	var max_e := GameState.max_energy()
+	_levelup_text.text = "%s\n최대 에너지 %d, 에너지 가득!" % [unlock_text, max_e]
+	_levelup.visible = true
+	_levelup_time = 2.8
+	_levelup.pivot_offset = _levelup.size * 0.5
+	_levelup.scale = Vector2(0.6, 0.6)
+	var tw := create_tween()
+	tw.tween_property(_levelup, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _build_intro(root: Control) -> void:
+	## 처음 시작할 때 해달 이야기 (3장). 한 번 보면 다시 안 나와요.
+	_intro = ColorRect.new()
+	_intro.color = Color(0.1, 0.16, 0.22, 0.88)
+	root.add_child(_intro)
+	_intro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 24)
+	_intro.add_child(box)
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var otter := TextureRect.new()
+	var atlas := AtlasTexture.new()
+	atlas.atlas = load("res://assets/art/otter_idle_front.png")
+	atlas.region = Rect2(0, 0, 320, 320)
+	otter.texture = atlas
+	otter.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	otter.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	otter.custom_minimum_size = Vector2(240, 240)
+	box.add_child(otter)
+	_intro_text = Label.new()
+	_intro_text.add_theme_font_size_override("font_size", 32)
+	_intro_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_intro_text)
+	_intro_button = Button.new()
+	_intro_button.focus_mode = Control.FOCUS_NONE
+	_intro_button.custom_minimum_size = Vector2(260, 76)
+	_intro_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_intro_button.add_theme_font_size_override("font_size", 28)
+	var bs := _round_style(Color("#7cc650"), Color.WHITE, 5, 38)
+	for st in ["normal", "hover", "pressed"]:
+		_intro_button.add_theme_stylebox_override(st, bs)
+	_intro_button.pressed.connect(_next_intro_page)
+	box.add_child(_intro_button)
+	_intro.visible = not GameState.intro_seen
+	_intro_page = 0
+	_show_intro_page()
+
+
+func _show_intro_page() -> void:
+	_intro_text.text = INTRO_PAGES[_intro_page]
+	_intro_button.text = "시작하기!" if _intro_page == INTRO_PAGES.size() - 1 else "다음"
+
+
+func _next_intro_page() -> void:
+	Sfx.play("click")
+	_intro_page += 1
+	if _intro_page >= INTRO_PAGES.size():
+		_intro.visible = false
+		GameState.intro_seen = true
+		GameState.save_game()
+	else:
+		_show_intro_page()
+
+
+func show_intro() -> void:
+	_intro_page = 0
+	_show_intro_page()
+	_intro.visible = true
+
+
 func _set_bag_open(open: bool) -> void:
 	_bag_layer.visible = open
 
@@ -241,6 +375,7 @@ func _on_reset() -> void:
 		_reset_armed_time = 0.0
 		_reset_button.text = "처음부터"
 		GameState.reset_game()
+		show_intro()
 	else:
 		_reset_armed_time = 2.0
 		_reset_button.text = "한 번 더!"
@@ -325,6 +460,7 @@ func _round_button(parent: Control, icon_path: String, text: String) -> Button:
 	b.add_theme_font_size_override("font_size", 18)
 	b.custom_minimum_size = Vector2(120, 108)
 	b.focus_mode = Control.FOCUS_NONE  # 스페이스 키가 버튼을 누르지 않도록
+	b.pressed.connect(func(): Sfx.play("click"))
 	var empty := StyleBoxEmpty.new()
 	for st in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
 		b.add_theme_stylebox_override(st, empty)
@@ -343,6 +479,7 @@ func _seed_button(parent: Control, id: String) -> Button:
 	b.add_theme_font_size_override("font_size", 18)
 	b.custom_minimum_size = Vector2(170, 104)
 	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func(): Sfx.play("click"))
 	var normal := _round_style(Color(0.18, 0.12, 0.08, 0.55), Color(1, 1, 1, 0.85), 3, 22)
 	var picked := _round_style(Color(1.0, 0.72, 0.25, 0.95), Color.WHITE, 5, 22)
 	for sb in [normal, picked]:

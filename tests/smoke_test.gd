@@ -39,7 +39,7 @@ func _ready() -> void:
 
 	var rock = null
 	for p in gs.tiles:
-		if gs.tiles[p].obstacle == "rock":
+		if gs.tiles[p].obstacle == "rock" and p.x < gs.FARM_W:
 			rock = p
 			break
 	var e0: int = gs.energy
@@ -89,6 +89,13 @@ func _ready() -> void:
 	gs._last_tick_unix = Time.get_unix_time_from_system() - 600.0
 	gs._process(0.0)
 	check(absf(gs.total_seconds - before - 600.0) < 2.0, "꺼둔 10분이 반영됨")
+
+	# 확장 땅: 처음엔 잠겨 있고, Lv.4 가 되면 열려요
+	gs.reset_game()
+	var east := Vector2i(gs.FARM_W + 2, 8)
+	check(gs.tiles[east].ground == "locked" and gs.is_blocked(east), "확장 땅은 처음에 잠김")
+	gs.add_xp(200)
+	check(gs.level >= 4 and gs.tiles[east].ground != "locked" and not gs.is_blocked(gs.GATE_TILES[0]), "Lv.4 에 확장 땅과 숲길이 열림")
 
 	gs.reset_game()
 	gs.set_process(true)

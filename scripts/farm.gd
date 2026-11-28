@@ -12,6 +12,9 @@ var _outer_decor := {}  # 농장 바깥 칸 -> "tree" / "bush" / "weed" / "rock"
 
 const OUTER := 8  # 농장 바깥으로 몇 칸까지 풍경을 그릴지
 
+var _fx := []    # 효과: {"kind", "pos", "t", "text"}
+var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
+
 @onready var player = get_node("../Player")
 
 
@@ -22,6 +25,11 @@ func _ready() -> void:
 			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	_make_outer_decor()
+	GameState.tile_event.connect(_on_tile_event)
+
+
+func _on_tile_event(tile: Vector2i, kind: String, text: String) -> void:
+	_fx.append({"kind": kind, "pos": Iso.tile_center(tile), "t": 0.0, "text": text, "seed": randi()})
 
 
 func _make_outer_decor() -> void:
@@ -45,6 +53,9 @@ func _make_outer_decor() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	for f in _fx:
+		f.t += delta
+	_fx = _fx.filter(func(f): return f.t < 1.2)
 	queue_redraw()
 
 
@@ -95,6 +106,59 @@ func _draw() -> void:
 				_draw_player()
 			_:
 				_draw_tile_object(it[1])
+
+	# 4) 아직 열리지 않은 땅 위의 구름
+	for p in GameState.tiles:
+		if GameState.tiles[p].ground == "locked":
+			_draw_cloud(p)
+
+	# 5) 행동 효과와 떠오르는 글자
+	for f in _fx:
+		_draw_fx(f)
+
+
+func _draw_cloud(p: Vector2i) -> void:
+	var c := Iso.tile_center(p) + Vector2(0, -30)
+	var drift := sin(_time * 0.8 + p.x * 0.7 + p.y * 1.3) * 6.0
+	var h := (p.x * 13 + p.y * 7) % 5
+	for i in 4:
+		var off := Vector2((i - 1.5) * 34 + drift, sin(i * 2.1 + h) * 10 - (12 if i % 2 else 0))
+		draw_circle(c + off, 44.0 + h * 2, Color(1, 1, 1, 0.82))
+	draw_circle(c + Vector2(drift * 0.5, -26), 40.0, Color(1, 1, 1, 0.9))
+
+
+func _draw_fx(f: Dictionary) -> void:
+	var t: float = f.t
+	var a: float = clamp(1.0 - t / 1.2, 0.0, 1.0)
+	var c: Vector2 = f.pos
+	var rng := RandomNumberGenerator.new()
+	rng.seed = f.seed
+	match f.kind:
+		"clear":  # 흙먼지가 퍼져요
+			for i in 9:
+				var ang := rng.randf() * TAU
+				var d := 20.0 + t * 90.0 * rng.randf_range(0.6, 1.0)
+				var pos := c + Vector2(cos(ang) * d, sin(ang) * d * 0.5 - t * 30.0 - 20.0)
+				draw_circle(pos, (10.0 + t * 14.0) * rng.randf_range(0.7, 1.2), Color(0.85, 0.75, 0.6, 0.6 * a))
+		"water":  # 물방울이 튀어요
+			for i in 7:
+				var vx := rng.randf_range(-70, 70)
+				var vy := rng.randf_range(-160, -90)
+				var pos := c + Vector2(vx * t, vy * t + 260.0 * t * t - 20.0)
+				draw_circle(pos, 6.0, Color(0.45, 0.75, 1.0, a))
+		_:  # 심기, 수확: 반짝이가 올라가요
+			for i in 8:
+				var ang := rng.randf() * TAU
+				var d := 18.0 + t * 70.0
+				var pos := c + Vector2(cos(ang) * d, sin(ang) * d * 0.6 - t * 60.0 - 40.0)
+				var r := 6.0 * (1.0 - t * 0.5)
+				var col := Color(1.0, 0.92, 0.4, a)
+				draw_line(pos - Vector2(r, 0), pos + Vector2(r, 0), col, 3.0, true)
+				draw_line(pos - Vector2(0, r), pos + Vector2(0, r), col, 3.0, true)
+	if f.text != "":
+		var tp := c + Vector2(-80, -110 - t * 50.0)
+		draw_string_outline(_font, tp, f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, 30, 8, Color(0.29, 0.18, 0.13, a))
+		draw_string(_font, tp, f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, 30, Color(1.0, 0.95, 0.5, a))
 
 
 func _draw_ground(p: Vector2i) -> void:

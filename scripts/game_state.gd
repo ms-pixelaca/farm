@@ -3,13 +3,18 @@ extends Node
 ## project.godot 에서 자동 로드(Autoload)로 등록돼 있어서 어디서든 GameState 로 부를 수 있어요.
 
 signal message(text: String)
+signal tile_event(tile: Vector2i, kind: String, text: String)  # 효과용: clear/plant/water/harvest
+signal leveled_up(level: int, unlock_text: String)
 
 const GameData = preload("res://scripts/game_data.gd")
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 3  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
+const SAVE_VERSION := 4  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
 const AUTOSAVE_SECONDS := 10.0
 
-const MAP_W := 18
+const MAP_W := 30
+const FARM_W := 18          # 0~17 이 처음 농장, 18~ 은 확장 땅 (구름에 덮여 있음)
+const EXPAND_LEVEL := 4     # 이 레벨이 되면 확장 땅이 열려요
+const GATE_TILES := [Vector2i(17, 8), Vector2i(17, 9)]  # 확장 땅으로 가는 숲길
 const MAP_H := 18
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
 const FIELD_RECT := Rect2i(7, 7, 5, 4)
@@ -24,6 +29,7 @@ var inventory := {}        # 예: {"turnip": 3}
 var selected_seed := "turnip"
 var time_scale := 1.0      # 테스트용 빨리 감기 (1배 또는 60배)
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
+var intro_seen := false    # 처음 이야기 소개를 봤는지
 
 var _last_tick_unix := 0.0
 var _autosave_timer := 0.0
@@ -112,6 +118,7 @@ func max_energy() -> int:
 
 func try_spend(cost: int) -> bool:
 	if energy < cost:
+		Sfx.play("nope")
 		message.emit("에너지가 부족해요 (%d 필요). 요리를 하거나 조금 쉬어요." % cost)
 		return false
 	energy -= cost
@@ -124,7 +131,9 @@ func add_xp(amount: int) -> void:
 		level += 1
 		energy = max_energy()  # 레벨업 보상: 에너지 가득 + 최대치 증가
 		var unlock: String = GameData.LEVEL_UNLOCK_TEXT.get(level, "")
-		message.emit("레벨 업! Lv.%d  %s" % [level, unlock])
+		if level >= EXPAND_LEVEL:
+			open_expansion()
+		leveled_up.emit(level, unlock)
 
 
 func xp_progress() -> Vector2:
@@ -145,7 +154,7 @@ func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
 		return true
-	return t.ground in ["forest", "water", "house"] or t.obstacle != ""
+	return t.ground in ["forest", "water", "house", "locked"] or t.obstacle != ""
 
 
 func is_ready(t: Dictionary) -> bool:
@@ -157,12 +166,16 @@ func act_on_tile(p: Vector2i) -> void:
 	var t = tiles.get(p)
 	if t == null:
 		return
+	if t.ground == "locked":
+		message.emit("구름 너머 새 땅은 Lv.%d 이 되면 열려요" % EXPAND_LEVEL)
+		return
 	if t.obstacle != "":
 		var ob: Dictionary = GameData.OBSTACLES[t.obstacle]
 		if try_spend(ob.cost):
 			message.emit("%s 치움 (에너지 -%d)" % [ob.name, ob.cost])
 			t.obstacle = ""
 			t.ground = "soil"  # 치운 자리는 새 밭이 돼요
+			tile_event.emit(p, "clear", "+%d XP" % ob.xp)
 			add_xp(ob.xp)
 		return
 	if t.ground != "soil":
@@ -176,19 +189,21 @@ func act_on_tile(p: Vector2i) -> void:
 				t.crop = ""
 				t.elapsed = 0.0
 				t.watered = false
+				tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
 				add_xp(crop.xp)
 		elif not t.watered:
 			if try_spend(GameData.WATER_COST):
 				t.watered = true
+				tile_event.emit(p, "water", "+%d XP" % GameData.WATER_XP)
 				add_xp(GameData.WATER_XP)
 		else:
 			var left := int(ceil(crop.grow_seconds - t.elapsed))
 			message.emit("%s 자라는 중... %d분 %d초 남음" % [crop.name, left / 60, left % 60])
 		return
-	_plant(t)
+	_plant(t, p)
 
 
-func _plant(t: Dictionary) -> void:
+func _plant(t: Dictionary, p: Vector2i) -> void:
 	var crop: Dictionary = GameData.CROPS[selected_seed]
 	if level < crop.unlock_level:
 		message.emit("%s 씨앗은 Lv.%d 부터 심을 수 있어요" % [crop.name, crop.unlock_level])
@@ -204,6 +219,7 @@ func _plant(t: Dictionary) -> void:
 		t.elapsed = 0.0
 		t.watered = false
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
+		tile_event.emit(p, "plant", "+1 XP")
 		add_xp(1)
 
 
@@ -220,7 +236,23 @@ func cook(recipe_id: String) -> void:
 		inventory[item] -= r.needs[item]
 	energy = min(max_energy(), energy + r.energy)
 	message.emit("%s 냠냠! 에너지 +%d" % [r.name, r.energy])
+	Sfx.play("cook")
 	add_xp(r.xp)
+
+
+func open_expansion() -> void:
+	## 확장 땅을 열어요: 구름이 걷히고 숲 사이에 길이 생겨요.
+	var opened := false
+	for p in tiles:
+		if tiles[p].ground == "locked":
+			tiles[p].ground = "grass"
+			opened = true
+	for g in GATE_TILES:
+		if tiles.has(g) and tiles[g].ground == "forest":
+			tiles[g].ground = "path"
+			opened = true
+	if opened:
+		message.emit("동쪽 숲길이 열렸어요! 새 땅을 개척해 봐요")
 
 
 # ---------------- 새 게임 ----------------
@@ -234,14 +266,17 @@ func new_game() -> void:
 	inventory = {}
 	selected_seed = "turnip"
 	tiles = {}
+	intro_seen = false
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026  # 항상 같은 지도가 나오도록 고정
 	for y in MAP_H:
 		for x in MAP_W:
 			var p := Vector2i(x, y)
 			var ground := "grass"
-			if x == 0 or y == 0 or x == MAP_W - 1 or y == MAP_H - 1:
-				ground = "forest"  # 테두리는 숲 (지나갈 수 없음)
+			if x == 0 or y == 0 or x == MAP_W - 1 or y == MAP_H - 1 or x == FARM_W - 1:
+				ground = "forest"  # 테두리와 확장 땅 사이는 숲 (지나갈 수 없음)
+			elif x >= FARM_W:
+				ground = "locked"  # 확장 땅: 레벨이 오르면 열려요
 			elif HOUSE_RECT.has_point(p):
 				ground = "house"
 			elif FIELD_RECT.has_point(p):
@@ -249,10 +284,14 @@ func new_game() -> void:
 			elif (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10):
 				ground = "path"  # 집 문에서 밭까지 길
 			var obstacle := ""
-			if ground == "grass":
-				# 아래쪽과 오른쪽(개척 구역)은 장애물이 많고, 집 주변은 조금만
+			if ground == "grass" or ground == "locked":
+				# 확장 땅은 장애물이 빽빽, 아래쪽과 오른쪽은 많고, 집 주변은 조금만
 				var wild := y >= 12 or (x >= 13 and y >= 6)
-				var chance := 0.45 if wild else 0.05
+				var chance := 0.05
+				if ground == "locked":
+					chance = 0.6
+				elif wild:
+					chance = 0.45
 				if rng.randf() < chance:
 					var r := rng.randf()
 					obstacle = "weed" if r < 0.6 else ("stump" if r < 0.85 else "rock")
@@ -277,6 +316,7 @@ func save_game() -> void:
 		"level": level,
 		"inventory": inventory,
 		"selected_seed": selected_seed,
+		"intro_seen": intro_seen,
 		"tiles": tile_list,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -296,6 +336,7 @@ func load_game() -> bool:
 	xp = int(data.xp)
 	level = int(data.level)
 	selected_seed = str(data.selected_seed)
+	intro_seen = bool(data.get("intro_seen", false))
 	inventory = {}
 	for k in data.inventory:
 		inventory[k] = int(data.inventory[k])
