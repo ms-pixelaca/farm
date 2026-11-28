@@ -176,6 +176,28 @@ func _ready() -> void:
 		gs.tutorial_mark(id)
 	check(gs.tutorial_over and gs.tutorial_step().is_empty() and gs.coins == c1 + 30 and gs.turtle_met, "안내 완료: 30 코인")
 
+	# 날씨
+	gs.reset_game()
+	check(gs.current_weather() == "sunny", "첫날은 맑음")
+	var rain_day := -1
+	var snow_in_summer := false
+	var counts := {}
+	for dd in range(1, 360):
+		var w: String = gs.weather_of_day(dd)
+		counts[w] = counts.get(w, 0) + 1
+		if w == "rain" and rain_day < 0:
+			rain_day = dd
+		var m: int = ((dd + 60) % 360) / 30 + 1
+		if w == "snow" and m >= 6 and m <= 8:
+			snow_in_summer = true
+	check(rain_day > 0 and counts.get("snow", 0) > 0 and not snow_in_summer, "비와 눈이 오고, 여름엔 눈이 안 옴 %s" % str(counts))
+	check(gs.weather_of_day(rain_day) == gs.weather_of_day(rain_day), "같은 날은 같은 날씨")
+	gs.total_seconds = rain_day * 60.0 + 1.0
+	var wf := Vector2i(7, 7)
+	gs.tiles[wf].moisture = 0.0
+	gs._advance(1.0)
+	check(gs.tiles[wf].moisture >= 148.0, "비 오는 날은 밭이 저절로 젖음")
+
 	gs.reset_game()
 	gs.set_process(true)
 	print("FAILS: ", _fails)

@@ -9,6 +9,7 @@ var cursor_tile := Vector2i(-1, -1)
 var menu_tile := Vector2i(-1, -1)   # 선택지/상태 창이 열린 칸 (hud.gd 가 정해요)
 var _tex := {}
 var _time := 0.0
+var _season := "spring"  # 지금 계절 (매 프레임 GameState 에서 읽어요)
 var _outer_decor := {}  # 농장 바깥 칸 -> "tree" / "bush" / "weed" / "rock" / "stump"
 
 const OUTER := 8  # 농장 바깥으로 몇 칸까지 풍경을 그릴지
@@ -55,6 +56,7 @@ func _make_outer_decor() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_season = GameState.current_season()
 	for f in _fx:
 		f.t += delta
 	_fx = _fx.filter(func(f): return f.t < 1.2)
@@ -105,7 +107,7 @@ func _draw() -> void:
 			if GameState.tiles.has(p):
 				_draw_ground(p)
 			else:
-				_draw_tile_tex(_tex.tile_grass, p)
+				_draw_grass(_tex.tile_grass, p)
 
 	# 2) 선택한 칸 테두리. 밭을 놓는 중이면 놓을 수 있는 풀밭을 초록색으로 보여 줘요
 	if GameState.placing_field:
@@ -242,7 +244,40 @@ func _draw_ground(p: Vector2i) -> void:
 			tex = _tex.tile_water
 		_:
 			tex = _tex.tile_grass if (p.x * 7 + p.y * 13) % 3 else _tex.tile_grass2
+			_draw_grass(tex, p)
+			return
 	_draw_tile_tex(tex, p)
+
+
+func _draw_grass(tex: Texture2D, p: Vector2i) -> void:
+	## 잔디는 계절마다 색이 달라요. 겨울에는 눈이 덮여요
+	match _season:
+		"summer":
+			_draw_tile_tex(tex, p, Color(0.85, 1.0, 0.8))
+		"autumn":
+			_draw_tile_tex(tex, p, Color(1.15, 0.92, 0.55))
+		"winter":
+			_draw_tile_tex(tex, p, Color(0.85, 0.92, 0.95))
+			var c := Iso.tile_center(p)
+			var k := ((p.x * 13 + p.y * 7) % 5) * 0.03
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -32), c + Vector2(64, 0), c + Vector2(0, 32), c + Vector2(-64, 0)]),
+					Color(0.97, 0.99, 1.0, 0.82 - k))
+		_:
+			_draw_tile_tex(tex, p)
+
+
+func _season_tint(name: String) -> Color:
+	## 나무, 덤불, 풀의 계절 색
+	if not (name in ["pine", "round_tree", "bush", "weed_small", "weed_flower"]):
+		return Color.WHITE
+	match _season:
+		"summer":
+			return Color(0.85, 1.0, 0.82)
+		"autumn":
+			return Color(1.2, 0.85, 0.5) if name != "pine" else Color(1.0, 0.95, 0.8)
+		"winter":
+			return Color(0.8, 0.9, 0.95)
+	return Color.WHITE
 
 
 func _draw_tile_tex(tex: Texture2D, p: Vector2i, tint := Color.WHITE) -> void:
@@ -347,7 +382,7 @@ func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
 	var tex: Texture2D = _tex[name]
 	var size := tex.get_size() * 0.5 * scale
 	# 프레임 바닥에서 12px 위가 물건의 밑동 -> 칸 중심보다 12px 아래에 오게
-	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24 * scale), size), false)
+	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24 * scale), size), false, _season_tint(name))
 
 
 func _draw_turtle() -> void:

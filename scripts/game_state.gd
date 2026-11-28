@@ -5,6 +5,7 @@ extends Node
 signal message(text: String)
 signal tile_event(tile: Vector2i, kind: String, text: String)  # 효과용: clear/plant/water/harvest
 signal leveled_up(level: int, unlock_text: String)
+signal day_changed(day: int)  # 하루가 지나면 (날씨, 계절 알림용)
 signal open_tile_menu(tile: Vector2i)
 signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
@@ -80,7 +81,16 @@ func _notification(what: int) -> void:
 # ---------------- 시간 ----------------
 
 func _advance(seconds: float) -> void:
+	var day_before := day_index()
 	total_seconds += seconds
+	if day_index() != day_before:
+		day_changed.emit(day_index())
+
+	# 비 오는 날은 밭이 저절로 촉촉해져요
+	if current_weather() == "rain":
+		for t in tiles.values():
+			if t.ground == "soil":
+				t.moisture = GameData.WATER_LASTS
 
 	# 에너지 자동 충전
 	var max_e := max_energy()
@@ -127,6 +137,28 @@ func date_info() -> Dictionary:
 
 func current_season() -> String:
 	return date_info().season
+
+
+func weather_of_day(d: int) -> String:
+	## 그날의 날씨. 같은 날은 언제 봐도 같은 날씨예요 (날짜로 정해져요)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = d * 7919 + 2026
+	var r := rng.randf()
+	var start_offset := (GameData.START_MONTH - 1) * GameData.DAYS_PER_MONTH
+	var month := ((d + start_offset) % 360) / GameData.DAYS_PER_MONTH + 1
+	var season := GameData.season_of_month(month)
+	var ch: Array = GameData.WEATHER_CHANCE[season]
+	if d == 0:
+		return "sunny"  # 첫날은 맑게
+	if r < ch[0]:
+		return "snow" if season == "winter" else "rain"
+	if r < ch[0] + ch[1]:
+		return "cloudy"
+	return "sunny"
+
+
+func current_weather() -> String:
+	return weather_of_day(day_index())
 
 
 func temperature() -> int:

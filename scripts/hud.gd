@@ -61,6 +61,12 @@ func _ready() -> void:
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	# 비, 눈 효과 (모든 UI 보다 뒤)
+	var weather := Control.new()
+	weather.set_script(load("res://scripts/weather_fx.gd"))
+	root.add_child(weather)
+	weather.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	# ----- 왼쪽 위: 레벨, 에너지 -----
 	var stats := VBoxContainer.new()
 	stats.position = Vector2(16, 14)
@@ -147,12 +153,14 @@ func _ready() -> void:
 	_build_intro(root)
 	GameState.leveled_up.connect(_on_leveled_up)
 	GameState.message.connect(show_message)
+	GameState.day_changed.connect(_on_day_changed)
 	show_message("밭을 누르면 할 일을 고를 수 있어요")
 
 
 func _process(delta: float) -> void:
 	var d := GameState.date_info()
-	_date_label.text = "%d년차 · %s · %d월 %d일" % [d.year, GameData.SEASON_NAMES[d.season], d.month, d.day]
+	_date_label.text = "%d년차 · %s · %d월 %d일 · %s %d°C" % [d.year, GameData.SEASON_NAMES[d.season], d.month, d.day,
+			GameData.WEATHER_NAMES[GameState.current_weather()], GameState.temperature()]
 
 	var xpp := GameState.xp_progress()
 	if xpp.y == 0:
@@ -1149,6 +1157,20 @@ func _close_button() -> Button:
 
 func _set_bag_open(open: bool) -> void:
 	_bag_layer.visible = open
+
+
+func _on_day_changed(day: int) -> void:
+	## 계절이 바뀌거나 비, 눈이 오기 시작하면 알려 줘요
+	var d := GameState.date_info()
+	var w := GameState.current_weather()
+	if d.day == 1 and d.month in [3, 6, 9, 12]:
+		var hint := {"spring": "순무, 감자를 심을 때예요", "summer": "감자, 호박이 잘 자라요",
+				"autumn": "순무, 호박을 심어 봐요", "winter": "추워서 작물이 천천히 자라요"}
+		show_message("%s이 왔어요! %s" % [GameData.SEASON_NAMES[d.season], hint[d.season]])
+	elif w == "rain" and GameState.weather_of_day(day - 1) != "rain":
+		show_message("비가 와요! 밭이 저절로 촉촉해져요")
+	elif w == "snow" and GameState.weather_of_day(day - 1) != "snow":
+		show_message("눈이 와요!")
 
 
 func show_message(text: String) -> void:

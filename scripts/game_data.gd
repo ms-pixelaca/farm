@@ -55,6 +55,13 @@ const NUTRIENT_LOW := 30           # 영양분이 이보다 적으면
 const NUTRIENT_LOW_SPEED := 0.6    # 이 속도로 자라요
 const FERTILIZER_AMOUNT := 50      # 비료 하나로 영양분 +50
 
+# ---------- 날씨 [임시] ----------
+# 하루마다 날씨가 정해져요. 비 오는 날은 밭이 저절로 젖어요.
+const WEATHER_CHANCE := {  # 계절별 [비(겨울은 눈) 확률, 흐림 확률]
+	"spring": [0.25, 0.2], "summer": [0.35, 0.15], "autumn": [0.2, 0.25], "winter": [0.4, 0.25],
+}
+const WEATHER_NAMES := {"sunny": "맑음", "cloudy": "흐림", "rain": "비", "snow": "눈"}
+
 # ---------- 코인과 상점 [임시] ----------
 const START_COINS := 50
 const FIELD_PRICE := 20            # 밭 1칸
