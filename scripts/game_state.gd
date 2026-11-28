@@ -7,6 +7,7 @@ signal tile_event(tile: Vector2i, kind: String, text: String)  # 효과용: clea
 signal leveled_up(level: int, unlock_text: String)
 signal day_changed(day: int)  # 하루가 지나면 (날씨, 계절 알림용)
 signal open_tile_menu(tile: Vector2i)
+signal free_cooked(result: Dictionary)  # 마음대로 요리가 끝났을 때 (화면에 결과 카드)
 signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
 const GameData = preload("res://scripts/game_data.gd")
@@ -54,6 +55,8 @@ var tutorial_over := false # 안내를 다 마쳤거나 건너뛰었는지
 var story_chapter := 0     # 지금 이야기 장 (GameData.STORY 의 번호). 끝까지 가면 STORY.size()
 var story_seen := false    # 지금 장의 장면을 봤는지 (봐야 목표를 세기 시작해요)
 var story_have := 0        # 지금 장 목표를 얼마나 했는지
+var skills_seen := {}       # 요리 기술을 배울 때 장면을 봤는지 {"steam": true}
+var discovered := {}        # 마음대로 요리로 찾은 숨은 레시피 {"steamed_egg": true}
 var festival_id := ""      # 점수를 모으고 있는 축제 ("<년>-<월>"). 새 축제가 열리면 점수가 처음부터
 var festival_points := 0
 var festival_claimed := 0  # 받은 보상 단계 수
@@ -1138,11 +1141,112 @@ func _give(r: Dictionary) -> void:
 
 # ---------------- 요리 ----------------
 
+func knows_skill(id: String) -> bool:
+	return level >= int(GameData.SKILLS[id].level)
+
+
+func recipe_known(recipe_id: String) -> bool:
+	## 목록에 보이는 레시피인지 (숨은 레시피는 찾아야 보여요)
+	return not GameData.RECIPES[recipe_id].get("secret", false) or discovered.get(recipe_id, false)
+
+
+func skill_scene_pending() -> String:
+	## 아직 장면을 안 본 새 요리 기술 ("" = 없음). 굽기는 처음부터 알아요
+	if not intro_seen or not tutorial_over:
+		return ""
+	for id in GameData.SKILL_ORDER:
+		if int(GameData.SKILLS[id].level) > 1 and knows_skill(id) and not skills_seen.get(id, false):
+			return id
+	return ""
+
+
+func skill_mark_seen(id: String) -> void:
+	skills_seen[id] = true
+	save_game()
+
+
+# ---------------- 마음대로 요리: 아는 기술 + 재료 1개 ----------------
+
+func free_ingredients() -> Array:
+	return GameData.CROP_ORDER + GameData.PRODUCT_ORDER
+
+
+func free_match(skill: String, item: String) -> String:
+	## 이 기술 + 재료가 바로 되는 레시피와 같으면 그 레시피 (아니면 "")
+	for id in GameData.RECIPE_ORDER:
+		var r: Dictionary = GameData.RECIPES[id]
+		if r.skill == skill and r.seconds <= 0.0 and r.needs.size() == 1 and int(r.needs.get(item, 0)) == 1:
+			return id
+	return ""
+
+
+func free_dish(skill: String, item: String) -> Dictionary:
+	## {"name": "수박 찜", "energy": 45, "recipe": ""}. recipe 가 있으면 진짜 레시피 요리가 나와요
+	var rid := free_match(skill, item)
+	if rid != "" and level >= int(GameData.RECIPES[rid].unlock_level):
+		var r: Dictionary = GameData.RECIPES[rid]
+		var shown: bool = recipe_known(rid)
+		return {"name": r.name if shown else "???", "energy": int(r.energy), "recipe": rid}
+	var sk: Dictionary = GameData.SKILLS[skill]
+	var price: float = GameData.CROPS[item].sell if GameData.CROPS.has(item) else GameData.PRODUCTS[item].sell
+	return {"name": "%s %s" % [GameData.item_name(item), sk.suffix], "energy": int(round(3 + price * float(sk.mult))), "recipe": ""}
+
+
+func can_free_cook(skill: String, item: String) -> String:
+	if not GameData.SKILLS.has(skill) or not knows_skill(skill):
+		return "아직 그 기술을 몰라요"
+	if inventory.get(item, 0) <= 0:
+		return "%s 가 없어요" % GameData.item_name(item)
+	if free_dish(skill, item).recipe == "" and energy >= max_energy():
+		return "배가 불러서 더는 못 먹겠어요"
+	return ""
+
+
+func free_cook(skill: String, item: String) -> Dictionary:
+	## 마음대로 요리. 레시피와 맞으면 그 요리를 가방에, 아니면 그 자리에서 먹어요. 결과를 돌려줘요 (실패하면 빈 사전)
+	var why := can_free_cook(skill, item)
+	if why != "":
+		Sfx.play("nope")
+		message.emit(why)
+		return {}
+	var d := free_dish(skill, item)
+	inventory[item] -= 1
+	Sfx.play("cook")
+	quest_event("cook")
+	if d.recipe != "":
+		var rid: String = d.recipe
+		var r: Dictionary = GameData.RECIPES[rid]
+		inventory[rid] = inventory.get(rid, 0) + 1
+		quest_event("cook_" + rid)
+		d.name = r.name
+		if r.get("secret", false) and not discovered.get(rid, false):
+			discovered[rid] = true
+			d["new"] = true
+			message.emit("새 레시피 발견! %s (경험치 +%d)" % [r.name, r.xp + 10])
+			add_xp(r.xp + 10)
+		else:
+			message.emit("%s 완성! 가방에 넣었어요" % r.name)
+			add_xp(r.xp)
+		return d
+	energy = mini(max_energy(), energy + int(d.energy))
+	quest_event("eat")
+	d["talk"] = GameData.FREE_COOK_TALK[randi() % GameData.FREE_COOK_TALK.size()]
+	message.emit("%s 냠냠! 에너지 +%d" % [d.name, d.energy])
+	return d
+
+
 func can_cook(recipe_id: String) -> String:
-	## 요리할 수 있으면 "", 아니면 안 되는 이유
+	## 요리할 수 있으면 "", 아니면 안 되는 이유. "free:<기술>:<재료>" 는 마음대로 요리
+	if recipe_id.begins_with("free:"):
+		var parts := recipe_id.split(":")
+		return can_free_cook(parts[1], parts[2])
 	var r: Dictionary = GameData.RECIPES[recipe_id]
+	if not recipe_known(recipe_id):
+		return "아직 모르는 레시피예요"
 	if level < r.unlock_level:
 		return "Lv.%d 부터 만들 수 있어요" % r.unlock_level
+	if not knows_skill(r.skill):
+		return "%s 를 배워야 해요 (Lv.%d)" % [GameData.SKILLS[r.skill].name, GameData.SKILLS[r.skill].level]
 	for item in r.needs:
 		if inventory.get(item, 0) < r.needs[item]:
 			return "%s %d개가 필요해요" % [GameData.item_name(item), r.needs[item]]
@@ -1152,6 +1256,12 @@ func can_cook(recipe_id: String) -> String:
 
 
 func cook(recipe_id: String) -> bool:
+	if recipe_id.begins_with("free:"):
+		var parts := recipe_id.split(":")
+		var res := free_cook(parts[1], parts[2])
+		if not res.is_empty():
+			free_cooked.emit(res)
+		return not res.is_empty()
 	var r: Dictionary = GameData.RECIPES[recipe_id]
 	var why := can_cook(recipe_id)
 	if why != "":
@@ -1284,6 +1394,8 @@ func new_game() -> void:
 	story_chapter = 0
 	story_seen = false
 	story_have = 0
+	skills_seen = {}
+	discovered = {}
 	festival_id = ""
 	festival_points = 0
 	festival_claimed = 0
@@ -1521,6 +1633,8 @@ func save_game() -> void:
 		"story_chapter": story_chapter,
 		"story_seen": story_seen,
 		"story_have": story_have,
+		"skills_seen": skills_seen,
+		"discovered": discovered,
 		"festival_id": festival_id,
 		"festival_points": festival_points,
 		"festival_claimed": festival_claimed,
@@ -1567,6 +1681,18 @@ func load_game() -> bool:
 	story_chapter = clampi(int(data.get("story_chapter", 0)), 0, GameData.STORY.size())
 	story_seen = bool(data.get("story_seen", false))
 	story_have = int(data.get("story_have", 0))
+	skills_seen = {}
+	if data.has("skills_seen"):
+		for k in data.skills_seen:
+			skills_seen[k] = bool(data.skills_seen[k])
+	else:
+		for k in GameData.SKILL_ORDER:  # 예전 저장: 이미 아는 기술 장면은 건너뛰어요
+			if level >= int(GameData.SKILLS[k].level):
+				skills_seen[k] = true
+	discovered = {}
+	for k in data.get("discovered", {}):
+		if GameData.RECIPES.has(k):
+			discovered[k] = true
 	festival_id = str(data.get("festival_id", ""))
 	festival_points = int(data.get("festival_points", 0))
 	festival_claimed = int(data.get("festival_claimed", 0))

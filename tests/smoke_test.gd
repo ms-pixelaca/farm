@@ -206,7 +206,7 @@ func _ready() -> void:
 
 	# 레벨 해금표
 	var u2: Array = gs.GameData.level_unlocks(2)
-	check("감자 씨앗" in u2 and "요리: 찐 감자" in u2 and "상점에서 비료 사기" in u2 and "밭 9칸까지" in u2, "Lv2 해금표 %s" % str(u2))
+	check("감자 씨앗" in u2 and "요리 기술: 끓이기" in u2 and "요리: 순무 수프" in u2 and "상점에서 비료 사기" in u2 and "밭 9칸까지" in u2, "Lv2 해금표 %s" % str(u2))
 	check("동쪽 숲길 너머 새 땅" in gs.GameData.level_unlocks(4), "Lv4 에 새 땅")
 	gs.reset_game()
 	gs.coins = 100
@@ -419,6 +419,35 @@ func _ready() -> void:
 	check(gs.raccoon_sold_count("energy_candy") == 0 and gs.raccoon_buy_left() == GameData.RACCOON_BUY_LIMIT, "다음 방문엔 다시 채워짐")
 	gs.level = 2
 	check(not gs.raccoon_here(), "Lv.3 전에는 안 옴")
+
+	# 요리 기술과 마음대로 요리
+	gs.level = 2
+	gs.inventory["potato"] = 3
+	gs.inventory["watermelon"] = 2
+	check(gs.knows_skill("boil") and not gs.knows_skill("steam"), "Lv2: 끓이기는 알고 찌기는 몰라요")
+	check(gs.can_cook("steamed_potato") != "", "찌기를 모르면 찐 감자 못 함")
+	check(gs.can_free_cook("steam", "potato") != "", "모르는 기술로는 마음대로 요리 못 함")
+	gs.energy = 10
+	var wd: Dictionary = gs.free_dish("grill", "watermelon")
+	check(wd.name == "수박 구이" and wd.recipe == "" and wd.energy > 0, "수박 구이")
+	var wres: Dictionary = gs.free_cook("grill", "watermelon")
+	check(not wres.is_empty() and gs.energy == 10 + int(wd.energy) and gs.inventory.watermelon == 1, "마음대로 요리는 바로 먹어요")
+	gs.energy = gs.max_energy()
+	check(gs.can_free_cook("grill", "watermelon") != "", "배부르면 못 먹어요")
+	check(gs.can_cook("baked_potato") != "", "숨은 레시피는 찾기 전엔 못 만듦")
+	var xp0: int = gs.xp
+	var bres: Dictionary = gs.free_cook("grill", "potato")
+	check(bres.get("new", false) and gs.discovered.get("baked_potato", false) and gs.inventory.get("baked_potato", 0) == 1 and gs.xp > xp0, "굽기 + 감자 = 통감자구이 발견")
+	check(gs.can_cook("baked_potato") == "" and gs.cook("baked_potato"), "찾은 레시피는 목록에서 만들 수 있음")
+	gs.inventory["egg"] = 1
+	gs.level = 3
+	check(gs.skill_scene_pending() == "boil", "새 기술 장면이 기다림")
+	gs.skill_mark_seen("boil")
+	check(gs.skill_scene_pending() == "steam", "다음 기술 장면")
+	check(gs.cook("free:steam:egg") and gs.discovered.get("steamed_egg", false), "free: 로 요리하면 찜 발견")
+	gs.save_game()
+	gs.load_game()
+	check(gs.discovered.get("baked_potato", false) and gs.skills_seen.get("boil", false), "발견한 레시피와 기술 장면이 저장됨")
 
 	gs.reset_game()
 	gs.set_process(true)

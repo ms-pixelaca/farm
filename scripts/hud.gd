@@ -22,6 +22,16 @@ var _coin_label: Label
 var _shop_layer: Control
 var _kitchen_layer: Control
 var _kitchen_rows := {}
+var _free_skill := "grill"   # 마음대로 요리에서 고른 기술
+var _free_item := ""          # 고른 재료
+var _free_box: VBoxContainer  # 마음대로 요리 판 (기술, 재료, 미리 보기)
+var _recipe_scroll: Control
+var _free_tab := false
+var _tab_recipe: Button
+var _tab_free: Button
+var _result_layer: Control    # 마음대로 요리 결과 카드
+var _result_box: VBoxContainer
+var _story_skill := ""        # 지금 보여 주는 장면이 요리 기술 장면이면 그 기술
 var _market_layer: Control
 var _talk_layer: Control
 var _talk_text: Label
@@ -238,6 +248,7 @@ func _ready() -> void:
 	_build_daily_window(root)
 	_build_settings_window(root)
 	_build_festival_window(root)
+	_build_result_window(root)
 	_build_raccoon_window(root)
 	_build_talk_window(root)
 	_build_guide(root)
@@ -790,14 +801,27 @@ func _story_face_texture(who: String) -> Texture2D:
 
 
 func _maybe_show_story() -> void:
-	if _story.visible or not GameState.story_scene_pending():
+	if _story.visible or (not GameState.story_scene_pending() and GameState.skill_scene_pending() == ""):
 		return
 	if _intro.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
 			or _home_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
-			or GameState.placing_deco != "":
+			or GameState.placing_deco != "" or _result_layer.visible:
 		return
-	show_story()
+	var sk := GameState.skill_scene_pending()
+	if sk != "":
+		show_skill_scene(sk)
+	else:
+		show_story()
+
+
+func show_skill_scene(id: String) -> void:
+	_story_skill = id
+	_story_lines = GameData.SKILLS[id].learn
+	_story_page = 0
+	_story_title.text = "새 요리 기술: %s" % GameData.SKILLS[id].name
+	_show_story_page()
+	_story.visible = true
 
 
 func show_story() -> void:
@@ -805,6 +829,7 @@ func show_story() -> void:
 	var c := GameState.story_current()
 	if c.is_empty():
 		return
+	_story_skill = ""
 	_story_lines = c.scene
 	_story_page = 0
 	_story_title.text = "이야기 %d장 · %s" % [GameState.story_chapter + 1, c.title]
@@ -817,7 +842,8 @@ func _show_story_page() -> void:
 	_story_face.texture = _story_face_texture(line[0])
 	_story_name.text = GameData.SPEAKER_NAMES.get(line[0], "")
 	_story_text.text = line[1]
-	_story_button.text = "목표 확인!" if _story_page == _story_lines.size() - 1 else "다음"
+	var last := _story_page == _story_lines.size() - 1
+	_story_button.text = ("배웠다!" if _story_skill != "" else "목표 확인!") if last else "다음"
 
 
 func _next_story_page() -> void:
@@ -825,6 +851,12 @@ func _next_story_page() -> void:
 	_story_page += 1
 	if _story_page >= _story_lines.size():
 		_story.visible = false
+		if _story_skill != "":
+			var sk: Dictionary = GameData.SKILLS[_story_skill]
+			GameState.skill_mark_seen(_story_skill)
+			_story_skill = ""
+			show_message("%s 를 배웠어요! 부엌의 '마음대로 요리'에서 아무 재료나 %s 해 봐요" % [sk.name, sk.name])
+			return
 		var first := not GameState.story_seen
 		GameState.story_mark_seen()
 		if first:
@@ -1376,7 +1408,7 @@ func _build_guide(root: Control) -> void:
 
 
 func _update_guide(delta: float) -> void:
-	var busy := _intro.visible or _story.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	var busy := _intro.visible or _story.visible or _result_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():
@@ -1550,13 +1582,23 @@ func _build_kitchen_window(root: Control) -> void:
 	right.add_theme_constant_override("separation", 6)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_child(right)
-	_shop_section(left, "요리하기 (바로 되는 요리는 조금, 오래 끓이는 요리는 많이 채워요)")
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 10)
+	left.add_child(tabs)
+	_tab_recipe = _shop_button("레시피 요리")
+	_tab_recipe.custom_minimum_size.x = 180
+	_tab_recipe.pressed.connect(func(): _set_free_tab(false))
+	tabs.add_child(_tab_recipe)
+	_tab_free = _shop_button("마음대로 요리")
+	_tab_free.custom_minimum_size.x = 180
+	_tab_free.pressed.connect(func(): _set_free_tab(true))
+	tabs.add_child(_tab_free)
 	_shop_section(right, "먹기")
 	# 요리가 많아서 목록은 위아래로 밀어서 봐요
 	var lists := []
 	for col in [left, right]:
 		var sc := ScrollContainer.new()
-		sc.custom_minimum_size.y = 470
+		sc.custom_minimum_size.y = 470 if col == right else 444
 		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		col.add_child(sc)
 		var inner := VBoxContainer.new()
@@ -1564,6 +1606,13 @@ func _build_kitchen_window(root: Control) -> void:
 		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sc.add_child(inner)
 		lists.append(inner)
+		if col == left:
+			_recipe_scroll = sc
+	_free_box = VBoxContainer.new()
+	_free_box.add_theme_constant_override("separation", 8)
+	_free_box.custom_minimum_size.y = 444
+	_free_box.visible = false
+	left.add_child(_free_box)
 	left = lists[0]
 	right = lists[1]
 	var none := _ink_label("아직 만든 요리가 없어요", 20)
@@ -1580,6 +1629,7 @@ func _build_kitchen_window(root: Control) -> void:
 		_kitchen_rows["eat_btn_" + id] = eat.button
 		_kitchen_rows["eat_line_" + id] = eat.line
 		_kitchen_rows["cook_line_" + id] = row.line
+	_set_free_tab(false)
 
 
 func _update_kitchen() -> void:
@@ -1599,8 +1649,11 @@ func _update_kitchen() -> void:
 			needs.append("%s %d" % [GameData.item_name(item), r.needs[item]])
 		var time := "바로" if r.seconds <= 0.0 else "%d분" % int(r.seconds / 60.0)
 		var why := GameState.can_cook(id)
-		var line2 := "%s · %s · 에너지 +%d" % [", ".join(needs), time, r.energy]
-		if GameState.level < r.unlock_level:
+		var sk: Dictionary = GameData.SKILLS[r.skill]
+		var line2 := "%s · %s · %s · 에너지 +%d" % [sk.name, ", ".join(needs), time, r.energy]
+		if not GameState.knows_skill(r.skill):
+			line2 = "%s 배우면 (Lv.%d) · %s" % [sk.name, sk.level, line2]
+		elif GameState.level < r.unlock_level:
 			line2 = "Lv.%d 해금 · %s" % [r.unlock_level, line2]
 		_shop_rows["cook_" + id].text = "%s\n%s" % [r.name, line2]
 		_kitchen_rows["cook_btn_" + id].modulate.a = 1.0 if why == "" else 0.5
@@ -1610,8 +1663,185 @@ func _update_kitchen() -> void:
 		_kitchen_rows["eat_line_" + id].visible = have > 0  # 가진 요리만 보여요
 		any_food = any_food or have > 0
 		# 아직 먼 요리는 숨겨요 (다음 레벨 것까지만 보여요)
-		_kitchen_rows["cook_line_" + id].visible = r.unlock_level <= GameState.level + 1
+		_kitchen_rows["cook_line_" + id].visible = r.unlock_level <= GameState.level + 1 and GameState.recipe_known(id)
 	_kitchen_rows.eat_none.visible = not any_food
+	if _free_tab and _free_sig() != _free_box.get_meta("sig", ""):
+		_fill_free()
+
+
+# ---------- 마음대로 요리 ----------
+
+func _set_free_tab(on: bool) -> void:
+	_free_tab = on
+	_recipe_scroll.visible = not on
+	_free_box.visible = on
+	for b in [_tab_recipe, _tab_free]:
+		var sel: bool = (b == _tab_free) == on
+		var st := _round_style(Color("#7cc650") if sel else Color("#c8b89a"), Color.WHITE, 3, 26)
+		b.add_theme_stylebox_override("normal", st)
+		b.add_theme_stylebox_override("hover", st)
+	if on:
+		_fill_free()
+
+
+func _free_sig() -> String:
+	var inv := []
+	for id in GameState.free_ingredients():
+		inv.append(GameState.inventory.get(id, 0))
+	return "%s|%s|%d|%s|%s|%s" % [_free_skill, _free_item, GameState.level, str(inv), GameState.energy >= GameState.max_energy(),
+			str(GameState.discovered)]
+
+
+func _dish_picture(skill: String, item: String, size: float) -> Control:
+	## 기술 그릇 그림 위에 재료 아이콘을 얹은 그림 (요리마다 그림을 따로 안 그려도 돼요)
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(size, size)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bowl := TextureRect.new()
+	bowl.texture = load("res://assets/art/dish_%s.png" % skill)
+	bowl.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bowl.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	bowl.size = Vector2(size, size)
+	c.add_child(bowl)
+	if item != "":
+		var ic := TextureRect.new()
+		ic.texture = load("res://assets/art/item_%s.png" % item)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.size = Vector2(size * 0.5, size * 0.5)
+		ic.position = Vector2(size * 0.25, size * 0.12)
+		c.add_child(ic)
+	return c
+
+
+func _fill_free() -> void:
+	_free_box.set_meta("sig", _free_sig())
+	for c in _free_box.get_children():
+		c.queue_free()
+	if not GameState.knows_skill(_free_skill):
+		_free_skill = "grill"
+	_free_box.add_child(_ink_label("아는 기술 하나와 재료 하나로 아무거나 만들어 바로 먹어요. 레시피보다 에너지는 적어요", 17))
+	# ----- 기술 -----
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_free_box.add_child(row)
+	for id in GameData.SKILL_ORDER:
+		var sk: Dictionary = GameData.SKILLS[id]
+		var known := GameState.knows_skill(id)
+		var b := _shop_button(sk.name if known else "Lv.%d" % sk.level)
+		b.custom_minimum_size.x = 100
+		var sel: bool = id == _free_skill
+		var st := _round_style(Color("#ffb020") if sel else (Color("#7cc650") if known else Color("#c8b89a")), Color.WHITE, 3, 26)
+		b.add_theme_stylebox_override("normal", st)
+		b.add_theme_stylebox_override("hover", st)
+		b.disabled = not known
+		var sid: String = id
+		b.pressed.connect(func():
+			_free_skill = sid
+			_fill_free())
+		row.add_child(b)
+	# ----- 재료 -----
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	_free_box.add_child(grid)
+	var any := false
+	for id in GameState.free_ingredients():
+		var have: int = GameState.inventory.get(id, 0)
+		if have <= 0:
+			continue
+		any = true
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.icon = load("res://assets/art/item_%s.png" % id)
+		b.expand_icon = true
+		b.text = "x%d" % have
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.add_theme_font_size_override("font_size", 16)
+		b.add_theme_color_override("font_color", INK)
+		b.custom_minimum_size = Vector2(86, 86)
+		var st := _round_style(Color("#ffe7a8") if id == _free_item else Color("#f3ead6"), Color("#ffb020") if id == _free_item else Color(0, 0, 0, 0), 3, 14)
+		for k in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(k, st)
+		var iid: String = id
+		b.pressed.connect(func():
+			Sfx.play("click")
+			_free_item = iid
+			_fill_free())
+		grid.add_child(b)
+	if not any:
+		_free_box.add_child(_ink_label("재료가 없어요. 작물을 거두거나 달걀, 우유를 모아 와요", 18))
+		return
+	if GameState.inventory.get(_free_item, 0) <= 0:
+		_free_item = ""
+	# ----- 미리 보기 -----
+	var prev := HBoxContainer.new()
+	prev.add_theme_constant_override("separation", 14)
+	_free_box.add_child(prev)
+	if _free_item == "":
+		prev.add_child(_dish_picture(_free_skill, "", 96))
+		prev.add_child(_ink_label("재료를 골라요", 22))
+		return
+	var d := GameState.free_dish(_free_skill, _free_item)
+	prev.add_child(_dish_picture(_free_skill, _free_item, 96))
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prev.add_child(col)
+	col.add_child(_ink_label(d.name, 24))
+	col.add_child(_ink_label("레시피 요리가 될 것 같아요! (가방에 넣어요)" if d.recipe != "" else "바로 먹어요 · 에너지 +%d" % d.energy, 18))
+	var go := _shop_button("만들기" if d.recipe != "" else "만들어 먹기")
+	go.custom_minimum_size.x = 150
+	var sk2 := _free_skill
+	var it2 := _free_item
+	go.pressed.connect(func(): _on_cook("free:%s:%s" % [sk2, it2]))
+	prev.add_child(go)
+
+
+func _build_result_window(root: Control) -> void:
+	var p := _popup(root, "마음대로 요리", 560)
+	_result_layer = p[0]
+	_result_box = VBoxContainer.new()
+	_result_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_result_box.add_theme_constant_override("separation", 10)
+	p[1].add_child(_result_box)
+	GameState.free_cooked.connect(_show_free_result)
+
+
+func _show_free_result(d: Dictionary) -> void:
+	for c in _result_box.get_children():
+		c.queue_free()
+	var pic: Control
+	if d.recipe != "":
+		var t := TextureRect.new()
+		t.texture = load("res://assets/art/item_%s.png" % d.recipe)
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		t.custom_minimum_size = Vector2(150, 150)
+		pic = t
+	else:
+		pic = _dish_picture(_free_skill, _free_item, 150)
+	pic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_result_box.add_child(pic)
+	var title := _ink_label(("새 레시피 발견! " if d.get("new", false) else "") + d.name, 30)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_box.add_child(title)
+	var info := "가방에 넣었어요. 이제 레시피 목록에서도 만들 수 있어요" if d.get("new", false) \
+			else ("가방에 넣었어요" if d.recipe != "" else "에너지 +%d" % d.energy)
+	var il := _ink_label(info, 20)
+	il.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_box.add_child(il)
+	if d.has("talk"):
+		var tl := _ink_label("해달: \"%s\"" % d.talk, 22)
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_result_box.add_child(tl)
+	var ok := _shop_button("좋아!")
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok.pressed.connect(func(): _result_layer.visible = false)
+	_result_box.add_child(ok)
+	_result_layer.visible = true
 
 
 func _set_shop_open(open: bool) -> void:

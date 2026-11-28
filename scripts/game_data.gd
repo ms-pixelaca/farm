@@ -116,8 +116,11 @@ static func level_unlocks(lv: int) -> Array:
 	for id in CROP_ORDER:
 		if CROPS[id].unlock_level == lv:
 			out.append("%s 씨앗" % CROPS[id].name)
+	for id in SKILL_ORDER:
+		if SKILLS[id].level == lv:
+			out.append("요리 기술: %s" % SKILLS[id].name)
 	for id in RECIPE_ORDER:
-		if RECIPES[id].unlock_level == lv:
+		if RECIPES[id].unlock_level == lv and not RECIPES[id].get("secret", false):
 			out.append("요리: %s" % RECIPES[id].name)
 	if lv == FERTILIZER_LEVEL:
 		out.append("상점에서 비료 사기")
@@ -140,25 +143,59 @@ static func level_unlocks(lv: int) -> Array:
 # 야외 부엌(화덕)에서 만들어요. seconds 0 = 바로 완성. 오래 걸리는 요리일수록 에너지를 많이 채워요.
 # 다 된 요리는 가방에 들어가고, 부엌 창이나 가방에서 먹으면 에너지가 차요.
 const RECIPES := {
-	"roast_turnip": {"name": "구운 순무", "needs": {"turnip": 1}, "seconds": 0.0, "energy": 8, "xp": 1, "unlock_level": 1, "color": "#f0e0f0"},
-	"turnip_soup": {"name": "순무 수프", "needs": {"turnip": 3}, "seconds": 60.0, "energy": 35, "xp": 5, "unlock_level": 1, "color": "#f4f0d8"},
-	"steamed_potato": {"name": "찐 감자", "needs": {"potato": 1}, "seconds": 0.0, "energy": 12, "xp": 2, "unlock_level": 2, "color": "#f0d890"},
-	"potato_stew": {"name": "감자 스튜", "needs": {"potato": 2, "turnip": 1}, "seconds": 180.0, "energy": 60, "xp": 10, "unlock_level": 2, "color": "#d89050"},
-	"pumpkin_porridge": {"name": "호박죽", "needs": {"pumpkin": 1}, "seconds": 300.0, "energy": 80, "xp": 15, "unlock_level": 3, "color": "#ffb030"},
-	"fried_egg": {"name": "달걀 프라이", "needs": {"egg": 1}, "seconds": 0.0, "energy": 15, "xp": 3, "unlock_level": 3, "color": "#fff4c0"},
-	"potato_gratin": {"name": "감자 그라탕", "needs": {"potato": 2, "milk": 1}, "seconds": 120.0, "energy": 70, "xp": 12, "unlock_level": 5, "color": "#f8d890"},
-	"pumpkin_pudding": {"name": "호박 푸딩", "needs": {"pumpkin": 1, "egg": 1, "milk": 1}, "seconds": 240.0, "energy": 110, "xp": 20, "unlock_level": 5, "color": "#ffc060"},
+	"roast_turnip": {"name": "구운 순무", "skill": "grill", "needs": {"turnip": 1}, "seconds": 0.0, "energy": 8, "xp": 1, "unlock_level": 1, "color": "#f0e0f0"},
+	"turnip_soup": {"name": "순무 수프", "skill": "boil", "needs": {"turnip": 3}, "seconds": 60.0, "energy": 35, "xp": 5, "unlock_level": 2, "color": "#f4f0d8"},
+	"steamed_potato": {"name": "찐 감자", "skill": "steam", "needs": {"potato": 1}, "seconds": 0.0, "energy": 12, "xp": 2, "unlock_level": 3, "color": "#f0d890"},
+	"potato_stew": {"name": "감자 스튜", "skill": "boil", "needs": {"potato": 2, "turnip": 1}, "seconds": 180.0, "energy": 60, "xp": 10, "unlock_level": 2, "color": "#d89050"},
+	"pumpkin_porridge": {"name": "호박죽", "skill": "boil", "needs": {"pumpkin": 1}, "seconds": 300.0, "energy": 80, "xp": 15, "unlock_level": 3, "color": "#ffb030"},
+	"fried_egg": {"name": "달걀 프라이", "skill": "grill", "needs": {"egg": 1}, "seconds": 0.0, "energy": 15, "xp": 3, "unlock_level": 3, "color": "#fff4c0"},
+	"potato_gratin": {"name": "감자 그라탕", "skill": "bake", "needs": {"potato": 2, "milk": 1}, "seconds": 120.0, "energy": 70, "xp": 12, "unlock_level": 5, "color": "#f8d890"},
+	"pumpkin_pudding": {"name": "호박 푸딩", "skill": "steam", "needs": {"pumpkin": 1, "egg": 1, "milk": 1}, "seconds": 240.0, "energy": 110, "xp": 20, "unlock_level": 5, "color": "#ffc060"},
 	# Lv6~10 작물 요리 [임시]
-	"grilled_corn": {"name": "군옥수수", "needs": {"corn": 1}, "seconds": 0.0, "energy": 25, "xp": 4, "unlock_level": 6, "color": "#ffd040"},
-	"corn_soup": {"name": "옥수수 수프", "needs": {"corn": 2, "milk": 1}, "seconds": 180.0, "energy": 90, "xp": 18, "unlock_level": 6, "color": "#ffe080"},
-	"strawberry_milk": {"name": "딸기 우유", "needs": {"strawberry": 1, "milk": 1}, "seconds": 0.0, "energy": 35, "xp": 6, "unlock_level": 7, "color": "#ffc0d0"},
-	"strawberry_cake": {"name": "딸기 케이크", "needs": {"strawberry": 2, "egg": 2, "milk": 1}, "seconds": 300.0, "energy": 140, "xp": 28, "unlock_level": 7, "color": "#fff0f0"},
-	"watermelon_punch": {"name": "수박 화채", "needs": {"watermelon": 1, "milk": 1}, "seconds": 60.0, "energy": 80, "xp": 14, "unlock_level": 8, "color": "#ff8080"},
-	"kimchi": {"name": "김치", "needs": {"cabbage": 2, "turnip": 1}, "seconds": 240.0, "energy": 110, "xp": 22, "unlock_level": 9, "color": "#e85a30"},
-	"ginseng_porridge": {"name": "인삼 보양죽", "needs": {"ginseng": 1, "pumpkin": 1, "egg": 1}, "seconds": 360.0, "energy": 180, "xp": 40, "unlock_level": 10, "color": "#f4ead0"},
+	"grilled_corn": {"name": "군옥수수", "skill": "grill", "needs": {"corn": 1}, "seconds": 0.0, "energy": 25, "xp": 4, "unlock_level": 6, "color": "#ffd040"},
+	"corn_soup": {"name": "옥수수 수프", "skill": "boil", "needs": {"corn": 2, "milk": 1}, "seconds": 180.0, "energy": 90, "xp": 18, "unlock_level": 6, "color": "#ffe080"},
+	"strawberry_milk": {"name": "딸기 우유", "skill": "mix", "needs": {"strawberry": 1, "milk": 1}, "seconds": 0.0, "energy": 35, "xp": 6, "unlock_level": 7, "color": "#ffc0d0"},
+	"strawberry_cake": {"name": "딸기 케이크", "skill": "bake", "needs": {"strawberry": 2, "egg": 2, "milk": 1}, "seconds": 300.0, "energy": 140, "xp": 28, "unlock_level": 7, "color": "#fff0f0"},
+	"watermelon_punch": {"name": "수박 화채", "skill": "mix", "needs": {"watermelon": 1, "milk": 1}, "seconds": 60.0, "energy": 80, "xp": 14, "unlock_level": 8, "color": "#ff8080"},
+	"kimchi": {"name": "김치", "skill": "mix", "needs": {"cabbage": 2, "turnip": 1}, "seconds": 240.0, "energy": 110, "xp": 22, "unlock_level": 9, "color": "#e85a30"},
+	# 숨은 레시피: 마음대로 요리에서 우연히 찾으면 목록에 생겨요
+	"baked_potato": {"name": "통감자구이", "skill": "grill", "needs": {"potato": 1}, "seconds": 0.0, "energy": 14, "xp": 3, "unlock_level": 2, "color": "#e0a860", "secret": true},
+	"steamed_egg": {"name": "달걀찜", "skill": "steam", "needs": {"egg": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 3, "color": "#ffe8a0", "secret": true},
+	"steamed_pumpkin": {"name": "단호박찜", "skill": "steam", "needs": {"pumpkin": 1}, "seconds": 0.0, "energy": 40, "xp": 6, "unlock_level": 3, "color": "#ffa030", "secret": true},
+	"ginseng_porridge": {"name": "인삼 보양죽", "skill": "boil", "needs": {"ginseng": 1, "pumpkin": 1, "egg": 1}, "seconds": 360.0, "energy": 180, "xp": 40, "unlock_level": 10, "color": "#f4ead0"},
 }
 const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "fried_egg", "potato_gratin", "pumpkin_pudding",
-		"grilled_corn", "corn_soup", "strawberry_milk", "strawberry_cake", "watermelon_punch", "kimchi", "ginseng_porridge"]
+		"grilled_corn", "corn_soup", "strawberry_milk", "strawberry_cake", "watermelon_punch", "kimchi", "ginseng_porridge",
+		"baked_potato", "steamed_egg", "steamed_pumpkin"]
+
+# ---------- 요리 기술 ----------
+# 바다에서 온 해달은 요리를 몰라요. 레벨이 오르면 기술을 하나씩 배워요. 레시피는 그 기술을 알아야 만들 수 있어요.
+# 마음대로 요리: 아는 기술 + 재료 1개로 아무거나 만들어 바로 먹어요 ("수박 찜"). 에너지는 재료 값 x mult 로 적게.
+const SKILLS := {
+	"grill": {"name": "굽기", "level": 1, "suffix": "구이", "mult": 0.30, "learn": [
+		["otter", "바다에선 다 날로 먹었는데... 불에 구우면 냄새가 이렇게 좋구나!"],
+		["turtle", "허허, 굽기부터 배웠으니 반은 요리사일세."]]},
+	"boil": {"name": "끓이기", "level": 2, "suffix": "탕", "mult": 0.35, "learn": [
+		["turtle", "냄비에 물을 붓고 끓이면 국이 된다네. 바닷물은 말고!"],
+		["otter", "아, 바닷물 넣으려고 했는데... 끓이기, 배웠어요!"]]},
+	"steam": {"name": "찌기", "level": 3, "suffix": "찜", "mult": 0.35, "learn": [
+		["turtle", "찜통에 올려 김으로 익히는 걸세. 촉촉하게 익는다네."],
+		["otter", "김으로 익힌다니... 사우나 같은 거네요? 뭐든 쪄 볼래요!"]]},
+	"bake": {"name": "오븐 굽기", "level": 5, "suffix": "오븐구이", "mult": 0.40, "learn": [
+		["otter", "부엌에 오븐이 생겼어요! 빵도 케이크도 만들 수 있대요."],
+		["turtle", "오븐은 기다림의 요리일세. 투자처럼 말이야. 허허."]]},
+	"mix": {"name": "섞기", "level": 7, "suffix": "무침", "mult": 0.30, "learn": [
+		["turtle", "이것저것 잘 섞으면 새 맛이 난다네. 김치도 화채도 섞기에서 나오지."],
+		["otter", "섞는 건 자신 있어요. 포트폴리오도 섞었었거든요... 다 망했지만."]]},
+}
+const SKILL_ORDER := ["grill", "boil", "steam", "bake", "mix"]
+const FREE_COOK_TALK := [
+	"...물컹해. 근데 나쁘지 않은데?",
+	"이게 무슨 맛이지? 일단 배는 불러.",
+	"할아버지한테는 비밀로 해야겠다.",
+	"요리책에는 없겠지만... 내 입엔 맞아!",
+	"음... 다음엔 레시피대로 해 볼까.",
+]
 
 
 # ---------- 동물 [임시] ----------
@@ -190,7 +227,7 @@ const TURTLE_HELLO := [
 const TURTLE_REQUESTS := [
 	{"level": 1, "needs": {"turnip": 3}, "coins": 30, "xp": 10, "talk": "순무 3개만 가져다주겠나? 국 끓일 때 넣으면 그만이거든."},
 	{"level": 1, "needs": {"turnip": 5}, "coins": 50, "xp": 15, "talk": "손주들이 놀러 온다네. 순무 5개면 넉넉하겠어."},
-	{"level": 1, "needs": {"turnip_soup": 1}, "coins": 60, "xp": 20, "talk": "요즘 입맛이 없구먼. 따끈한 순무 수프 한 그릇이 생각나네."},
+	{"level": 2, "needs": {"turnip_soup": 1}, "coins": 60, "xp": 20, "talk": "요즘 입맛이 없구먼. 따끈한 순무 수프 한 그릇이 생각나네."},
 	{"level": 2, "needs": {"potato": 3}, "coins": 80, "xp": 20, "talk": "감자 3개 부탁하네. 찐 감자는 등딱지까지 따뜻해지거든."},
 	{"level": 3, "needs": {"pumpkin": 2}, "coins": 150, "xp": 30, "talk": "가을 잔치에 쓸 호박 2개가 필요하다네."},
 	{"level": 2, "needs": {"potato_stew": 1}, "coins": 120, "xp": 30, "talk": "감자 스튜를 먹어 본 지가 오래야. 한 그릇 끓여 주겠나?"},

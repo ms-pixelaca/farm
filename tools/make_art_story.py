@@ -79,7 +79,8 @@ for i, bob in enumerate((0, 4)):
     c.shadow(160, 296, 64, 14, alpha=90)
     raccoon(c, -bob)
     sheet.paste(c.final(), (i * 320, 0))
-sheet.save(OUT / "raccoon_idle.png")
+if "raccoon_idle" not in _ns["FROM_CODEX"]:
+    sheet.save(OUT / "raccoon_idle.png")
 
 # 얼굴 그림 (256 크기로 그려서 512 로 저장)
 c = Canvas(256, 256)
@@ -153,3 +154,46 @@ for (x1, y1) in ((26, 8), (70, 8), (26, 52), (70, 52)):
 c.dot(48, 30, 4, rgba("#6a4a2a"))
 c.save("deco_windmill")
 print("story art done")
+
+
+# ----- 요리 기술 그릇 (96x96 -> 192 저장). 그 위에 재료 아이콘을 얹어서 "수박 찜" 같은 요리를 보여 줘요 -----
+c = Canvas(96, 96)  # 굽기: 석쇠 접시
+c.shadow(48, 80, 38, 8)
+c.ellipse((8, 52, 88, 84), rgba("#f4f0e8"), rgba("#d8d0c4"), width=2.5)
+for x in (24, 36, 48, 60, 72):
+    c.line([(x - 6, 74), (x + 6, 58)], rgba("#6a4a2a"), 2.5)
+c.save("dish_grill")
+
+c = Canvas(96, 96)  # 끓이기: 냄비
+c.shadow(48, 84, 40, 8)
+c.rrect((14, 50, 82, 84), 10, rgba("#e85a4a"), rgba("#b83a2a"), width=2.5)
+c.ellipse((10, 42, 86, 60), rgba("#f8e0a0"), rgba("#e8c070"), width=2.5, shine=False)
+c.rrect((2, 54, 16, 62), 3, rgba("#5a4a3a"), shine=False, width=2)
+c.rrect((80, 54, 94, 62), 3, rgba("#5a4a3a"), shine=False, width=2)
+c.save("dish_boil")
+
+c = Canvas(96, 96)  # 찌기: 대나무 찜통
+c.shadow(48, 84, 40, 8)
+c.rrect((12, 50, 84, 84), 8, rgba("#e8c890"), rgba("#c09858"), width=2.5)
+for y in (60, 72):
+    c.line([(14, y), (82, y)], rgba("#a07840"), 2)
+c.ellipse((12, 42, 84, 58), rgba("#f4e4c0"), rgba("#e0c890"), width=2.5, shine=False)
+for x, y in ((30, 30), (48, 22), (66, 30)):
+    c.line([(x, y + 10), (x - 3, y), (x + 3, y - 8)], (255, 255, 255, 200), 3)
+c.save("dish_steam")
+
+c = Canvas(96, 96)  # 오븐 굽기: 오븐 접시
+c.shadow(48, 84, 40, 8)
+c.rrect((8, 54, 88, 82), 8, rgba("#ffffff"), rgba("#dde4ea"), width=2.5)
+c.rrect((14, 50, 82, 64), 5, rgba("#f0b860"), rgba("#d08830"), width=2, shine=False)
+c.rrect((0, 60, 12, 70), 4, rgba("#e85a4a"), shine=False, width=2)
+c.rrect((84, 60, 96, 70), 4, rgba("#e85a4a"), shine=False, width=2)
+c.save("dish_bake")
+
+c = Canvas(96, 96)  # 섞기: 큰 그릇과 거품기
+c.shadow(48, 84, 36, 8)
+c.line([(70, 70), (84, 18)], rgba("#a0a8b0"), 4)
+c.ellipse((10, 46, 86, 86), rgba("#9ad0f0"), rgba("#5aa0d0"), width=2.5)
+c.ellipse((14, 44, 82, 60), rgba("#fff4e0"), rgba("#f0dcc0"), width=2, shine=False)
+c.save("dish_mix")
+print("dishes done")
