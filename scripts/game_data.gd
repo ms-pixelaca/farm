@@ -148,8 +148,17 @@ const RECIPES := {
 	"fried_egg": {"name": "달걀 프라이", "needs": {"egg": 1}, "seconds": 0.0, "energy": 15, "xp": 3, "unlock_level": 3, "color": "#fff4c0"},
 	"potato_gratin": {"name": "감자 그라탕", "needs": {"potato": 2, "milk": 1}, "seconds": 120.0, "energy": 70, "xp": 12, "unlock_level": 5, "color": "#f8d890"},
 	"pumpkin_pudding": {"name": "호박 푸딩", "needs": {"pumpkin": 1, "egg": 1, "milk": 1}, "seconds": 240.0, "energy": 110, "xp": 20, "unlock_level": 5, "color": "#ffc060"},
+	# Lv6~10 작물 요리 [임시]
+	"grilled_corn": {"name": "군옥수수", "needs": {"corn": 1}, "seconds": 0.0, "energy": 25, "xp": 4, "unlock_level": 6, "color": "#ffd040"},
+	"corn_soup": {"name": "옥수수 수프", "needs": {"corn": 2, "milk": 1}, "seconds": 180.0, "energy": 90, "xp": 18, "unlock_level": 6, "color": "#ffe080"},
+	"strawberry_milk": {"name": "딸기 우유", "needs": {"strawberry": 1, "milk": 1}, "seconds": 0.0, "energy": 35, "xp": 6, "unlock_level": 7, "color": "#ffc0d0"},
+	"strawberry_cake": {"name": "딸기 케이크", "needs": {"strawberry": 2, "egg": 2, "milk": 1}, "seconds": 300.0, "energy": 140, "xp": 28, "unlock_level": 7, "color": "#fff0f0"},
+	"watermelon_punch": {"name": "수박 화채", "needs": {"watermelon": 1, "milk": 1}, "seconds": 60.0, "energy": 80, "xp": 14, "unlock_level": 8, "color": "#ff8080"},
+	"kimchi": {"name": "김치", "needs": {"cabbage": 2, "turnip": 1}, "seconds": 240.0, "energy": 110, "xp": 22, "unlock_level": 9, "color": "#e85a30"},
+	"ginseng_porridge": {"name": "인삼 보양죽", "needs": {"ginseng": 1, "pumpkin": 1, "egg": 1}, "seconds": 360.0, "energy": 180, "xp": 40, "unlock_level": 10, "color": "#f4ead0"},
 }
-const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "fried_egg", "potato_gratin", "pumpkin_pudding"]
+const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "fried_egg", "potato_gratin", "pumpkin_pudding",
+		"grilled_corn", "corn_soup", "strawberry_milk", "strawberry_cake", "watermelon_punch", "kimchi", "ginseng_porridge"]
 
 
 # ---------- 동물 [임시] ----------
@@ -185,6 +194,10 @@ const TURTLE_REQUESTS := [
 	{"level": 2, "needs": {"potato": 3}, "coins": 80, "xp": 20, "talk": "감자 3개 부탁하네. 찐 감자는 등딱지까지 따뜻해지거든."},
 	{"level": 3, "needs": {"pumpkin": 2}, "coins": 150, "xp": 30, "talk": "가을 잔치에 쓸 호박 2개가 필요하다네."},
 	{"level": 2, "needs": {"potato_stew": 1}, "coins": 120, "xp": 30, "talk": "감자 스튜를 먹어 본 지가 오래야. 한 그릇 끓여 주겠나?"},
+	{"level": 6, "needs": {"corn_soup": 1}, "coins": 250, "xp": 40, "talk": "옥수수 수프가 그렇게 달고 고소하다던데. 한 그릇 맛보고 싶구먼."},
+	{"level": 7, "needs": {"strawberry_cake": 1}, "coins": 350, "xp": 50, "talk": "손녀 생일이라네. 딸기 케이크를 하나 부탁해도 되겠나?"},
+	{"level": 9, "needs": {"kimchi": 1}, "coins": 450, "xp": 70, "talk": "김장철이 왔구먼. 자네 배추로 담근 김치 맛 좀 보세."},
+	{"level": 10, "needs": {"ginseng_porridge": 1}, "coins": 600, "xp": 90, "talk": "요즘 등딱지가 시리다네. 인삼 보양죽 한 그릇이면 백 년은 더 살겠어."},
 ]
 
 

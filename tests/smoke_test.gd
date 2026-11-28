@@ -268,6 +268,20 @@ func _ready() -> void:
 	gs.load_game()
 	check(gs.animals.size() == 2 and gs.animals[1].kind == "cow", "동물이 저장됨")
 
+	# 새 작물 요리
+	check(gs.cook("corn_soup") == false, "Lv5 에는 옥수수 수프를 못 만듦")
+	gs.add_xp(gs.GameData.LEVEL_XP[5])
+	gs.inventory["corn"] = 2
+	gs.inventory["milk"] = 1
+	gs.cooking = {"recipe": "", "left": 0.0}
+	check(gs.cook("corn_soup") and gs.cooking.recipe == "corn_soup" and gs.inventory.corn == 0, "Lv6 옥수수 수프 화덕에 올리기")
+	gs._advance(181.0)
+	gs.collect_cooking()
+	check(gs.inventory.get("corn_soup", 0) == 1, "옥수수 수프 완성")
+	for id in gs.GameData.RECIPE_ORDER:
+		for item in gs.GameData.RECIPES[id].needs:
+			check(gs.GameData.item_name(item) != item, "요리 재료 이름 있음: %s" % item)
+
 	# 새 기능 안내
 	gs.intro_seen = true
 	gs.tutorial_over = true

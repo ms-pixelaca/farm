@@ -1054,6 +1054,23 @@ func _build_kitchen_window(root: Control) -> void:
 	cols.add_child(right)
 	_shop_section(left, "요리하기 (바로 되는 요리는 조금, 오래 끓이는 요리는 많이 채워요)")
 	_shop_section(right, "먹기")
+	# 요리가 많아서 목록은 위아래로 밀어서 봐요
+	var lists := []
+	for col in [left, right]:
+		var sc := ScrollContainer.new()
+		sc.custom_minimum_size.y = 470
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		col.add_child(sc)
+		var inner := VBoxContainer.new()
+		inner.add_theme_constant_override("separation", 6)
+		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(inner)
+		lists.append(inner)
+	left = lists[0]
+	right = lists[1]
+	var none := _ink_label("아직 만든 요리가 없어요", 20)
+	right.add_child(none)
+	_kitchen_rows["eat_none"] = none
 	for id in GameData.RECIPE_ORDER:
 		var row := _shop_row(left, "item_" + id, "cook_" + id)
 		row.button.text = "요리"
@@ -1063,6 +1080,8 @@ func _build_kitchen_window(root: Control) -> void:
 		eat.button.text = "먹기"
 		eat.button.pressed.connect(func(): GameState.eat(id))
 		_kitchen_rows["eat_btn_" + id] = eat.button
+		_kitchen_rows["eat_line_" + id] = eat.line
+		_kitchen_rows["cook_line_" + id] = row.line
 
 
 func _update_kitchen() -> void:
@@ -1074,6 +1093,7 @@ func _update_kitchen() -> void:
 		_kitchen_rows.pot.text = "화덕: %s 끓는 중... %d분 %d초 남음" % [GameData.RECIPES[ck.recipe].name, left / 60, left % 60]
 	else:
 		_kitchen_rows.pot.text = "화덕: %s 완성! 화덕을 누르면 꺼내요" % GameData.RECIPES[ck.recipe].name
+	var any_food := false
 	for id in GameData.RECIPE_ORDER:
 		var r: Dictionary = GameData.RECIPES[id]
 		var needs := []
@@ -1089,6 +1109,11 @@ func _update_kitchen() -> void:
 		var have: int = GameState.inventory.get(id, 0)
 		_shop_rows["eat_" + id].text = "%s x%d\n에너지 +%d" % [r.name, have, r.energy]
 		_kitchen_rows["eat_btn_" + id].modulate.a = 1.0 if have > 0 else 0.5
+		_kitchen_rows["eat_line_" + id].visible = have > 0  # 가진 요리만 보여요
+		any_food = any_food or have > 0
+		# 아직 먼 요리는 숨겨요 (다음 레벨 것까지만 보여요)
+		_kitchen_rows["cook_line_" + id].visible = r.unlock_level <= GameState.level + 1
+	_kitchen_rows.eat_none.visible = not any_food
 
 
 func _set_shop_open(open: bool) -> void:
