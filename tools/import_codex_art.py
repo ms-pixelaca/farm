@@ -383,3 +383,60 @@ b.resize((80 * X2, 92 * X2), Image.LANCZOS).save(OUT / "bubble.png")
 d = last[10]
 d.resize((40 * X2, 48 * X2), Image.LANCZOS).save(OUT / "drop.png")
 print("sheet6 done")
+
+
+# ---------------- 8차: 닭장, 축사, 닭, 젖소, 달걀, 우유, 새 요리 (크림색 배경 한 장) ----------------
+def remove_flat_bg(path):
+    """가장자리에서 이어진 밝고 무채색인 배경(그림자 포함)을 투명하게 해요."""
+    from collections import deque
+    rgb = Image.open(path).convert("RGB")
+    w, h = rgb.size
+    px = rgb.load()
+    def bgish(x, y):
+        r, g, b = px[x, y]
+        return (r + g + b) / 3 > 150 and max(r, g, b) - min(r, g, b) < 50
+    seen = bytearray(w * h)
+    q = deque([(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for y in range(h) for x in (0, w - 1)])
+    while q:
+        x, y = q.popleft()
+        i = y * w + x
+        if seen[i] or not bgish(x, y):
+            continue
+        seen[i] = 1
+        if x > 0: q.append((x - 1, y))
+        if x < w - 1: q.append((x + 1, y))
+        if y > 0: q.append((x, y - 1))
+        if y < h - 1: q.append((x, y + 1))
+    out = rgb.convert("RGBA")
+    op = out.load()
+    for y in range(h):
+        for x in range(w):
+            if seen[y * w + x]:
+                op[x, y] = (0, 0, 0, 0)
+    return out
+
+
+def fit_bottom(part, fw, fh, target_w, target_h, anchor):
+    """part 를 target 크기 안에 맞추고, 밑변 가운데를 anchor 에 둬요."""
+    s = min(target_w / part.size[0], target_h / part.size[1])
+    return place(part, fw, fh, anchor, (part.size[0] / 2, part.size[1]), s)
+
+
+sheet8 = remove_flat_bg(SRC / "sheet8_animals_buildings.png")
+r1 = cut_row(sheet8, 60, 400, 2, thr=200)
+r2 = cut_row(sheet8, 400, 620, 6, thr=200)
+r3 = cut_row(sheet8, 620, 900, 8, thr=200)
+r4 = cut_row(sheet8, 920, 1130, 6, thr=200)
+# 건물: 화면 크기(1배) 닭장 128x160, 축사 176x200. 그림 밑변이 칸 중심 30px 아래에 와요 (_draw_building: 프레임 바닥 = 칸 중심 + 34)
+fit_bottom(r1[0], 128 * X2, 160 * X2, 120 * X2, 150 * X2, (64 * X2, (160 - 4) * X2)).save(OUT / "coop.png")
+fit_bottom(r1[1], 176 * X2, 200 * X2, 170 * X2, 190 * X2, (88 * X2, (200 - 4) * X2)).save(OUT / "barn.png")
+# 동물: 해달과 같은 프레임(160, 2배 320), 발 (80,148). 닭 키 52px, 젖소 키 84px (화면)
+for name, parts, hgt, wid in (("chicken_idle", r2[0:2], 52, 70), ("cow_idle", r3[0:2], 84, 120)):
+    sheet = Image.new("RGBA", (320 * len(parts), 320), (0, 0, 0, 0))
+    for i, p in enumerate(parts):
+        sheet.paste(fit_bottom(p, 320, 320, wid * X2, hgt * X2, (160, 296)), (i * 320, 0))
+    sheet.save(OUT / f"{name}.png")
+for name, part in zip(["item_egg", "item_milk", "item_fried_egg", "item_potato_gratin", "item_pumpkin_pudding"], r4[:5]):
+    fit_square(part, 128 * X2).save(OUT / f"{name}.png")
+fit_square(r4[5], 96 * X2, fill=0.98).save(OUT / "icon_move.png")
+print("sheet8 done")

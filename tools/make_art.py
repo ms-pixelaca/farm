@@ -22,7 +22,9 @@ FROM_CODEX = {"tile_grass", "tile_grass2", "house", "crop_turnip", "item_turnip"
               "crop_potato", "crop_pumpkin", "item_potato", "item_pumpkin", "item_field", "item_fertilizer",
               "item_roast_turnip", "item_turnip_soup", "item_steamed_potato", "item_potato_stew", "item_pumpkin_porridge",
               "icon_shop", "icon_seed", "icon_hoe", "icon_water", "icon_fertilizer", "icon_pickup", "icon_back", "icon_bag",
-              "icon_energy", "icon_level", "icon_temperature", "icon_nutrient", "icon_coin", "bubble", "drop"}
+              "icon_energy", "icon_level", "icon_temperature", "icon_nutrient", "icon_coin", "bubble", "drop",
+              "coop", "barn", "chicken_idle", "cow_idle", "item_egg", "item_milk", "item_fried_egg", "item_potato_gratin",
+              "item_pumpkin_pudding", "icon_move"}
 
 
 def rgba(h, a=255):

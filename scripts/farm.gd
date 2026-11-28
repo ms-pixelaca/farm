@@ -475,14 +475,14 @@ func _draw_animal(i: int) -> void:
 	var frames := int(tex.get_width() / 320)
 	var frame := int(_time * (4.0 if w.walking else 1.2) + i) % frames
 	var hop := absf(sin(_time * 10.0 + i)) * 3.0 if w.walking else 0.0
-	var sc := 0.55 if w.kind == "chicken" else 0.95
+	var sc := 1.0
 	draw_set_transform(c + Vector2(0, -hop), 0.0, Vector2(-sc if w.flip else sc, sc))
 	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
 	draw_set_transform(Vector2.ZERO)
 	if i >= GameState.animals.size():
 		return
 	var a: Dictionary = GameState.animals[i]
-	var top := 70.0 if w.kind == "chicken" else 120.0
+	var top := 58.0 if w.kind == "chicken" else 92.0
 	var b := c + Vector2(-24, -top - 52 + sin(_time * 3.0 + i) * 3.0)
 	if a.state == "ready":
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(48, 56)), false)
