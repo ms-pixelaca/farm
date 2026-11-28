@@ -84,6 +84,8 @@ func _ready() -> void:
 	check(gs.buy("field") and gs.coins == 28 and gs.start_placing_field(), "밭 사기 -20 코인")
 	check(not gs.place_field(Vector2i(6, 5)), "길에는 밭을 못 놓음")
 	var spot := Vector2i(12, 4)
+	if gs.tiles[spot].ground != "grass":
+		spot = Vector2i(12, 3)  # 닭장이 그 자리에 생겼으면 옆 칸
 	gs.tiles[spot].obstacle = ""
 	check(gs.place_field(spot) and gs.tiles[spot].ground == "soil" and not gs.tiles[spot].tilled and not gs.placing_field, "풀밭에 밭 놓기 (갈아야 함)")
 	gs.pick_up_field(spot)
