@@ -23,7 +23,7 @@ const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
 const KITCHEN_TILE := Vector2i(3, 6)   # 집 앞 야외 부엌(화덕)
 const MARKET_TILE := Vector2i(5, 10)   # 길 끝 공판장
-const TURTLE_TILE := Vector2i(5, 11)   # 공판장 앞 거북 할아버지
+const TURTLE_HOME := Vector2i(5, 11)   # 거북 할아버지가 처음 서 있는 곳 (여기서 돌아다녀요)
 
 var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
 var energy := GameData.BASE_MAX_ENERGY
@@ -33,6 +33,7 @@ var level := 1
 var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
 var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
+var turtle_tile := TURTLE_HOME  # 거북 할아버지가 지금 있는 칸 (turtle.gd 가 알려 줘요)
 var turtle_met := false    # 거북 할아버지와 처음 인사했는지
 var turtle_request := 0    # 몇 번째 부탁인지
 var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0 이 되면 꺼낼 수 있어요
@@ -196,8 +197,7 @@ func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
 		return true
-	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market"] or t.obstacle != "" \
-			or p == TURTLE_TILE
+	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market"] or t.obstacle != ""
 
 
 func is_ready(t: Dictionary) -> bool:
@@ -214,9 +214,6 @@ func act_on_tile(p: Vector2i) -> void:
 			collect_cooking()
 		else:
 			open_place.emit("kitchen")
-		return
-	if p == TURTLE_TILE:
-		open_place.emit("turtle")
 		return
 	if t.ground == "market":
 		open_place.emit("market")
@@ -408,7 +405,7 @@ func start_placing_field() -> bool:
 
 func can_place_field(p: Vector2i) -> bool:
 	var t = tiles.get(p)
-	return t != null and t.ground == "grass" and t.obstacle == "" and p != TURTLE_TILE
+	return t != null and t.ground == "grass" and t.obstacle == ""
 
 
 func place_field(p: Vector2i) -> bool:
@@ -470,7 +467,7 @@ func deliver_request() -> bool:
 	turtle_request += 1
 	Sfx.play("harvest")
 	message.emit("거북 할아버지: 고맙네! (+%d 코인, +%d 경험치)" % [r.coins, r.xp])
-	tile_event.emit(TURTLE_TILE, "harvest", "+%d XP" % r.xp)
+	tile_event.emit(turtle_tile, "harvest", "+%d XP" % r.xp)
 	add_xp(r.xp)
 	return true
 
@@ -603,11 +600,8 @@ func new_game() -> void:
 
 func _place_buildings() -> void:
 	## 야외 부엌과 공판장 자리 (옛 저장 파일에도 넣어 줘요)
-	if tiles.has(TURTLE_TILE):
-		tiles[TURTLE_TILE].obstacle = ""
-		tiles[TURTLE_TILE].crop = ""
-		if tiles[TURTLE_TILE].ground == "soil":
-			tiles[TURTLE_TILE].ground = "grass"
+	if tiles.has(TURTLE_HOME) and tiles[TURTLE_HOME].ground == "grass":
+		tiles[TURTLE_HOME].obstacle = ""
 	for pair in [[KITCHEN_TILE, "kitchen"], [MARKET_TILE, "market"]]:
 		if tiles.has(pair[0]):
 			tiles[pair[0]].ground = pair[1]

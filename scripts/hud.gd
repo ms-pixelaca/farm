@@ -660,12 +660,13 @@ func _next_hello() -> void:
 
 
 func _turtle_to_market() -> void:
-	_talk_layer.visible = false
+	_close_talk()
 	_market_layer.visible = true
 
 
 func _close_talk() -> void:
 	_talk_layer.visible = false
+	get_node("../Turtle").end_talk()
 
 
 func _build_kitchen_window(root: Control) -> void:

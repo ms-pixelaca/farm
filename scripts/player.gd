@@ -63,7 +63,18 @@ func _setup_keys() -> void:
 var _action := ""                     # 도착하면 할 행동 ("" = 알아서)
 
 
+var _talk_to: Node2D = null           # 말 걸러 가는 상대 (돌아다니는 거북 할아버지)
+
+
+func go_talk(npc: Node2D) -> void:
+	## 움직이는 NPC 를 따라가서 가까워지면 말을 걸어요
+	_talk_to = npc
+	_has_target = false
+	_stuck_time = 0.0
+
+
 func go_and_act(tile: Vector2i, action := "") -> void:
+	_talk_to = null
 	_action = action
 	_target = tile
 	_has_target = true
@@ -75,8 +86,18 @@ func _process(delta: float) -> void:
 	var screen_input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if screen_input != Vector2.ZERO:
 		_has_target = false
+		_talk_to = null
 		# 화면 방향(위/아래/왼쪽/오른쪽)을 격자 방향으로 바꿔요
 		dir = Iso.to_grid(screen_input * Vector2(Iso.HALF_W, Iso.HALF_H)).normalized()
+	elif _talk_to != null:
+		var to_npc: Vector2 = _talk_to.grid_pos - grid_pos
+		if to_npc.length() <= 1.1:
+			_face(to_npc)
+			_talk_to.start_talk(grid_pos)
+			_talk_to = null
+			GameState.open_place.emit("turtle")
+		else:
+			dir = to_npc.normalized()
 	elif _has_target:
 		var to_goal := Vector2(_target) + Vector2(0.5, 0.5) - grid_pos
 		if to_goal.length() <= REACH:
@@ -93,8 +114,9 @@ func _process(delta: float) -> void:
 		_walk_time += delta
 		if grid_pos.distance_to(before) < 0.001:
 			_stuck_time += delta
-			if _has_target and _stuck_time > 0.4:
+			if (_has_target or _talk_to != null) and _stuck_time > 0.4:
 				_has_target = false
+				_talk_to = null
 				GameState.message.emit("거기까지 갈 수 없어요")
 		else:
 			_stuck_time = 0.0
@@ -102,7 +124,13 @@ func _process(delta: float) -> void:
 		_walk_time = 0.0
 
 	if Input.is_action_just_pressed("act"):
-		_act(facing_tile(), "")
+		var npc = get_node_or_null("../Turtle")
+		if npc != null and npc.grid_pos.distance_to(grid_pos) <= 1.4:
+			_face(npc.grid_pos - grid_pos)
+			npc.start_talk(grid_pos)
+			GameState.open_place.emit("turtle")
+		else:
+			_act(facing_tile(), "")
 
 	position = Iso.to_screen(grid_pos)
 	_update_anim(delta, dir)

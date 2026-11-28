@@ -155,7 +155,7 @@ func _ready() -> void:
 
 	# 거북 할아버지 부탁
 	gs.reset_game()
-	check(gs.is_blocked(gs.TURTLE_TILE) and not gs.can_place_field(gs.TURTLE_TILE), "거북 할아버지 자리는 못 지나감")
+	check(not gs.is_blocked(gs.TURTLE_HOME), "거북 할아버지 출발 자리는 비어 있음")
 	check(not gs.can_deliver(), "순무가 없으면 못 건네줌")
 	gs.inventory["turnip"] = 4
 	var c0: int = gs.coins

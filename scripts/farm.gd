@@ -17,6 +17,7 @@ var _fx := []    # 효과: {"kind", "pos", "t", "text"}
 var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
 
 @onready var player = get_node("../Player")
+@onready var turtle = get_node("../Turtle")
 
 
 func _ready() -> void:
@@ -63,7 +64,13 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# 터치는 마우스 클릭으로 자동 변환돼요 (project.godot: emulate_mouse_from_touch)
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var tile := Iso.tile_of(Iso.to_grid(get_global_mouse_position()))
+		var mouse := get_global_mouse_position()
+		# 거북 할아버지를 누르면 다가가서 말을 걸어요 (몸통 근처를 누르면 돼요)
+		if not GameState.placing_field and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
+			get_viewport().set_input_as_handled()
+			player.go_talk(turtle)
+			return
+		var tile := Iso.tile_of(Iso.to_grid(mouse))
 		if GameState.get_tile(tile) == null:
 			return
 		get_viewport().set_input_as_handled()
@@ -104,7 +111,7 @@ func _draw() -> void:
 		items.append([Iso.tile_center(p).y, p])
 	items.append([Iso.tile_center(GameState.HOUSE_RECT.get_center()).y + 1.0, "house"])
 	items.append([player.position.y, "player"])
-	items.append([Iso.tile_center(GameState.TURTLE_TILE).y, "turtle"])
+	items.append([turtle.position.y, "turtle"])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	for it in items:
 		match it[1]:
@@ -309,10 +316,20 @@ func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
 
 func _draw_turtle() -> void:
 	## 거북 할아버지: 해달과 같은 크기 프레임(320, 2배). 머리 위에 부탁한 물건 말풍선
-	var c := Iso.tile_center(GameState.TURTLE_TILE)
+	var c: Vector2 = turtle.position
 	var tex: Texture2D = _tex.turtle_idle
-	var frame := int(_time * 1.5) % int(tex.get_width() / 320)
-	draw_texture_rect_region(tex, Rect2(c + Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
+	var frames := int(tex.get_width() / 320)
+	var frame := int(_time * 1.5) % frames
+	var sway := 0.0
+	var hop := 0.0
+	if turtle.walking:
+		# 걷기 그림이 생기기 전까지: 뒤뚱뒤뚱 흔들며 걸어요
+		frame = int(_time * 4.0) % frames
+		sway = sin(_time * 7.0) * 0.06
+		hop = absf(sin(_time * 7.0)) * 3.0
+	draw_set_transform(c + Vector2(0, -hop), sway, Vector2(-1 if turtle.flip else 1, 1))
+	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
+	draw_set_transform(Vector2.ZERO)
 	var bob := sin(_time * 3.0) * 4.0
 	var b := c + Vector2(-34, -200 + bob)
 	if not GameState.turtle_met:
