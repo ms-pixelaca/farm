@@ -237,6 +237,8 @@ static func item_name(id: String) -> String:
 		return PRODUCTS[id].name
 	if RECIPES.has(id):
 		return RECIPES[id].name
+	if DECOS.has(id):
+		return DECOS[id].name
 	return id
 
 
@@ -278,6 +280,19 @@ const ATTEND_REWARDS := [
 	{"coins": 80},
 	{"coins": 150, "fertilizer": 3},
 ]
+
+
+# ---------- 꾸미기 물건 [임시] ----------
+# 상점에서 사서 풀밭에 놓아요. 칸 정보에서는 obstacle 자리에 "deco_..." 로 들어가요 (그래서 길을 막아요).
+const DECOS := {
+	"deco_fence": {"name": "나무 울타리", "price": 10, "level": 1},
+	"deco_flowers": {"name": "꽃밭", "price": 20, "level": 1},
+	"deco_lamp": {"name": "가로등", "price": 40, "level": 2},
+	"deco_bench": {"name": "나무 벤치", "price": 50, "level": 3},
+	"deco_scarecrow": {"name": "허수아비", "price": 80, "level": 4},
+	"deco_well": {"name": "우물", "price": 150, "level": 6},
+}
+const DECO_ORDER := ["deco_fence", "deco_flowers", "deco_lamp", "deco_bench", "deco_scarecrow", "deco_well"]
 
 
 static func reward_text(r: Dictionary) -> String:

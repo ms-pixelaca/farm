@@ -268,6 +268,26 @@ func _ready() -> void:
 	gs.load_game()
 	check(gs.animals.size() == 2 and gs.animals[1].kind == "cow", "동물이 저장됨")
 
+	# 꾸미기 물건
+	var dspot := Vector2i(-1, -1)
+	for y in range(12, 4, -1):
+		for x in range(2, 16):
+			if gs.can_place_field(Vector2i(x, y)) and gs.can_place_field(Vector2i(x + 1, y)) and Vector2i(x, y) != gs.PLAYER_START:
+				dspot = Vector2i(x, y)
+				break
+		if dspot.x >= 0:
+			break
+	gs.coins = 100
+	check(gs.buy_deco("deco_fence") and gs.coins == 90 and gs.inventory.get("deco_fence", 0) == 1, "울타리 사기 -10")
+	check(gs.start_placing_deco("deco_fence") and gs.place_deco(dspot) and gs.is_deco(gs.tiles[dspot]), "울타리 놓기")
+	check(gs.is_blocked(dspot) and gs.placing_deco == "", "울타리는 길을 막고, 다 놓으면 놓기 끝")
+	check(gs.move_deco(dspot, dspot + Vector2i(1, 0)) and not gs.is_deco(gs.tiles[dspot]), "꾸미기에서 울타리 옮기기")
+	gs.save_game()
+	gs.load_game()
+	check(gs.tiles[dspot + Vector2i(1, 0)].obstacle == "deco_fence", "울타리가 저장됨")
+	gs.store_deco(dspot + Vector2i(1, 0))
+	check(gs.inventory.get("deco_fence", 0) == 1 and not gs.is_blocked(dspot + Vector2i(1, 0)), "울타리를 가방에 넣기")
+
 	# 새 작물 요리
 	check(gs.cook("corn_soup") == false, "Lv5 에는 옥수수 수프를 못 만듦")
 	gs.add_xp(gs.GameData.LEVEL_XP[5])

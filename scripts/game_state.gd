@@ -35,6 +35,8 @@ var level := 1
 var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
 var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
+var placing_deco := ""      # 가방의 꾸미기 물건을 풀밭에 놓는 중 ("deco_fence" 등)
+var moving_deco := Vector2i(-1, -1)  # 꾸미기에서 고른 장식이 있는 칸
 var edit_mode := false       # 꾸미기: 건물을 눌러서 옮기거나 방향을 바꿔요
 var moving_building := ""    # 꾸미기에서 고른 건물 ("kitchen", "market", "coop", "barn")
 var building_flip := {}      # 건물별 좌우 반전 (true 면 왼쪽을 봐요)
@@ -283,6 +285,9 @@ func act_on_tile(p: Vector2i) -> void:
 	if t.ground == "locked":
 		message.emit("구름 너머 새 땅은 Lv.%d 이 되면 열려요" % EXPAND_LEVEL)
 		return
+	if is_deco(t):
+		message.emit("%s 는 '꾸미기'에서 옮기거나 가방에 넣을 수 있어요" % GameData.item_name(t.obstacle))
+		return
 	if t.obstacle != "":
 		var ob: Dictionary = GameData.OBSTACLES[t.obstacle]
 		if try_spend(ob.cost):
@@ -480,11 +485,86 @@ func sell_price(crop_id: String) -> int:
 	return int(round(price))
 
 
+# ---------------- 꾸미기 물건 ----------------
+
+func is_deco(t) -> bool:
+	return t != null and str(t.obstacle).begins_with("deco_")
+
+
+func buy_deco(id: String) -> bool:
+	var d: Dictionary = GameData.DECOS[id]
+	if level < d.level:
+		Sfx.play("nope")
+		message.emit("%s 는 Lv.%d 부터 살 수 있어요" % [d.name, d.level])
+		return false
+	if coins < d.price:
+		Sfx.play("nope")
+		message.emit("코인이 부족해요 (%d 필요)" % d.price)
+		return false
+	coins -= d.price
+	inventory[id] = inventory.get(id, 0) + 1
+	Sfx.play("harvest")
+	return true
+
+
+func start_placing_deco(id: String) -> bool:
+	if inventory.get(id, 0) <= 0:
+		message.emit("가방에 %s 가 없어요. 상점에서 사요" % GameData.item_name(id))
+		return false
+	placing_field = false
+	placing_deco = id
+	return true
+
+
+func place_deco(p: Vector2i) -> bool:
+	if not can_place_field(p) or p in keep_clear_tiles():
+		Sfx.play("nope")
+		message.emit("꾸미기 물건은 빈 풀밭에만 놓을 수 있어요")
+		return false
+	tiles[p].obstacle = placing_deco
+	inventory[placing_deco] -= 1
+	if inventory[placing_deco] <= 0:
+		placing_deco = ""
+	tile_event.emit(p, "clear", "")
+	Sfx.play("clear")
+	return true
+
+
+func keep_clear_tiles() -> Array:
+	## 집 앞처럼 비워 둬야 하는 칸 (막히면 안 돼요)
+	return [PLAYER_START]
+
+
+func move_deco(from: Vector2i, to: Vector2i) -> bool:
+	var t = tiles.get(from)
+	if not is_deco(t) or not can_place_field(to) or to in keep_clear_tiles():
+		Sfx.play("nope")
+		return false
+	tiles[to].obstacle = t.obstacle
+	t.obstacle = ""
+	moving_deco = to
+	Sfx.play("clear")
+	return true
+
+
+func store_deco(p: Vector2i) -> void:
+	## 놓아 둔 장식을 가방에 넣어요
+	var t = tiles.get(p)
+	if not is_deco(t):
+		return
+	inventory[t.obstacle] = inventory.get(t.obstacle, 0) + 1
+	message.emit("%s 를 가방에 넣었어요" % GameData.item_name(t.obstacle))
+	t.obstacle = ""
+	moving_deco = Vector2i(-1, -1)
+	Sfx.play("click")
+
+
 func start_placing_field() -> bool:
 	if inventory.get("field", 0) <= 0:
 		message.emit("가방에 밭이 없어요. 상점에서 사요")
 		return false
 	placing_field = true
+	placing_deco = ""
 	return true
 
 
@@ -912,6 +992,8 @@ func new_game() -> void:
 	inventory = {}
 	coins = GameData.START_COINS
 	placing_field = false
+	placing_deco = ""
+	moving_deco = Vector2i(-1, -1)
 	cooking = {"recipe": "", "left": 0.0}
 	animals = []
 	building_flip = {}
@@ -1176,6 +1258,8 @@ func load_game() -> bool:
 	level = int(data.level)
 	coins = int(data.get("coins", GameData.START_COINS))
 	placing_field = false
+	placing_deco = ""
+	moving_deco = Vector2i(-1, -1)
 	intro_seen = bool(data.get("intro_seen", false))
 	tutorial_done = {}
 	var td = data.get("tutorial_done", {})

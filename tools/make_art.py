@@ -28,7 +28,10 @@ FROM_CODEX = {"tile_grass", "tile_grass2", "house", "crop_turnip", "item_turnip"
               # 9차 (tools/import_batch9.py)
               "crop_corn", "crop_strawberry", "crop_watermelon", "crop_cabbage", "crop_ginseng",
               "item_corn", "item_strawberry", "item_watermelon", "item_cabbage", "item_ginseng",
-              "chicken_walk", "cow_walk", "ox_idle", "ox_walk", "otter_cook_front", "tile_water"}
+              "chicken_walk", "cow_walk", "ox_idle", "ox_walk", "otter_cook_front", "tile_water",
+              # 10차 (tools/import_batch10.py)
+              "item_grilled_corn", "item_corn_soup", "item_strawberry_milk", "item_strawberry_cake",
+              "item_watermelon_punch", "item_kimchi", "item_ginseng_porridge", "ox_plow"}
 
 
 def rgba(h, a=255):
@@ -115,7 +118,8 @@ class Canvas:
         self.img.paste(Image.new("RGBA", self.img.size, (30, 40, 20, 255)), (0, 0), m)
 
     def final(self):
-        return self.img.resize((self.w, self.h), Image.LANCZOS)
+        k = 2 if getattr(self, "x2", False) else 1  # x2: 게임용 2배 크기로 저장
+        return self.img.resize((self.w * k, self.h * k), Image.LANCZOS)
 
     def save(self, name):
         if name in FROM_CODEX:
@@ -590,6 +594,75 @@ dish("item_turnip_soup", rgba("#fbf6e4"), rgba("#e8dcb0"), [(38, 44, rgba("#7cc6
 dish("item_steamed_potato", rgba("#f8e4a0"), rgba("#d8b060"), [(42, 43, rgba("#fff8d8")), (56, 46, rgba("#fff8d8"))])
 dish("item_potato_stew", rgba("#e0a060"), rgba("#b06a30"), [(36, 44, rgba("#f8e4a0")), (52, 42, rgba("#f0a040")), (60, 47, rgba("#7cc650"))])
 dish("item_pumpkin_porridge", rgba("#ffc850"), rgba("#f09020"), [(44, 43, rgba("#fff0c0")), (54, 46, rgba("#7cc650"))])
+
+
+# ----- 꾸미기 물건 (임시): 96x96 (2배 192 로 저장), 밑동이 (48, 72) -----
+_Canvas1 = Canvas
+
+
+def Canvas(w, h):  # 이 구역의 그림은 2배로 저장
+    cv = _Canvas1(w, h)
+    cv.x2 = True
+    return cv
+
+
+WOOD_A, WOOD_B = rgba("#e8b878"), rgba("#b07a44")
+c = Canvas(96, 96)
+c.shadow(48, 74, 38, 8)
+c.poly([(10, 52), (86, 34), (86, 42), (10, 60)], WOOD_A, WOOD_B, width=2.5)
+c.poly([(10, 64), (86, 46), (86, 54), (10, 72)], WOOD_A, WOOD_B, width=2.5)
+for x, y in ((16, 70), (48, 62), (80, 55)):
+    c.rrect((x - 5, y - 40, x + 5, y + 4), 3, WOOD_A, WOOD_B, width=2.5)
+c.save("deco_fence")
+
+c = Canvas(96, 96)
+c.shadow(48, 72, 38, 10)
+c.ellipse((10, 50, 86, 80), rgba("#a8744a"), rgba("#7c5030"), width=2.5)
+for x, y, col in ((26, 54, "#ff7a9a"), (44, 48, "#ffd040"), (62, 54, "#ff9a50"), (36, 62, "#c890ff"), (56, 64, "#ff7a9a"), (72, 60, "#ffffff")):
+    c.ellipse((x - 9, y - 9, x + 9, y + 9), rgba("#7cc650"), rgba("#4c9a38"), width=2)
+    c.dot(x, y - 3, 5, rgba(col))
+    c.dot(x, y - 3, 2, rgba("#ffe080"))
+c.save("deco_flowers")
+
+c = Canvas(96, 96)
+c.shadow(48, 74, 18, 6)
+c.rrect((42, 26, 54, 74), 4, rgba("#5a6a7a"), rgba("#3c4a58"), width=2.5)
+c.rrect((36, 68, 60, 76), 3, rgba("#5a6a7a"), rgba("#3c4a58"), width=2.5)
+c.ellipse((30, 4, 66, 36), rgba("#fff6c0"), rgba("#ffd060"), width=2.5)
+c.poly([(28, 12), (68, 12), (60, 2), (36, 2)], rgba("#5a6a7a"), rgba("#3c4a58"), width=2.5, shine=False)
+c.save("deco_lamp")
+
+c = Canvas(96, 96)
+c.shadow(48, 74, 38, 8)
+c.poly([(12, 50), (84, 36), (84, 30), (12, 44)], WOOD_A, WOOD_B, width=2.5)
+c.poly([(12, 60), (84, 46), (88, 52), (16, 66)], WOOD_A, WOOD_B, width=2.5)
+for x, y in ((20, 72), (78, 60)):
+    c.rrect((x - 4, y - 14, x + 4, y + 2), 2, WOOD_B, WOOD_B, width=2.5, shine=False)
+c.save("deco_bench")
+
+c = Canvas(96, 96)
+c.shadow(48, 74, 22, 6)
+c.rrect((45, 30, 51, 74), 2, WOOD_A, WOOD_B, width=2)
+c.rrect((16, 36, 80, 44), 3, WOOD_A, WOOD_B, width=2)
+c.poly([(30, 40), (66, 40), (62, 66), (34, 66)], rgba("#7aa8e0"), rgba("#4a78b8"), width=2.5)
+c.ellipse((34, 12, 62, 40), rgba("#f8e0a0"), rgba("#e0b060"), width=2.5)
+c.poly([(26, 18), (70, 18), (58, 2), (38, 2)], rgba("#f0c060"), rgba("#c89030"), width=2.5, shine=False)
+c.dot(43, 26, 2.5, OUTLINE)
+c.dot(53, 26, 2.5, OUTLINE)
+c.line([(44, 32), (48, 34), (52, 32)], OUTLINE, 1.5)
+c.save("deco_scarecrow")
+
+c = Canvas(96, 96)
+c.shadow(48, 74, 34, 8)
+c.ellipse((16, 44, 80, 78), rgba("#b8b8b0"), rgba("#80807a"), width=2.5)
+c.ellipse((22, 46, 74, 62), rgba("#4fa9dc"), rgba("#2a78b0"), width=2, shine=False)
+for x in (22, 74):
+    c.rrect((x - 3, 10, x + 3, 56), 2, WOOD_A, WOOD_B, width=2)
+c.poly([(12, 18), (84, 18), (70, 2), (26, 2)], rgba("#ff8a70"), rgba("#d85a40"), width=2.5)
+c.line([(48, 18), (48, 42)], rgba("#7a5a3a"), 1.5)
+c.rrect((42, 40, 54, 50), 2, WOOD_A, WOOD_B, width=2, shine=False)
+c.save("deco_well")
+Canvas = _Canvas1
 
 
 # ----- 야외 부엌(화덕)과 공판장: 2배 크기 256x320, 칸 중심 = (128, 272) -----

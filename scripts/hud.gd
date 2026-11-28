@@ -51,6 +51,7 @@ var _home_refresh := 0.0
 var _edit_bar: PanelContainer   # 꾸미기(건물 옮기기) 막대
 var _edit_label: Label
 var _edit_flip: Button
+var _edit_store: Button
 var _levels_box: VBoxContainer
 var _levels_scroll: ScrollContainer
 var _levelup_title: Label
@@ -165,6 +166,8 @@ func _ready() -> void:
 		GameState.placing_field = false
 		GameState.edit_mode = not GameState.edit_mode
 		GameState.tip_mark("edit")
+		GameState.placing_deco = ""
+		GameState.moving_deco = Vector2i(-1, -1)
 		GameState.moving_building = "")
 	var daily := _round_button(side, "res://assets/art/icon_quest.png", "할 일")
 	daily.pressed.connect(_open_daily)
@@ -251,14 +254,23 @@ func _process(delta: float) -> void:
 	_edit_bar.visible = GameState.edit_mode
 	if _edit_bar.visible:
 		var mb := GameState.moving_building
-		_edit_label.text = "옮길 건물을 눌러요" if mb == "" else "%s: 놓을 풀밭을 누르거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
+		var md := GameState.moving_deco
+		if mb != "":
+			_edit_label.text = "%s: 놓을 풀밭을 누르거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
+		elif md.x >= 0 and GameState.is_deco(GameState.get_tile(md)):
+			_edit_label.text = "%s: 놓을 풀밭을 누르거나 가방에 넣어요" % GameData.item_name(GameState.tiles[md].obstacle)
+		else:
+			_edit_label.text = "옮길 건물이나 장식을 눌러요"
 		_edit_flip.visible = mb != ""
+		_edit_store.visible = mb == "" and md.x >= 0 and GameState.is_deco(GameState.get_tile(md))
 	if _home_layer.visible:
 		_home_refresh -= delta
 		if _home_refresh <= 0.0:
 			_fill_home()
-	_place_bar.visible = GameState.placing_field
-	if _place_bar.visible:
+	_place_bar.visible = GameState.placing_field or GameState.placing_deco != ""
+	if GameState.placing_deco != "":
+		_place_label.text = "%s 를 놓을 풀밭을 눌러요 (남은 %d개)" % [GameData.item_name(GameState.placing_deco), GameState.inventory.get(GameState.placing_deco, 0)]
+	elif _place_bar.visible:
 		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
 	_update_tile_menu()
 	_update_guide(delta)
@@ -317,14 +329,19 @@ func _build_bag_window(root: Control) -> void:
 	close.pressed.connect(func(): _set_bag_open(false))
 	head.add_child(close)
 
+	# 물건이 많아서 8칸씩, 위아래로 밀어서 봐요
+	var bag_scroll := ScrollContainer.new()
+	bag_scroll.custom_minimum_size = Vector2(8 * 106, 430)
+	bag_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(bag_scroll)
 	var grid := GridContainer.new()
-	grid.columns = 6
+	grid.columns = 8
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
-	box.add_child(grid)
-	# 작물, 밭, 비료, 요리 (칸 수는 6의 배수로 맞춰요)
-	var bag_items: Array = GameData.CROP_ORDER + GameData.PRODUCT_ORDER + ["field", "fertilizer"] + GameData.RECIPE_ORDER
-	for i in int(ceil(bag_items.size() / 6.0)) * 6:
+	bag_scroll.add_child(grid)
+	# 작물, 밭, 비료, 장식, 요리 (칸 수는 8의 배수로 맞춰요)
+	var bag_items: Array = GameData.CROP_ORDER + GameData.PRODUCT_ORDER + ["field", "fertilizer"] + GameData.DECO_ORDER + GameData.RECIPE_ORDER
+	for i in int(ceil(bag_items.size() / 8.0)) * 8:
 		var slot := PanelContainer.new()
 		slot.custom_minimum_size = Vector2(96, 96)
 		slot.add_theme_stylebox_override("panel", _round_style(Color("#f3dfb8"), Color("#c49a68"), 3, 18))
@@ -332,7 +349,7 @@ func _build_bag_window(root: Control) -> void:
 		if i < bag_items.size():
 			var id: String = bag_items[i]
 			var icon := TextureRect.new()
-			icon.texture = load("res://assets/art/item_%s.png" % id)
+			icon.texture = load("res://assets/art/%s.png" % (id if GameData.DECOS.has(id) else "item_" + id))
 			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			slot.add_child(icon)
@@ -346,13 +363,18 @@ func _build_bag_window(root: Control) -> void:
 				slot.gui_input.connect(func(e):
 					if e is InputEventMouseButton and e.pressed and GameState.start_placing_field():
 						_set_bag_open(false))
+			elif GameData.DECOS.has(id):
+				# 가방 속 장식을 누르면 놓기 시작
+				slot.gui_input.connect(func(e):
+					if e is InputEventMouseButton and e.pressed and GameState.start_placing_deco(id):
+						_set_bag_open(false))
 			elif GameData.RECIPES.has(id):
 				# 가방 속 요리를 누르면 먹어요
 				slot.gui_input.connect(func(e):
 					if e is InputEventMouseButton and e.pressed:
 						GameState.eat(id))
 	var hint := Label.new()
-	hint.text = "밭을 누르면 꺼내서 놓아요. 요리를 누르면 먹어요"
+	hint.text = "밭이나 장식을 누르면 꺼내서 놓아요. 요리를 누르면 먹어요"
 	hint.add_theme_font_size_override("font_size", 18)
 	hint.add_theme_color_override("font_color", INK)
 	hint.add_theme_constant_override("outline_size", 0)
@@ -524,8 +546,23 @@ func _build_shop_window(root: Control) -> void:
 	var buy_fert := _shop_row(box, "item_fertilizer", "fertilizer")
 	buy_fert.button.text = "%d 코인" % GameData.FERTILIZER_PRICE
 	buy_fert.button.pressed.connect(func(): GameState.buy("fertilizer"))
+	_shop_section(box, "꾸미기 물건 (사면 바로 놓아요. 옮기기는 '꾸미기' 버튼)")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 6)
+	box.add_child(grid)
+	for id in GameData.DECO_ORDER:
+		var row := _shop_row(grid, id, id)
+		row.line.custom_minimum_size.x = 400
+		row.button.text = "%d 코인" % GameData.DECOS[id].price
+		row.button.pressed.connect(func():
+			if GameState.buy_deco(id):
+				_set_shop_open(false)
+				GameState.start_placing_deco(id))
+		_shop_rows["btn_" + id] = row.button
 
-	win.custom_minimum_size.x = 560
+	win.custom_minimum_size.x = 860
 	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	win.grow_vertical = Control.GROW_DIRECTION_BOTH
 	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
@@ -582,6 +619,11 @@ func _update_shop() -> void:
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameData.FERTILIZER_AMOUNT, GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
 		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]
+	for id in GameData.DECO_ORDER:
+		var d: Dictionary = GameData.DECOS[id]
+		var have: int = GameState.inventory.get(id, 0)
+		_shop_rows[id].text = "%s\n%s" % [d.name, ("Lv.%d 해금" % d.level) if GameState.level < d.level else "가방에 %d개" % have]
+		_shop_rows["btn_" + id].modulate.a = 1.0 if GameState.level >= d.level else 0.5
 	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
 	for id in GameData.CROP_ORDER + GameData.PRODUCT_ORDER:
 		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [GameData.item_name(id), GameState.sell_price(id), GameState.inventory.get(id, 0)]
@@ -1142,10 +1184,15 @@ func _build_edit_bar(root: Control) -> void:
 		if GameState.moving_building != "":
 			GameState.flip_building(GameState.moving_building))
 	row.add_child(_edit_flip)
+	_edit_store = _shop_button("가방에 넣기")
+	_edit_store.custom_minimum_size.x = 150
+	_edit_store.pressed.connect(func(): GameState.store_deco(GameState.moving_deco))
+	row.add_child(_edit_store)
 	var done := _shop_button("다 했어요")
 	done.custom_minimum_size.x = 130
 	done.pressed.connect(func():
 		GameState.edit_mode = false
+		GameState.moving_deco = Vector2i(-1, -1)
 		GameState.moving_building = "")
 	row.add_child(done)
 	_edit_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1257,7 +1304,9 @@ func _build_place_bar(root: Control) -> void:
 	row.add_child(_place_label)
 	var done := _shop_button("다 놓았어요")
 	done.custom_minimum_size.x = 150
-	done.pressed.connect(func(): GameState.placing_field = false)
+	done.pressed.connect(func():
+		GameState.placing_field = false
+		GameState.placing_deco = "")
 	row.add_child(done)
 	_place_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_place_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN

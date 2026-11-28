@@ -27,8 +27,10 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "otter_cook_front", "item_egg", "item_milk", "icon_seed"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
+	for id in GameData.DECO_ORDER:
+		_tex[id] = load("res://assets/art/%s.png" % id)
 	for id in GameData.CROP_ORDER:
 		_tex["crop_" + id] = load("res://assets/art/crop_%s.png" % id)
 		_tex["item_" + id] = load("res://assets/art/item_%s.png" % id)
@@ -75,7 +77,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		var mouse := get_global_mouse_position()
 		# 거북 할아버지를 누르면 다가가서 말을 걸어요 (몸통 근처를 누르면 돼요)
-		if not GameState.placing_field and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
+		if not GameState.placing_field and GameState.placing_deco == "" and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
 			get_viewport().set_input_as_handled()
 			player.go_talk(turtle)
 			return
@@ -84,13 +86,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		get_viewport().set_input_as_handled()
 		if GameState.edit_mode:
-			# 꾸미기: 건물을 누르면 고르고, 고른 상태에서 풀밭을 누르면 옮겨요
+			# 꾸미기: 건물이나 장식을 누르면 고르고, 고른 상태에서 풀밭을 누르면 옮겨요
 			var g: String = GameState.tiles[tile].ground
 			if g in GameData.BUILDINGS:
 				GameState.moving_building = g
+				GameState.moving_deco = Vector2i(-1, -1)
+				Sfx.play("click")
+			elif GameState.is_deco(GameState.tiles[tile]):
+				GameState.moving_deco = tile
+				GameState.moving_building = ""
 				Sfx.play("click")
 			elif GameState.moving_building != "":
 				GameState.move_building(GameState.moving_building, tile)
+			elif GameState.moving_deco.x >= 0:
+				GameState.move_deco(GameState.moving_deco, tile)
+			return
+		if GameState.placing_deco != "":
+			GameState.place_deco(tile)  # 장식 놓는 중: 누른 풀밭에 바로 놓아요
 			return
 		# 닭, 젖소를 누르면 집(닭장/축사) 창을 열어요
 		for i in animals.walkers.size():
@@ -137,9 +149,14 @@ func _draw() -> void:
 			if gg in GameData.BUILDINGS:
 				var on: bool = gg == GameState.moving_building
 				_draw_diamond(p, Color(1, 0.85, 0.3, 0.5 + 0.3 * sin(_time * 6.0)) if on else Color(1, 1, 1, 0.35), true)
+			elif GameState.is_deco(GameState.tiles[p]):
+				var on2: bool = p == GameState.moving_deco
+				_draw_diamond(p, Color(1, 0.85, 0.3, 0.5 + 0.3 * sin(_time * 6.0)) if on2 else Color(1, 1, 1, 0.25), true)
 			elif GameState.moving_building != "" and GameState.can_place_building(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
-	if GameState.placing_field:
+			elif GameState.moving_deco.x >= 0 and GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
+				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
+	if GameState.placing_field or GameState.placing_deco != "":
 		for p in GameState.tiles:
 			if GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 900.0:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.22 + 0.1 * sin(_time * 4.0)), true)
@@ -349,6 +366,9 @@ func _draw_tile_object(p: Vector2i) -> void:
 		return
 	if t.obstacle != "":
 		var name: String = t.obstacle
+		if name.begins_with("deco_"):
+			_draw_prop(name, c)
+			return
 		if name == "weed":
 			name = "weed_flower" if (p.x + p.y * 3) % 3 == 0 else "weed_small"
 		_draw_prop(name, c)
@@ -523,13 +543,18 @@ func _draw_ox() -> void:
 		frame = int(_time * 6.0) % int(tex.get_width() / 320)
 		sway = sin(_time * 6.0) * 0.02
 	elif ox.tilling > 0.0:
-		tex = _tex.ox_walk  # 밭 가는 그림이 아직 없어서 걷는 그림을 빨리 돌려요
-		frame = int(_time * 10.0) % int(tex.get_width() / 320)
-		hop = absf(sin(_time * 14.0)) * 2.0
+		# 쟁기질 그림: 프레임이 480 으로 넓어요 (쟁기가 뒤로 나와서). 발은 같은 자리 (160, 296)
+		var pt: Texture2D = _tex.ox_plow
+		var pf := int(_time * 8.0) % int(pt.get_width() / 480)
 		for k in 4:
 			var a := _time * 3.0 + k * 1.7
 			var r := fmod(_time * 30.0 + k * 9.0, 28.0)
-			draw_circle(c + Vector2(cos(a) * r, -4 - absf(sin(a)) * r * 0.5), 6.0 - r * 0.15, Color(0.55, 0.38, 0.22, 0.6))
+			var back := Vector2(-50 if ox.flip else 50, 0)  # 쟁기 쪽에서 흙이 튀어요
+			draw_circle(c + back + Vector2(cos(a) * r, -4 - absf(sin(a)) * r * 0.5), 6.0 - r * 0.15, Color(0.55, 0.38, 0.22, 0.6))
+		draw_set_transform(c, 0.0, Vector2(-1 if ox.flip else 1, 1))
+		draw_texture_rect_region(pt, Rect2(Vector2(-80, -148), Vector2(240, 160)), Rect2(pf * 480, 0, 480, 320))
+		draw_set_transform(Vector2.ZERO)
+		return
 	draw_set_transform(c + Vector2(0, -hop), sway, Vector2(-1 if ox.flip else 1, 1))
 	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
 	draw_set_transform(Vector2.ZERO)
