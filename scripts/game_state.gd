@@ -5,10 +5,11 @@ extends Node
 signal message(text: String)
 signal tile_event(tile: Vector2i, kind: String, text: String)  # 효과용: clear/plant/water/harvest
 signal leveled_up(level: int, unlock_text: String)
+signal open_tile_menu(tile: Vector2i)  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
 const GameData = preload("res://scripts/game_data.gd")
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 4  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
+const SAVE_VERSION := 5  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
 const AUTOSAVE_SECONDS := 10.0
 
 const MAP_W := 30
@@ -17,7 +18,7 @@ const EXPAND_LEVEL := 4     # 이 레벨이 되면 확장 땅이 열려요
 const GATE_TILES := [Vector2i(17, 8), Vector2i(17, 9)]  # 확장 땅으로 가는 숲길
 const MAP_H := 18
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
-const FIELD_RECT := Rect2i(7, 7, 5, 4)
+const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
 
 var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
@@ -25,8 +26,9 @@ var energy := GameData.BASE_MAX_ENERGY
 var energy_timer := 0.0
 var xp := 0
 var level := 1
-var inventory := {}        # 예: {"turnip": 3}
-var selected_seed := "turnip"
+var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
+var coins := GameData.START_COINS
+var placing_field := false # 가방의 밭을 풀밭에 놓는 중
 var time_scale := 1.0      # 테스트용 빨리 감기 (1배 또는 60배)
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
@@ -81,12 +83,16 @@ func _advance(seconds: float) -> void:
 			energy = min(max_e, energy + gained)
 			energy_timer -= gained * GameData.ENERGY_REGEN_SECONDS
 
-	# 작물 성장: 물을 준 작물만 자라요.
+	# 작물 성장: 흙이 촉촉한 동안만 자라요. 온도와 영양분이 안 맞으면 느리게 자라요.
 	# [임시 결정] 다 자란 작물은 시들지 않고 수확할 때까지 기다려요.
 	for t in tiles.values():
-		if t.crop != "" and t.watered:
+		if t.ground != "soil":
+			continue
+		var wet_time: float = min(seconds, t.moisture)
+		t.moisture = max(0.0, t.moisture - seconds)
+		if t.crop != "" and wet_time > 0.0:
 			var grow: float = GameData.CROPS[t.crop].grow_seconds
-			t.elapsed = min(grow, t.elapsed + seconds)
+			t.elapsed = min(grow, t.elapsed + wet_time * growth_speed(t))
 
 
 func day_index() -> int:
@@ -108,6 +114,32 @@ func date_info() -> Dictionary:
 
 func current_season() -> String:
 	return date_info().season
+
+
+func temperature() -> int:
+	return GameData.SEASON_TEMP[current_season()]
+
+
+func temp_ok(crop_id: String) -> bool:
+	var r: Array = GameData.CROPS[crop_id].temp
+	return temperature() >= r[0] and temperature() <= r[1]
+
+
+func growth_speed(t: Dictionary) -> float:
+	## 1.0 = 보통 속도. 온도, 영양분에 따라 느려져요 (물은 _advance 에서 따로 봐요)
+	var speed := 1.0
+	if t.crop != "" and not temp_ok(t.crop):
+		speed *= GameData.TEMP_BAD_SPEED
+	if t.nutrient < GameData.NUTRIENT_LOW:
+		speed *= GameData.NUTRIENT_LOW_SPEED
+	return speed
+
+
+func time_left(t: Dictionary) -> float:
+	## 지금 조건 그대로라면 다 자랄 때까지 남은 현실 시간(초). 물이 마르는 건 빼고 계산해요
+	if t.crop == "":
+		return 0.0
+	return (GameData.CROPS[t.crop].grow_seconds - t.elapsed) / growth_speed(t)
 
 
 # ---------------- 에너지, 경험치 ----------------
@@ -162,7 +194,7 @@ func is_ready(t: Dictionary) -> bool:
 
 
 func act_on_tile(p: Vector2i) -> void:
-	## 칸을 누르면 상황에 맞는 행동을 하나 해요: 치우기 > 수확 > 물 주기 > 심기
+	## 칸을 누르면 상황에 맞는 행동을 해요: 장애물은 치우기, 다 자란 작물은 수확, 그 밖의 밭은 선택지 열기
 	var t = tiles.get(p)
 	if t == null:
 		return
@@ -179,47 +211,214 @@ func act_on_tile(p: Vector2i) -> void:
 		return
 	if t.ground != "soil":
 		return
-	if t.crop != "":
-		var crop: Dictionary = GameData.CROPS[t.crop]
-		if is_ready(t):
-			if try_spend(GameData.HARVEST_COST):
-				inventory[t.crop] = inventory.get(t.crop, 0) + 1
-				message.emit("%s 수확! (+%d 경험치)" % [crop.name, crop.xp])
-				t.crop = ""
-				t.elapsed = 0.0
-				t.watered = false
-				tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
-				add_xp(crop.xp)
-		elif not t.watered:
-			if try_spend(GameData.WATER_COST):
-				t.watered = true
-				tile_event.emit(p, "water", "+%d XP" % GameData.WATER_XP)
-				add_xp(GameData.WATER_XP)
-		else:
-			var left := int(ceil(crop.grow_seconds - t.elapsed))
-			message.emit("%s 자라는 중... %d분 %d초 남음" % [crop.name, left / 60, left % 60])
+	if is_ready(t):
+		harvest(p)
+	else:
+		# 빈 밭은 선택지(씨 뿌리기, 밭 갈기...), 자라는 작물은 상태 창을 열어요
+		open_tile_menu.emit(p)
+
+
+func needs_menu(p: Vector2i) -> bool:
+	## 이 칸을 누르면 걸어가지 않고 바로 선택지/상태 창을 여나요?
+	var t = tiles.get(p)
+	return t != null and t.ground == "soil" and t.obstacle == "" and not is_ready(t)
+
+
+func do_action(p: Vector2i, action: String) -> void:
+	## 선택지에서 고른 행동. action: "" (알아서), "till", "water", "fertilize", "pickup", "plant:<작물>"
+	if action == "":
+		act_on_tile(p)
+	elif action == "till":
+		till(p)
+	elif action == "water":
+		water(p)
+	elif action == "fertilize":
+		fertilize(p)
+	elif action == "pickup":
+		pick_up_field(p)
+	elif action.begins_with("plant:"):
+		plant(p, action.substr(6))
+
+
+func harvest(p: Vector2i) -> void:
+	var t: Dictionary = tiles[p]
+	var crop: Dictionary = GameData.CROPS[t.crop]
+	if not try_spend(GameData.HARVEST_COST):
 		return
-	_plant(t, p)
+	inventory[t.crop] = inventory.get(t.crop, 0) + 1
+	message.emit("%s 수확! (+%d 경험치)" % [crop.name, crop.xp])
+	t.crop = ""
+	t.elapsed = 0.0
+	t.tilled = false  # 수확하면 흙이 굳어서 다시 갈아야 해요
+	t.nutrient = max(0, t.nutrient - crop.nutrient_use)
+	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
+	add_xp(crop.xp)
 
 
-func _plant(t: Dictionary, p: Vector2i) -> void:
-	var crop: Dictionary = GameData.CROPS[selected_seed]
+func till(p: Vector2i) -> void:
+	var t = tiles.get(p)
+	if t == null or t.ground != "soil" or t.crop != "":
+		return
+	if t.tilled:
+		message.emit("이미 갈아 둔 밭이에요. 씨를 뿌려요")
+		return
+	if try_spend(GameData.TILL_COST):
+		t.tilled = true
+		tile_event.emit(p, "clear", "+1 XP")
+		Sfx.play("clear")
+		add_xp(1)
+
+
+func water(p: Vector2i) -> void:
+	var t = tiles.get(p)
+	if t == null or t.ground != "soil":
+		return
+	if t.moisture > GameData.WATER_LASTS * 0.5:
+		message.emit("흙이 아직 촉촉해요")
+		return
+	if try_spend(GameData.WATER_COST):
+		t.moisture = GameData.WATER_LASTS
+		tile_event.emit(p, "water", "+%d XP" % GameData.WATER_XP)
+		add_xp(GameData.WATER_XP)
+
+
+func fertilize(p: Vector2i) -> void:
+	var t = tiles.get(p)
+	if t == null or t.ground != "soil":
+		return
+	if inventory.get("fertilizer", 0) <= 0:
+		Sfx.play("nope")
+		message.emit("비료가 없어요. 상점에서 살 수 있어요")
+		return
+	if t.nutrient >= 100:
+		message.emit("영양분이 이미 가득해요")
+		return
+	inventory.fertilizer -= 1
+	t.nutrient = min(100, t.nutrient + GameData.FERTILIZER_AMOUNT)
+	tile_event.emit(p, "plant", "영양분 +%d" % GameData.FERTILIZER_AMOUNT)
+	Sfx.play("plant")
+
+
+func plant(p: Vector2i, crop_id: String) -> void:
+	var t = tiles.get(p)
+	if t == null or t.ground != "soil" or t.crop != "":
+		return
+	var crop: Dictionary = GameData.CROPS[crop_id]
 	if level < crop.unlock_level:
+		Sfx.play("nope")
 		message.emit("%s 씨앗은 Lv.%d 부터 심을 수 있어요" % [crop.name, crop.unlock_level])
 		return
 	if not (current_season() in crop.seasons):
 		var names := []
 		for s in crop.seasons:
 			names.append(GameData.SEASON_NAMES[s])
+		Sfx.play("nope")
 		message.emit("%s 는 %s 에만 심을 수 있어요" % [crop.name, ", ".join(names)])
 		return
+	if not t.tilled:
+		Sfx.play("nope")
+		message.emit("먼저 밭을 갈아야 씨를 뿌릴 수 있어요")
+		return
 	if try_spend(crop.plant_cost):
-		t.crop = selected_seed
+		t.crop = crop_id
 		t.elapsed = 0.0
-		t.watered = false
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
 		tile_event.emit(p, "plant", "+1 XP")
 		add_xp(1)
+
+
+# ---------------- 밭 사고 놓기, 상점 ----------------
+
+func field_limit() -> int:
+	return GameData.FIELD_LIMIT[level - 1]
+
+
+func fields_owned() -> int:
+	## 놓아 둔 밭 + 가방 속 밭
+	var n: int = inventory.get("field", 0)
+	for t in tiles.values():
+		if t.ground == "soil":
+			n += 1
+	return n
+
+
+func buy(item: String) -> bool:
+	var price: int = GameData.FIELD_PRICE if item == "field" else GameData.FERTILIZER_PRICE
+	if item == "field" and fields_owned() >= field_limit():
+		Sfx.play("nope")
+		var next := ""
+		if level < GameData.MAX_LEVEL:
+			next = " Lv.%d 이 되면 %d칸까지 늘어나요" % [level + 1, GameData.FIELD_LIMIT[level]]
+		message.emit("지금은 밭을 %d칸까지 가질 수 있어요.%s" % [field_limit(), next])
+		return false
+	if coins < price:
+		Sfx.play("nope")
+		message.emit("코인이 부족해요 (%d 필요). 작물을 팔아 봐요" % price)
+		return false
+	coins -= price
+	inventory[item] = inventory.get(item, 0) + 1
+	Sfx.play("harvest")
+	return true
+
+
+func sell(crop_id: String, count: int) -> void:
+	var have: int = inventory.get(crop_id, 0)
+	count = mini(count, have)
+	if count <= 0:
+		Sfx.play("nope")
+		message.emit("팔 %s 가 없어요" % GameData.CROPS[crop_id].name)
+		return
+	inventory[crop_id] = have - count
+	var got: int = count * GameData.CROPS[crop_id].sell
+	coins += got
+	Sfx.play("harvest")
+	message.emit("%s %d개를 팔았어요 (+%d 코인)" % [GameData.CROPS[crop_id].name, count, got])
+
+
+func start_placing_field() -> bool:
+	if inventory.get("field", 0) <= 0:
+		message.emit("가방에 밭이 없어요. 상점에서 사요")
+		return false
+	placing_field = true
+	return true
+
+
+func can_place_field(p: Vector2i) -> bool:
+	var t = tiles.get(p)
+	return t != null and t.ground == "grass" and t.obstacle == ""
+
+
+func place_field(p: Vector2i) -> bool:
+	if not can_place_field(p):
+		Sfx.play("nope")
+		message.emit("밭은 장애물이 없는 풀밭에만 놓을 수 있어요")
+		return false
+	var t: Dictionary = tiles[p]
+	t.ground = "soil"
+	t.tilled = false
+	t.nutrient = 100
+	t.moisture = 0.0
+	inventory.field -= 1
+	if inventory.field <= 0:
+		placing_field = false
+	tile_event.emit(p, "clear", "")
+	Sfx.play("clear")
+	return true
+
+
+func pick_up_field(p: Vector2i) -> void:
+	var t = tiles.get(p)
+	if t == null or t.ground != "soil":
+		return
+	if t.crop != "":
+		message.emit("작물이 자라는 밭은 거둘 수 없어요")
+		return
+	t.ground = "grass"
+	t.tilled = false
+	t.moisture = 0.0
+	inventory["field"] = inventory.get("field", 0) + 1
+	message.emit("밭을 가방에 넣었어요")
+	Sfx.play("click")
 
 
 func cook(recipe_id: String) -> void:
@@ -263,7 +462,8 @@ func new_game() -> void:
 	energy = max_energy()
 	energy_timer = 0.0
 	inventory = {}
-	selected_seed = "turnip"
+	coins = GameData.START_COINS
+	placing_field = false
 	tiles = {}
 	intro_seen = false
 	var rng := RandomNumberGenerator.new()
@@ -294,8 +494,14 @@ func new_game() -> void:
 				if rng.randf() < chance:
 					var r := rng.randf()
 					obstacle = "weed" if r < 0.6 else ("stump" if r < 0.85 else "rock")
-			tiles[p] = {"ground": ground, "obstacle": obstacle, "crop": "", "elapsed": 0.0, "watered": false}
+			tiles[p] = _new_tile(ground, obstacle)
+			tiles[p].tilled = ground == "soil"  # 처음 밭은 갈아 둔 상태
 	save_game()
+
+
+func _new_tile(ground: String, obstacle: String) -> Dictionary:
+	return {"ground": ground, "obstacle": obstacle, "crop": "", "elapsed": 0.0,
+			"moisture": 0.0, "tilled": false, "nutrient": 100}
 
 
 # ---------------- 저장/불러오기 ----------------
@@ -304,7 +510,7 @@ func save_game() -> void:
 	var tile_list := []
 	for p in tiles:
 		var t: Dictionary = tiles[p]
-		tile_list.append([p.x, p.y, t.ground, t.obstacle, t.crop, t.elapsed, t.watered])
+		tile_list.append([p.x, p.y, t.ground, t.obstacle, t.crop, t.elapsed, t.moisture, t.tilled, t.nutrient])
 	var data := {
 		"version": SAVE_VERSION,
 		"saved_at": Time.get_unix_time_from_system(),
@@ -314,7 +520,7 @@ func save_game() -> void:
 		"xp": xp,
 		"level": level,
 		"inventory": inventory,
-		"selected_seed": selected_seed,
+		"coins": coins,
 		"intro_seen": intro_seen,
 		"tiles": tile_list,
 	}
@@ -334,17 +540,21 @@ func load_game() -> bool:
 	energy_timer = float(data.energy_timer)
 	xp = int(data.xp)
 	level = int(data.level)
-	selected_seed = str(data.selected_seed)
+	coins = int(data.get("coins", GameData.START_COINS))
+	placing_field = false
 	intro_seen = bool(data.get("intro_seen", false))
 	inventory = {}
 	for k in data.inventory:
 		inventory[k] = int(data.inventory[k])
 	tiles = {}
 	for row in data.tiles:
-		tiles[Vector2i(int(row[0]), int(row[1]))] = {
-			"ground": str(row[2]), "obstacle": str(row[3]), "crop": str(row[4]),
-			"elapsed": float(row[5]), "watered": bool(row[6]),
-		}
+		var t := _new_tile(str(row[2]), str(row[3]))
+		t.crop = str(row[4])
+		t.elapsed = float(row[5])
+		t.moisture = float(row[6])
+		t.tilled = bool(row[7])
+		t.nutrient = int(row[8])
+		tiles[Vector2i(int(row[0]), int(row[1]))] = t
 	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.
 	_last_tick_unix = float(data.saved_at)
 	return true

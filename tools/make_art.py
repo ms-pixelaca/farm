@@ -432,6 +432,82 @@ def bag(c):
 
 badge("icon_bag", rgba("#c9e88a"), rgba("#7cb84a"), bag)
 
+# ----- 밭 선택지, 상점, 작물 상태 아이콘 -----
+def seed_bag(c):
+    c.rrect((28, 34, 68, 78), 10, rgba("#f0d8a0"), rgba("#d0a868"))
+    c.poly([(30, 36), (40, 24), (56, 24), (66, 36)], rgba("#e0c080"), rgba("#c09858"))
+    for x, y in ((40, 52), (52, 58), (46, 66), (56, 48)):
+        c.ellipse((x - 4, y - 5, x + 4, y + 5), rgba("#a06a3a"), outline=None, shine=False)
+
+
+badge("icon_seed", rgba("#a6e87a"), rgba("#5cb84a"), seed_bag)
+
+
+def hoe(c):
+    c.line([(30, 76), (64, 26)], rgba("#8a5a34"), 7)
+    c.poly([(58, 20), (78, 30), (72, 44), (60, 34)], rgba("#e8eef4"), rgba("#a8b4c0"))
+
+
+badge("icon_hoe", rgba("#ffd08a"), rgba("#e09a48"), hoe)
+
+
+def fert(c):
+    c.rrect((26, 30, 70, 78), 8, rgba("#f4f0e0"), rgba("#d8d0b0"))
+    c.rrect((26, 30, 70, 40), 6, rgba("#8acb5a"), shine=False)
+    c.ellipse((38, 48, 58, 68), rgba("#7cc650"), rgba("#4a9a30"), shine=False)
+    c.line([(48, 66), (48, 52)], (255, 255, 255, 230), 2.5)
+
+
+badge("icon_fertilizer", rgba("#e6c8f0"), rgba("#b084c8"), fert)
+badge("item_fertilizer", rgba("#e6c8f0"), rgba("#b084c8"), fert)
+
+
+def pickup(c):
+    c.poly([(48, 54), (78, 68), (48, 82), (18, 68)], rgba("#a87048"), rgba("#7a4c30"))
+    c.poly([(36, 40), (48, 22), (60, 40), (53, 40), (53, 52), (43, 52), (43, 40)], (255, 255, 255, 255),
+           outline=rgba("#4a6a8a"))
+
+
+badge("icon_pickup", rgba("#c0d8f0"), rgba("#7aa0c8"), pickup)
+
+
+def water_can(c):
+    c.rrect((24, 40, 62, 74), 10, rgba("#8ad0ff"), rgba("#3a90d8"))
+    c.poly([(60, 50), (80, 32), (84, 38), (62, 60)], rgba("#8ad0ff"), rgba("#3a90d8"))
+    c.line([(30, 42), (36, 28), (52, 28), (56, 42)], OUTLINE, 3)
+
+
+badge("icon_water", rgba("#d8f0ff"), rgba("#90c8f0"), water_can)
+
+
+def coin(c):
+    c.ellipse((20, 20, 76, 76), rgba("#ffe680"), rgba("#f0b020"))
+    c.rrect((42, 32, 54, 64), 4, rgba("#fff6c0"), outline=rgba("#c08010"), width=2, shine=False)
+
+
+c = Canvas(96, 96)
+coin(c)
+c.save("icon_coin")
+
+
+def shop(c):
+    c.rrect((24, 44, 72, 76), 4, rgba("#fff0d8"), rgba("#e8d0a8"))
+    c.poly([(18, 46), (26, 26), (70, 26), (78, 46)], rgba("#ff7a6a"), rgba("#e04a3a"))
+    c.rrect((40, 54, 56, 76), 3, rgba("#a8643c"), shine=False)
+
+
+badge("icon_shop", rgba("#ffd0a0"), rgba("#f09a5a"), shop)
+
+# 가방 속 밭 (작은 흙 마름모)
+c = Canvas(96, 96)
+c.poly([(48, 30), (86, 50), (48, 70), (10, 50)], rgba("#b07a4c"), rgba("#7a4c30"))
+for k in range(3):
+    y = 42 + k * 8
+    c.line([(26 + k * 2, y + 4), (70 - k * 2, y - 2)], rgba("#6a4028", 200), 2)
+c.poly([(10, 50), (48, 70), (48, 80), (10, 60)], rgba("#8a5a38"), outline=OUTLINE, shine=False)
+c.poly([(48, 70), (86, 50), (86, 60), (48, 80)], rgba("#6a4028"), outline=OUTLINE, shine=False)
+c.save("item_field")
+
 # 말풍선 (다 자란 작물 위)
 c = Canvas(80, 92)
 c.poly([(32, 70), (48, 70), (40, 86)], (255, 255, 255, 255), outline=rgba("#6a5040"), width=2, shine=False)

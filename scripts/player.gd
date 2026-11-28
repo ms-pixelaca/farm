@@ -57,7 +57,11 @@ func _setup_keys() -> void:
 			InputMap.action_add_event(action, ev)
 
 
-func go_and_act(tile: Vector2i) -> void:
+var _action := ""                     # 도착하면 할 행동 ("" = 알아서)
+
+
+func go_and_act(tile: Vector2i, action := "") -> void:
+	_action = action
 	_target = tile
 	_has_target = true
 	_stuck_time = 0.0
@@ -75,7 +79,7 @@ func _process(delta: float) -> void:
 		if to_goal.length() <= REACH:
 			_face(to_goal)
 			_has_target = false
-			_act(_target)
+			_act(_target, _action)
 		else:
 			dir = to_goal.normalized()
 
@@ -95,7 +99,7 @@ func _process(delta: float) -> void:
 		_walk_time = 0.0
 
 	if Input.is_action_just_pressed("act"):
-		_act(facing_tile())
+		_act(facing_tile(), "")
 
 	position = Iso.to_screen(grid_pos)
 	_update_anim(delta, dir)
@@ -128,14 +132,14 @@ func _face(g: Vector2) -> void:
 		flip = s.x < 0.0
 
 
-func _act(tile: Vector2i) -> void:
-	# 장애물 치우기나 씨앗 심기는 괭이질 동작을 보여 줘요
+func _act(tile: Vector2i, action: String) -> void:
+	# 장애물 치우기, 밭 갈기, 씨 뿌리기는 괭이질 동작을 보여 줘요
 	var t = GameState.get_tile(tile)
-	if t != null and (t.obstacle != "" or (t.ground == "soil" and t.crop == "")):
+	if t != null and (t.obstacle != "" or action == "till" or action.begins_with("plant:")):
 		_action_time = 5.0 / ANIM_FPS.hoe_front
 		_anim_time = 0.0
 		flip = Iso.to_screen(Vector2(tile) + Vector2(0.5, 0.5)).x < position.x
-	GameState.act_on_tile(tile)
+	GameState.do_action(tile, action)
 
 
 func _update_anim(delta: float, dir: Vector2) -> void:

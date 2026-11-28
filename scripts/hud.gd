@@ -1,8 +1,10 @@
 extends CanvasLayer
-## 가로 화면 UI: 왼쪽 위 레벨/에너지, 가운데 위 날짜, 오른쪽 둥근 버튼, 아래 씨앗 고르기.
+## 가로 화면 UI: 왼쪽 위 레벨/에너지/코인, 가운데 위 날짜, 오른쪽 둥근 버튼, 오른쪽 아래 가방.
+## 밭을 누르면 뜨는 선택지와 작물 상태 창, 상점 창도 여기서 만들어요.
 ## 처음 배우기 쉽게 코드로 만들었어요. 나중에 에디터에서 다시 꾸며도 돼요.
 
 const GameData = preload("res://scripts/game_data.gd")
+const Iso = preload("res://scripts/iso.gd")
 const FONT_PATH := "res://assets/fonts/Jua-Regular.ttf"
 const INK := Color(0.29, 0.18, 0.13)
 
@@ -15,7 +17,16 @@ var _bag_layer: Control
 var _bag_counts := {}
 var _toast: Label
 var _toast_time := 0.0
-var _seed_buttons := {}
+var _coin_label: Label
+var _shop_layer: Control
+var _shop_rows := {}       # 상점 글자들 (열려 있을 때 매 프레임 갱신)
+var _place_bar: Control
+var _place_label: Label
+var _menu_layer: Control   # 밭 선택지 / 작물 상태 창
+var _menu_anchor: Control  # 칸 위치를 따라다니는 상자
+var _menu_tile := Vector2i(-1, -1)
+var _menu_mode := ""       # "field", "seeds", "crop"
+var _status := {}          # 상태 창 글자와 막대
 var _speed_button: Button
 var _reset_button: Button
 var _reset_armed_time := 0.0
@@ -54,6 +65,18 @@ func _ready() -> void:
 	var en := _stat_row(stats, "res://assets/art/icon_energy.png", Color("#ffc93c"))
 	_energy_label = en[0]
 	_energy_bar = en[1]
+	var coin_row := HBoxContainer.new()
+	coin_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin_row.add_theme_constant_override("separation", 6)
+	stats.add_child(coin_row)
+	var coin_icon := TextureRect.new()
+	coin_icon.texture = load("res://assets/art/icon_coin.png")
+	coin_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	coin_icon.custom_minimum_size = Vector2(52, 52)
+	coin_row.add_child(coin_icon)
+	_coin_label = Label.new()
+	_coin_label.add_theme_font_size_override("font_size", 26)
+	coin_row.add_child(_coin_label)
 
 	# ----- 가운데 위: 날짜 -----
 	var date_pill := _pill(root, Color(1, 1, 1, 0.9))
@@ -80,6 +103,8 @@ func _ready() -> void:
 	side.add_theme_constant_override("separation", 4)
 	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(side)
+	var shop := _round_button(side, "res://assets/art/icon_shop.png", "상점")
+	shop.pressed.connect(func(): _set_shop_open(true))
 	var cook := _round_button(side, "res://assets/art/icon_cook.png", "순무 수프")
 	cook.pressed.connect(func(): GameState.cook("turnip_soup"))
 	_speed_button = _round_button(side, "res://assets/art/icon_speed.png", "보통 속도")
@@ -90,19 +115,6 @@ func _ready() -> void:
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
 	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 
-	# ----- 아래 가운데: 씨앗 고르기 -----
-	var seed_row := HBoxContainer.new()
-	seed_row.add_theme_constant_override("separation", 12)
-	seed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(seed_row)
-	for id in GameData.CROP_ORDER:
-		var b := _seed_button(seed_row, id)
-		b.pressed.connect(func(): GameState.selected_seed = id)
-		_seed_buttons[id] = b
-	seed_row.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	seed_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	seed_row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
-
 	# ----- 오른쪽 아래: 가방 버튼 -----
 	var bag_btn := _round_button(root, "res://assets/art/icon_bag.png", "가방")
 	bag_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -111,12 +123,16 @@ func _ready() -> void:
 	bag_btn.pressed.connect(func(): _set_bag_open(not _bag_layer.visible))
 
 	_build_bag_window(root)
+	_build_shop_window(root)
+	_build_place_bar(root)
+	_build_tile_menu(root)
+	GameState.open_tile_menu.connect(_open_tile_menu)
 
 	_build_levelup(root)
 	_build_intro(root)
 	GameState.leveled_up.connect(_on_leveled_up)
 	GameState.message.connect(show_message)
-	show_message("칸을 누르거나, 방향키 + 스페이스로 농사를 지어요")
+	show_message("밭을 누르면 할 일을 고를 수 있어요")
 
 
 func _process(delta: float) -> void:
@@ -139,17 +155,13 @@ func _process(delta: float) -> void:
 		for id in _bag_counts:
 			_bag_counts[id].text = "x%d" % GameState.inventory.get(id, 0)
 
-	var season := GameState.current_season()
-	for id in _seed_buttons:
-		var crop: Dictionary = GameData.CROPS[id]
-		var b: Button = _seed_buttons[id]
-		b.button_pressed = GameState.selected_seed == id
-		if GameState.level < crop.unlock_level:
-			b.text = "Lv.%d 해금" % crop.unlock_level
-			b.modulate = Color(1, 1, 1, 0.55)
-		else:
-			b.text = "%s · 에너지 %d" % [crop.name, crop.plant_cost]
-			b.modulate = Color(1, 1, 1, 1.0 if season in crop.seasons else 0.65)
+	_coin_label.text = "%d" % GameState.coins
+	if _shop_layer.visible:
+		_update_shop()
+	_place_bar.visible = GameState.placing_field
+	if _place_bar.visible:
+		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
+	_update_tile_menu()
 
 	_speed_button.text = "빨리감기 x60" if GameState.time_scale > 1.0 else "보통 속도"
 
@@ -219,8 +231,9 @@ func _build_bag_window(root: Control) -> void:
 		slot.custom_minimum_size = Vector2(124, 124)
 		slot.add_theme_stylebox_override("panel", _round_style(Color("#f3dfb8"), Color("#c49a68"), 3, 18))
 		grid.add_child(slot)
-		if i < GameData.CROP_ORDER.size():
-			var id: String = GameData.CROP_ORDER[i]
+		var bag_items: Array = GameData.CROP_ORDER + ["field", "fertilizer"]
+		if i < bag_items.size():
+			var id: String = bag_items[i]
 			var icon := TextureRect.new()
 			icon.texture = load("res://assets/art/item_%s.png" % id)
 			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -231,8 +244,13 @@ func _build_bag_window(root: Control) -> void:
 			count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 			slot.add_child(count)
 			_bag_counts[id] = count
+			if id == "field":
+				# 가방 속 밭을 누르면 놓기 시작
+				slot.gui_input.connect(func(e):
+					if e is InputEventMouseButton and e.pressed and GameState.start_placing_field():
+						_set_bag_open(false))
 	var hint := Label.new()
-	hint.text = "순무 3개로 순무 수프를 만들 수 있어요"
+	hint.text = "순무 3개로 순무 수프를 만들 수 있어요. 밭을 누르면 꺼내서 놓아요"
 	hint.add_theme_font_size_override("font_size", 18)
 	hint.add_theme_color_override("font_color", INK)
 	hint.add_theme_constant_override("outline_size", 0)
@@ -355,6 +373,468 @@ func show_intro() -> void:
 	_intro.visible = true
 
 
+# ---------- 상점 ----------
+
+func _build_shop_window(root: Control) -> void:
+	_shop_layer = Control.new()
+	root.add_child(_shop_layer)
+	_shop_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shop_layer.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.35)
+	_shop_layer.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			_set_shop_open(false))
+	var win := PanelContainer.new()
+	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 5, 28)
+	sb.set_content_margin_all(22)
+	win.add_theme_stylebox_override("panel", sb)
+	_shop_layer.add_child(win)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	win.add_child(box)
+
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := Label.new()
+	title.text = "상점"
+	title.add_theme_font_size_override("font_size", 32)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var coins := Label.new()
+	coins.add_theme_font_size_override("font_size", 24)
+	coins.add_theme_color_override("font_color", Color("#f0a020"))
+	head.add_child(coins)
+	_shop_rows["coins"] = coins
+	var close := _close_button()
+	close.pressed.connect(func(): _set_shop_open(false))
+	head.add_child(close)
+
+	_shop_section(box, "사기")
+	var buy_field := _shop_row(box, "item_field", "field")
+	buy_field.button.text = "%d 코인" % GameData.FIELD_PRICE
+	buy_field.button.pressed.connect(func():
+		if GameState.buy("field"):
+			_set_shop_open(false)
+			GameState.start_placing_field())
+	var buy_fert := _shop_row(box, "item_fertilizer", "fertilizer")
+	buy_fert.button.text = "%d 코인" % GameData.FERTILIZER_PRICE
+	buy_fert.button.pressed.connect(func(): GameState.buy("fertilizer"))
+
+	_shop_section(box, "팔기")
+	for id in GameData.CROP_ORDER:
+		var row := _shop_row(box, "item_" + id, id)
+		row.button.text = "1개"
+		row.button.pressed.connect(func(): GameState.sell(id, 1))
+		var all := _shop_button("모두")
+		all.pressed.connect(func(): GameState.sell(id, 999))
+		row.line.add_child(all)
+
+	win.custom_minimum_size.x = 560
+	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	win.grow_vertical = Control.GROW_DIRECTION_BOTH
+	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+
+
+func _shop_section(box: Control, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", Color("#a07050"))
+	l.add_theme_constant_override("outline_size", 0)
+	box.add_child(l)
+
+
+func _shop_row(box: Control, icon_name: String, key: String) -> Dictionary:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	box.add_child(line)
+	var icon := TextureRect.new()
+	icon.texture = load("res://assets/art/%s.png" % icon_name)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(56, 56)
+	line.add_child(icon)
+	var label := Label.new()
+	label.add_theme_color_override("font_color", INK)
+	label.add_theme_constant_override("outline_size", 0)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(label)
+	_shop_rows[key] = label
+	var b := _shop_button("")
+	line.add_child(b)
+	return {"line": line, "button": b}
+
+
+func _shop_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(104, 52)
+	b.add_theme_font_size_override("font_size", 20)
+	var st := _round_style(Color("#7cc650"), Color.WHITE, 3, 26)
+	var st2 := _round_style(Color("#5ea838"), Color.WHITE, 3, 26)
+	b.add_theme_stylebox_override("normal", st)
+	b.add_theme_stylebox_override("hover", st)
+	b.add_theme_stylebox_override("pressed", st2)
+	b.pressed.connect(func(): Sfx.play("click"))
+	return b
+
+
+func _update_shop() -> void:
+	_shop_rows.coins.text = "코인 %d  " % GameState.coins
+	_shop_rows.field.text = "밭 1칸\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
+	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameData.FERTILIZER_AMOUNT, GameState.inventory.get("fertilizer", 0)]
+	for id in GameData.CROP_ORDER:
+		var c: Dictionary = GameData.CROPS[id]
+		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [c.name, c.sell, GameState.inventory.get(id, 0)]
+
+
+func _set_shop_open(open: bool) -> void:
+	_close_tile_menu()
+	_shop_layer.visible = open
+
+
+func _build_place_bar(root: Control) -> void:
+	## 밭을 놓는 중일 때 아래에 뜨는 안내 막대
+	_place_bar = PanelContainer.new()
+	var sb := _round_style(Color(0.18, 0.12, 0.08, 0.75), Color.WHITE, 3, 30)
+	sb.content_margin_left = 24
+	sb.content_margin_right = 12
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	_place_bar.add_theme_stylebox_override("panel", sb)
+	root.add_child(_place_bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	_place_bar.add_child(row)
+	_place_label = Label.new()
+	row.add_child(_place_label)
+	var done := _shop_button("다 놓았어요")
+	done.custom_minimum_size.x = 150
+	done.pressed.connect(func(): GameState.placing_field = false)
+	row.add_child(done)
+	_place_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_place_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_place_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 20)
+	_place_bar.visible = false
+
+
+# ---------- 밭을 누르면 뜨는 선택지 / 작물 상태 창 ----------
+
+func _build_tile_menu(root: Control) -> void:
+	_menu_layer = Control.new()
+	root.add_child(_menu_layer)
+	_menu_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_menu_layer.visible = false
+	# 빈 곳을 누르면 닫혀요 (그 칸으로 걸어가지는 않아요)
+	_menu_layer.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			_close_tile_menu())
+	_menu_anchor = Control.new()
+	_menu_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_layer.add_child(_menu_anchor)
+
+
+func _open_tile_menu(tile: Vector2i) -> void:
+	var t = GameState.get_tile(tile)
+	if t == null:
+		return
+	_menu_tile = tile
+	Sfx.play("click")
+	_show_menu_mode("crop" if t.crop != "" else "field")
+
+
+func _show_menu_mode(mode: String) -> void:
+	_menu_mode = mode
+	for c in _menu_anchor.get_children():
+		c.queue_free()
+	_status = {}
+	var t: Dictionary = GameState.get_tile(_menu_tile)
+	var items := []  # [아이콘, 글자, 흐리게?, 행동]
+	match mode:
+		"field":
+			var fert: int = GameState.inventory.get("fertilizer", 0)
+			items = [
+				["icon_seed", "씨 뿌리기", not t.tilled, "seeds"],
+				["icon_hoe", "밭 갈기", t.tilled, "till"],
+				["icon_fertilizer", "비료 (%d)" % fert, fert <= 0 or t.nutrient >= 100, "fertilize"],
+				["icon_pickup", "거두기", false, "pickup"],
+			]
+			var info := "갈아 둔 밭" if t.tilled else "흙이 굳었어요. 먼저 갈아요"
+			_menu_caption("%s · 영양분 %d%%" % [info, t.nutrient], Vector2(0, -258))
+		"seeds":
+			var season := GameState.current_season()
+			for id in GameData.CROP_ORDER:
+				var c: Dictionary = GameData.CROPS[id]
+				var ok: bool = GameState.level >= c.unlock_level and season in c.seasons
+				var label: String = "%s · 에너지 %d" % [c.name, c.plant_cost]
+				if GameState.level < c.unlock_level:
+					label = "Lv.%d 해금" % c.unlock_level
+				items.append(["item_" + id, label, not ok, "plant:" + id])
+			items.append(["icon_reset", "뒤로", false, "back"])
+		"crop":
+			_build_status_panel(t)
+			return
+	var n := items.size()
+	for i in n:
+		var k := i - (n - 1) * 0.5
+		var pos := Vector2(k * 124, -170 + k * k * 14)  # 칸 위에 둥글게 펼쳐요
+		_menu_bubble(items[i], pos)
+
+
+func _menu_caption(text: String, pos: Vector2) -> void:
+	var pill := PanelContainer.new()
+	var sb := _round_style(Color(1, 1, 1, 0.92), Color("#7a4c30"), 3, 20)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	pill.add_theme_stylebox_override("panel", sb)
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 18)
+	l.add_theme_color_override("font_color", INK)
+	l.add_theme_constant_override("outline_size", 0)
+	pill.add_child(l)
+	_menu_anchor.add_child(pill)
+	pill.reset_size()
+	pill.position = pos - Vector2(pill.size.x * 0.5, 0)
+
+
+func _menu_bubble(item: Array, pos: Vector2) -> void:
+	var b := Button.new()
+	b.icon = load("res://assets/art/%s.png" % item[0])
+	b.expand_icon = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.size = Vector2(92, 92)
+	b.position = pos - Vector2(46, 46)
+	b.add_theme_constant_override("icon_max_width", 72)
+	var st := _round_style(Color(1, 1, 1, 0.95), Color("#7a4c30"), 4, 46)
+	st.set_content_margin_all(8)
+	st.shadow_color = Color(0, 0, 0, 0.2)
+	st.shadow_size = 6
+	for k in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(k, st)
+	if item[2]:
+		b.modulate = Color(1, 1, 1, 0.5)
+	b.pressed.connect(_on_menu_pick.bind(item[3], item[2]))
+	_menu_anchor.add_child(b)
+	var l := Label.new()
+	l.text = item[1]
+	l.add_theme_font_size_override("font_size", 19)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.size = Vector2(150, 28)
+	l.position = pos + Vector2(-75, 44)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if item[2]:
+		l.modulate = Color(1, 1, 1, 0.7)
+	_menu_anchor.add_child(l)
+
+
+func _on_menu_pick(action: String, dimmed: bool) -> void:
+	Sfx.play("click")
+	if action == "seeds":
+		if dimmed:
+			GameState.plant(_menu_tile, "turnip")  # 안 되는 이유를 알려 줘요 (갈지 않은 밭)
+			return
+		_show_menu_mode("seeds")
+		return
+	if action == "back":
+		_show_menu_mode("field")
+		return
+	var tile := _menu_tile
+	_close_tile_menu()
+	if dimmed:
+		GameState.do_action(tile, action)  # 걸어가지 않고 안 되는 이유만 알려 줘요
+	else:
+		get_node("../Player").go_and_act(tile, action)
+
+
+func _build_status_panel(t: Dictionary) -> void:
+	## 자라는 작물의 상태 창: 온도, 물, 영양분 + 물 주기, 비료 주기 버튼
+	var c: Dictionary = GameData.CROPS[t.crop]
+	var win := PanelContainer.new()
+	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 4, 24)
+	sb.set_content_margin_all(16)
+	sb.shadow_color = Color(0, 0, 0, 0.2)
+	sb.shadow_size = 8
+	win.add_theme_stylebox_override("panel", sb)
+	_menu_anchor.add_child(win)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	win.add_child(box)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	var icon := TextureRect.new()
+	icon.texture = load("res://assets/art/item_%s.png" % t.crop)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.custom_minimum_size = Vector2(48, 48)
+	head.add_child(icon)
+	var title := VBoxContainer.new()
+	title.add_theme_constant_override("separation", 0)
+	head.add_child(title)
+	var name_l := _ink_label(c.name, 26)
+	title.add_child(name_l)
+	_status["time"] = _ink_label("", 17)
+	title.add_child(_status.time)
+
+	_status["temp"] = _status_row(box, "온도", Color("#ff9a4a"))
+	_status["water"] = _status_row(box, "물", Color("#4aa8f0"))
+	_status["food"] = _status_row(box, "영양분", Color("#7cc650"))
+
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 10)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(btns)
+	var w := _shop_button("물 주기")
+	w.icon = load("res://assets/art/icon_water.png")
+	w.expand_icon = true
+	w.custom_minimum_size = Vector2(150, 52)
+	w.add_theme_constant_override("icon_max_width", 36)
+	w.pressed.connect(func():
+		var tt: Dictionary = GameState.get_tile(_menu_tile)
+		_on_menu_pick("water", tt.moisture > GameData.WATER_LASTS * 0.5))
+	btns.add_child(w)
+	_status["water_btn"] = w
+	var f := _shop_button("비료 주기")
+	f.icon = load("res://assets/art/icon_fertilizer.png")
+	f.expand_icon = true
+	f.custom_minimum_size = Vector2(150, 52)
+	f.add_theme_constant_override("icon_max_width", 36)
+	f.pressed.connect(func():
+		var dim: bool = GameState.inventory.get("fertilizer", 0) <= 0
+		_on_menu_pick("fertilize", dim))
+	btns.add_child(f)
+	_status["fert_btn"] = f
+	_status["panel"] = win
+	_update_status()
+
+
+func _status_row(box: Control, title: String, color: Color) -> Dictionary:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	var name_l := _ink_label(title, 19)
+	name_l.custom_minimum_size.x = 64
+	row.add_child(name_l)
+	var bar := ProgressBar.new()
+	bar.max_value = 1.0
+	bar.step = 0.0
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(130, 20)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_theme_stylebox_override("background", _round_style(Color(0.3, 0.2, 0.12, 0.25), Color(0, 0, 0, 0), 0, 10))
+	bar.add_theme_stylebox_override("fill", _round_style(color, Color(0, 0, 0, 0), 0, 10))
+	row.add_child(bar)
+	var val := _ink_label("", 18)
+	val.custom_minimum_size.x = 190
+	row.add_child(val)
+	return {"bar": bar, "text": val}
+
+
+func _update_status() -> void:
+	var t = GameState.get_tile(_menu_tile)
+	if t == null or t.crop == "" or GameState.is_ready(t):
+		_close_tile_menu()
+		return
+	var c: Dictionary = GameData.CROPS[t.crop]
+	var left := int(ceil(GameState.time_left(t)))
+	if t.moisture <= 0.0:
+		_status.time.text = "물이 말라서 성장이 멈췄어요"
+	else:
+		_status.time.text = "다 자라기까지 %d분 %d초" % [left / 60, left % 60]
+
+	var temp := GameState.temperature()
+	var r: Array = c.temp
+	_status.temp.bar.value = clamp(float(temp) / 35.0, 0.05, 1.0)
+	if GameState.temp_ok(t.crop):
+		_status.temp.text.text = "%d°C 알맞아요" % temp
+		_status.temp.text.add_theme_color_override("font_color", Color("#3a8a2a"))
+	else:
+		_status.temp.text.text = "%d°C 너무 %s (천천히)" % [temp, "추워요" if temp < r[0] else "더워요"]
+		_status.temp.text.add_theme_color_override("font_color", Color("#d04a3a"))
+
+	var wet: float = t.moisture / GameData.WATER_LASTS
+	_status.water.bar.value = wet
+	if wet <= 0.0:
+		_status.water.text.text = "말랐어요! 물을 줘요"
+		_status.water.text.add_theme_color_override("font_color", Color("#d04a3a"))
+	else:
+		_status.water.text.text = "촉촉해요 (%d초 더)" % int(t.moisture) if wet > 0.5 else "곧 말라요 (%d초)" % int(t.moisture)
+		_status.water.text.add_theme_color_override("font_color", Color("#3a8a2a") if wet > 0.5 else Color("#c08010"))
+
+	_status.food.bar.value = t.nutrient / 100.0
+	if t.nutrient < GameData.NUTRIENT_LOW:
+		_status.food.text.text = "%d%% 부족해요 (천천히)" % t.nutrient
+		_status.food.text.add_theme_color_override("font_color", Color("#d04a3a"))
+	else:
+		_status.food.text.text = "%d%% 충분해요" % t.nutrient
+		_status.food.text.add_theme_color_override("font_color", Color("#3a8a2a"))
+	_status.water_btn.modulate.a = 1.0 if wet <= 0.5 else 0.5
+	_status.fert_btn.modulate.a = 1.0 if GameState.inventory.get("fertilizer", 0) > 0 and t.nutrient < 100 else 0.5
+	_status.fert_btn.text = "비료 (%d)" % GameState.inventory.get("fertilizer", 0)
+
+
+func _ink_label(text: String, size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", INK)
+	l.add_theme_constant_override("outline_size", 0)
+	return l
+
+
+func _update_tile_menu() -> void:
+	var farm = get_node("../Farm")
+	if _menu_tile.x < 0 or GameState.get_tile(_menu_tile) == null:
+		_menu_layer.visible = false
+		farm.menu_tile = Vector2i(-1, -1)
+		return
+	_menu_layer.visible = true
+	farm.menu_tile = _menu_tile
+	# 칸의 화면 위치를 따라가요 (카메라가 움직여도)
+	var world := Iso.tile_center(_menu_tile)
+	var screen: Vector2 = get_viewport().get_canvas_transform() * world
+	var vp := get_viewport().get_visible_rect().size
+	_menu_anchor.position = Vector2(clamp(screen.x, 260, vp.x - 260), clamp(screen.y, 300, vp.y - 40))
+	if _menu_mode == "crop" and _status.has("panel"):
+		_update_status()
+		if _status.has("panel"):
+			var p: Control = _status.panel
+			p.reset_size()
+			p.position = Vector2(-p.size.x * 0.5, -p.size.y - 70)
+	elif _menu_mode == "field":
+		var t: Dictionary = GameState.get_tile(_menu_tile)
+		if t.ground != "soil" or t.crop != "":
+			_close_tile_menu()
+
+
+func _close_tile_menu() -> void:
+	_menu_tile = Vector2i(-1, -1)
+	_menu_mode = ""
+	_status = {}
+	for c in _menu_anchor.get_children():
+		c.queue_free()
+	_menu_layer.visible = false
+
+
+func _close_button() -> Button:
+	var close := Button.new()
+	close.text = "X"
+	close.focus_mode = Control.FOCUS_NONE
+	close.custom_minimum_size = Vector2(56, 56)
+	var cs := _round_style(Color("#ff7a6a"), Color.WHITE, 4, 28)
+	for st in ["normal", "hover", "pressed"]:
+		close.add_theme_stylebox_override(st, cs)
+	return close
+
+
 func _set_bag_open(open: bool) -> void:
 	_bag_layer.visible = open
 
@@ -464,31 +944,5 @@ func _round_button(parent: Control, icon_path: String, text: String) -> Button:
 	var empty := StyleBoxEmpty.new()
 	for st in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
 		b.add_theme_stylebox_override(st, empty)
-	parent.add_child(b)
-	return b
-
-
-func _seed_button(parent: Control, id: String) -> Button:
-	var b := Button.new()
-	b.icon = load("res://assets/art/item_%s.png" % id)
-	b.expand_icon = true
-	b.toggle_mode = true
-	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	b.add_theme_constant_override("icon_max_width", 64)
-	b.add_theme_font_size_override("font_size", 18)
-	b.custom_minimum_size = Vector2(170, 104)
-	b.focus_mode = Control.FOCUS_NONE
-	b.pressed.connect(func(): Sfx.play("click"))
-	var normal := _round_style(Color(0.18, 0.12, 0.08, 0.55), Color(1, 1, 1, 0.85), 3, 22)
-	var picked := _round_style(Color(1.0, 0.72, 0.25, 0.95), Color.WHITE, 5, 22)
-	for sb in [normal, picked]:
-		sb.content_margin_top = 6
-		sb.content_margin_bottom = 8
-	b.add_theme_stylebox_override("normal", normal)
-	b.add_theme_stylebox_override("hover", normal)
-	b.add_theme_stylebox_override("pressed", picked)
-	b.add_theme_stylebox_override("hover_pressed", picked)
-	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	parent.add_child(b)
 	return b

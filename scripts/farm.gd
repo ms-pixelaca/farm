@@ -6,6 +6,7 @@ const GameData = preload("res://scripts/game_data.gd")
 const Iso = preload("res://scripts/iso.gd")
 
 var cursor_tile := Vector2i(-1, -1)
+var menu_tile := Vector2i(-1, -1)   # 선택지/상태 창이 열린 칸 (hud.gd 가 정해요)
 var _tex := {}
 var _time := 0.0
 var _outer_decor := {}  # 농장 바깥 칸 -> "tree" / "bush" / "weed" / "rock" / "stump"
@@ -63,9 +64,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	# 터치는 마우스 클릭으로 자동 변환돼요 (project.godot: emulate_mouse_from_touch)
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var tile := Iso.tile_of(Iso.to_grid(get_global_mouse_position()))
-		if GameState.get_tile(tile) != null:
+		if GameState.get_tile(tile) == null:
+			return
+		get_viewport().set_input_as_handled()
+		if GameState.placing_field:
+			GameState.place_field(tile)  # 밭 놓는 중: 누른 풀밭에 바로 놓아요
+		elif GameState.needs_menu(tile):
+			GameState.open_tile_menu.emit(tile)  # 빈 밭/자라는 작물: 선택지나 상태 창
+		else:
 			player.go_and_act(tile)
-			get_viewport().set_input_as_handled()
 
 
 func _draw() -> void:
@@ -78,13 +85,14 @@ func _draw() -> void:
 			else:
 				_draw_tile_tex(_tex.tile_grass, p)
 
-	# 2) 선택한 칸 테두리
-	if GameState.get_tile(cursor_tile) != null:
-		var c := Iso.tile_center(cursor_tile)
-		var a := 0.6 + 0.3 * sin(_time * 6.0)
-		var pts := PackedVector2Array([c + Vector2(0, -30), c + Vector2(60, 0), c + Vector2(0, 30),
-				c + Vector2(-60, 0), c + Vector2(0, -30)])
-		draw_polyline(pts, Color(1, 1, 0.75, a), 4.0, true)
+	# 2) 선택한 칸 테두리. 밭을 놓는 중이면 놓을 수 있는 풀밭을 초록색으로 보여 줘요
+	if GameState.placing_field:
+		for p in GameState.tiles:
+			if GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 900.0:
+				_draw_diamond(p, Color(1, 1, 0.85, 0.22 + 0.1 * sin(_time * 4.0)), true)
+	var sel := menu_tile if GameState.get_tile(menu_tile) != null else cursor_tile
+	if GameState.get_tile(sel) != null:
+		_draw_diamond(sel, Color(1, 1, 0.75, 0.6 + 0.3 * sin(_time * 6.0)), false)
 
 	# 3) 물건들: 화면 y 가 작은 것(뒤)부터
 	var items := []
@@ -115,6 +123,16 @@ func _draw() -> void:
 	# 5) 행동 효과와 떠오르는 글자
 	for f in _fx:
 		_draw_fx(f)
+
+
+func _draw_diamond(p: Vector2i, col: Color, filled: bool) -> void:
+	var c := Iso.tile_center(p)
+	var pts := PackedVector2Array([c + Vector2(0, -30), c + Vector2(60, 0), c + Vector2(0, 30),
+			c + Vector2(-60, 0), c + Vector2(0, -30)])
+	if filled:
+		draw_colored_polygon(pts.slice(0, 4), col)
+	else:
+		draw_polyline(pts, col, 4.0, true)
 
 
 func _draw_cloud(p: Vector2i) -> void:
@@ -166,7 +184,13 @@ func _draw_ground(p: Vector2i) -> void:
 	var tex: Texture2D
 	match t.ground:
 		"soil":
-			tex = _tex.tile_soil_wet if t.watered else _tex.tile_soil
+			tex = _tex.tile_soil_wet if t.moisture > 0.0 else _tex.tile_soil
+			if not t.tilled:
+				# 갈지 않은(굳은) 밭: 밝고 흐릿한 흙
+				var size := tex.get_size() * (0.5 if tex.get_width() > 200 else 1.0)
+				draw_texture_rect(tex, Rect2(Iso.to_screen(Vector2(p)) - Vector2(64, 0), size), false,
+						Color(1.25, 1.15, 0.95))
+				return
 		"path":
 			tex = _tex.tile_path
 		"water":
@@ -228,7 +252,7 @@ func _draw_tile_object(p: Vector2i) -> void:
 		var b := c + Vector2(-34, -132 + bob)
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
 		draw_texture_rect(_tex["item_" + t.crop], Rect2(b + Vector2(6, 2), Vector2(56, 56)), false)
-	elif not t.watered:
+	elif t.moisture <= 0.0:
 		draw_texture(_tex.drop, c + Vector2(-20, -78 + bob))
 
 

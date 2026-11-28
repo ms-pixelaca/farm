@@ -14,6 +14,7 @@ const BASE_MAX_ENERGY := 100
 const MAX_ENERGY_PER_LEVEL := 10   # [임시] 레벨이 오를 때마다 최대치 +10
 const ENERGY_REGEN_SECONDS := 30.0 # [임시] 현실 30초마다 에너지 1 충전
 const WATER_COST := 1              # [임시] 물 주기
+const TILL_COST := 2               # [임시] 밭 갈기
 const HARVEST_COST := 1            # [임시] 수확
 const WATER_XP := 1
 
@@ -30,27 +31,45 @@ const CROPS := {
 	"turnip": {
 		"name": "순무", "grow_seconds": 120.0, "seasons": ["spring", "autumn"],
 		"plant_cost": 1, "xp": 6, "unlock_level": 1,
+		"temp": [5, 20], "nutrient_use": 20, "sell": 8,
 	},
 	"potato": {
 		"name": "감자", "grow_seconds": 300.0, "seasons": ["spring", "summer"],
 		"plant_cost": 3, "xp": 15, "unlock_level": 2,
+		"temp": [10, 28], "nutrient_use": 30, "sell": 20,
 	},
 	"pumpkin": {
 		"name": "호박", "grow_seconds": 900.0, "seasons": ["summer", "autumn"],
 		"plant_cost": 5, "xp": 40, "unlock_level": 3,
+		"temp": [15, 32], "nutrient_use": 40, "sell": 50,
 	},
 }
 const CROP_ORDER := ["turnip", "potato", "pumpkin"]
+# temp: 잘 자라는 온도(°C). nutrient_use: 수확할 때 밭에서 빠지는 영양분. sell: 상점에 팔 때 코인
+
+# ---------- 작물 상태 [임시] ----------
+const SEASON_TEMP := {"spring": 15, "summer": 28, "autumn": 16, "winter": 2}  # 계절별 기온
+const WATER_LASTS := 150.0         # 물을 한 번 주면 현실 150초 동안 촉촉해요. 마르면 성장이 멈춰요
+const TEMP_BAD_SPEED := 0.5        # 온도가 안 맞으면 절반 속도로 자라요
+const NUTRIENT_LOW := 30           # 영양분이 이보다 적으면
+const NUTRIENT_LOW_SPEED := 0.6    # 이 속도로 자라요
+const FERTILIZER_AMOUNT := 50      # 비료 하나로 영양분 +50
+
+# ---------- 코인과 상점 [임시] ----------
+const START_COINS := 50
+const FIELD_PRICE := 20            # 밭 1칸
+const FERTILIZER_PRICE := 10
+const FIELD_LIMIT := [6, 9, 12, 16, 20]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
 
 # ---------- 레벨 [임시] ----------
 # LEVEL_XP[i] = (i+1) 레벨이 되기 위해 필요한 누적 경험치
 const LEVEL_XP := [0, 30, 80, 160, 300]
 const MAX_LEVEL := 5
 const LEVEL_UNLOCK_TEXT := {
-	2: "감자 씨앗 해금!",
-	3: "호박 씨앗 해금! (여름부터 심을 수 있어요)",
-	4: "동쪽 숲길 너머 새 땅이 열렸어요!",
-	5: "최고 레벨 달성!",
+	2: "감자 씨앗 해금! 밭을 9칸까지 가질 수 있어요",
+	3: "호박 씨앗 해금! 밭을 12칸까지 가질 수 있어요",
+	4: "동쪽 숲길 너머 새 땅이 열렸어요! 밭 16칸",
+	5: "최고 레벨 달성! 밭 20칸",
 }
 
 # ---------- 요리 (첫 버전은 1종) ----------

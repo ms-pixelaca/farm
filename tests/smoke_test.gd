@@ -23,19 +23,37 @@ func _ready() -> void:
 	check(d.year == 1 and d.month == 3 and d.day == 1 and d.season == "spring", "1년차 봄 3월 1일 시작")
 
 	var field := Vector2i(7, 8)
-	gs.act_on_tile(field)
+	check(gs.fields_owned() == 6 and gs.field_limit() == 6, "처음 밭 6칸, Lv1 한도 6칸")
+	check(gs.needs_menu(field), "빈 밭을 누르면 선택지가 열림")
+	gs.do_action(field, "plant:turnip")
 	check(gs.tiles[field].crop == "turnip" and gs.energy == 99, "순무 심기 (에너지 -1)")
 	gs._advance(200.0)
 	check(gs.tiles[field].elapsed == 0.0, "물 안 주면 안 자람")
 	var e_before: int = gs.energy
-	gs.act_on_tile(field)
-	check(gs.tiles[field].watered and gs.energy == e_before - 1, "물 주기 (에너지 -1)")
-	gs._advance(119.0)
-	check(not gs.is_ready(gs.tiles[field]), "2분 전에는 덜 자람")
-	gs._advance(5000.0)
-	check(gs.is_ready(gs.tiles[field]), "다 자란 뒤 오래 지나도 기다림")
+	gs.do_action(field, "water")
+	check(gs.tiles[field].moisture > 0.0 and gs.energy == e_before - 1, "물 주기 (에너지 -1)")
+	gs._advance(100.0)
+	check(not gs.is_ready(gs.tiles[field]) and absf(gs.tiles[field].elapsed - 100.0) < 0.01, "봄 15도, 영양분 충분: 보통 속도")
+	gs._advance(100.0)
+	check(gs.is_ready(gs.tiles[field]), "2분 지나면 다 자람")
 	gs.act_on_tile(field)
 	check(gs.inventory.get("turnip", 0) == 1 and gs.tiles[field].crop == "", "수확해서 가방에 1개")
+	check(not gs.tiles[field].tilled and gs.tiles[field].nutrient == 80, "수확하면 흙이 굳고 영양분 -20")
+	gs.do_action(field, "plant:turnip")
+	check(gs.tiles[field].crop == "", "굳은 밭에는 못 심음")
+	e_before = gs.energy
+	gs.do_action(field, "till")
+	check(gs.tiles[field].tilled and gs.energy == e_before - 2, "밭 갈기 (에너지 -2)")
+
+	# 물이 마르면 멈추고, 영양분이 부족하면 느리게 자라요
+	var f4 := Vector2i(8, 7)
+	gs.do_action(f4, "plant:turnip")
+	gs.tiles[f4].nutrient = 10
+	gs.do_action(f4, "water")
+	gs._advance(100.0)
+	check(absf(gs.tiles[f4].elapsed - 60.0) < 0.01, "영양분 부족: 0.6배 속도")
+	gs._advance(100.0)
+	check(absf(gs.tiles[f4].elapsed - 90.0) < 0.01 and gs.tiles[f4].moisture == 0.0, "물이 마르면 성장 멈춤")
 
 	var rock = null
 	for p in gs.tiles:
@@ -46,17 +64,32 @@ func _ready() -> void:
 	gs.act_on_tile(rock)
 	check(gs.tiles[rock].obstacle == "" and gs.tiles[rock].ground == "grass" and gs.energy == e0 - 5, "바위 치우기 (에너지 -5, 풀밭이 됨)")
 
-	gs.selected_seed = "potato"
+	# 상점과 밭 놓기
+	check(gs.coins == 50 and not gs.buy("field"), "Lv1 밭 6칸이 다 차서 못 삼")
+	gs.sell("turnip", 999)
+	check(gs.coins == 58 and gs.inventory.turnip == 0, "순무 팔기 +8 코인")
+	check(gs.buy("fertilizer") and gs.coins == 48, "비료 사기 -10 코인")
+	gs.do_action(f4, "fertilize")
+	check(gs.tiles[f4].nutrient == 60 and gs.inventory.fertilizer == 0, "비료 주기 영양분 +50")
+
 	var f2 := Vector2i(8, 8)
-	gs.act_on_tile(f2)
+	gs.do_action(f2, "plant:potato")
 	check(gs.tiles[f2].crop == "", "Lv1 에서는 감자 못 심음")
 	gs.add_xp(100)
 	check(gs.level == 3 and gs.max_energy() == 120 and gs.energy == 120, "레벨업: 최대 에너지 증가, 가득 채움")
-	gs.act_on_tile(f2)
+	check(gs.field_limit() == 12, "Lv3 밭 한도 12칸")
+	check(gs.buy("field") and gs.coins == 28 and gs.start_placing_field(), "밭 사기 -20 코인")
+	check(not gs.place_field(Vector2i(6, 5)), "길에는 밭을 못 놓음")
+	var spot := Vector2i(12, 4)
+	gs.tiles[spot].obstacle = ""
+	check(gs.place_field(spot) and gs.tiles[spot].ground == "soil" and not gs.tiles[spot].tilled and not gs.placing_field, "풀밭에 밭 놓기 (갈아야 함)")
+	gs.pick_up_field(spot)
+	check(gs.tiles[spot].ground == "grass" and gs.inventory.field == 1, "밭 거두기 -> 가방")
+
+	gs.do_action(f2, "plant:potato")
 	check(gs.tiles[f2].crop == "potato", "Lv2 이상이면 감자 심음")
-	gs.selected_seed = "pumpkin"
 	var f3 := Vector2i(9, 8)
-	gs.act_on_tile(f3)
+	gs.do_action(f3, "plant:pumpkin")
 	check(gs.tiles[f3].crop == "", "봄에는 호박 못 심음")
 
 	gs.inventory["turnip"] = 3
@@ -73,8 +106,17 @@ func _ready() -> void:
 	d = gs.date_info()
 	check(d.month == 6 and d.day == 1 and d.season == "summer", "90분 뒤 여름 6월 1일")
 	gs.energy = 50
-	gs.act_on_tile(f3)
+	gs.do_action(f3, "plant:pumpkin")
 	check(gs.tiles[f3].crop == "pumpkin", "여름에는 호박 심음")
+	gs.do_action(f2, "water")
+	var el: float = gs.tiles[f2].elapsed
+	gs._advance(10.0)
+	check(gs.temperature() == 28 and gs.temp_ok("potato") and absf(gs.tiles[f2].elapsed - el - 10.0) < 0.01, "여름 28도 감자는 괜찮음")
+	gs.total_seconds = 270 * 60.0
+	gs.tiles[f2].moisture = 100.0
+	el = gs.tiles[f2].elapsed
+	gs._advance(10.0)
+	check(not gs.temp_ok("potato") and absf(gs.tiles[f2].elapsed - el - 5.0) < 0.01, "겨울 2도: 절반 속도")
 	gs.total_seconds = 300 * 60.0
 	d = gs.date_info()
 	check(d.year == 2 and d.month == 1, "300일 뒤 2년차 1월")
