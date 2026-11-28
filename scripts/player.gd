@@ -68,6 +68,7 @@ var _action := ""                     # 도착하면 할 행동 ("" = 알아서)
 
 
 var _talk_to: Node2D = null           # 말 걸러 가는 상대 (돌아다니는 거북 할아버지)
+var drag_goal := Vector2.INF          # 화면을 끄는 중이면 손가락이 있는 격자 위치 (farm.gd 가 정해요)
 
 
 # ---------- 확대/축소: 두 손가락 벌리기·오므리기, 마우스 휠 ----------
@@ -139,6 +140,13 @@ func _process(delta: float) -> void:
 		_talk_to = null
 		# 화면 방향(위/아래/왼쪽/오른쪽)을 격자 방향으로 바꿔요
 		dir = Iso.to_grid(screen_input * Vector2(Iso.HALF_W, Iso.HALF_H)).normalized()
+	elif drag_goal != Vector2.INF:
+		# 화면을 끄는 동안 손가락 쪽으로 걸어가요
+		_has_target = false
+		_talk_to = null
+		var to_finger := drag_goal - grid_pos
+		if to_finger.length() > 0.25:
+			dir = to_finger.normalized()
 	elif _talk_to != null:
 		var to_npc: Vector2 = _talk_to.grid_pos - grid_pos
 		if to_npc.length() <= 1.1:

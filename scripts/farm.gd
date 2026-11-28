@@ -70,59 +70,190 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+# ---------- 누르기와 끌기 ----------
+# 손가락을 떼는 순간에 "탭"인지 "끌기"인지 정해요. 조금이라도(DRAG_START 이상) 움직이면 끌기예요.
+# 끌기: 땅을 끌면 해달이 손가락을 따라 걸어가요.
+#       꾸미기에서 건물/장식을 끌면 반투명하게 따라오고, 놓을 수 없는 곳이면 빨갛게 보여요. 떼면 거기에 놓아요.
+#       가방에서 꺼낸 장식/밭을 놓는 중에 끌면 미리 보기를 보면서 떼는 곳에 놓아요.
+const DRAG_START := 18.0
+var _press := false          # 지도를 누르고 있는지
+var _press_pos := Vector2.ZERO   # 누른 화면 위치
+var _dragging := false
+var drag_obj := ""           # 끄는 물건: 건물 이름, 장식 id, "field" ("" = 해달 걷기)
+var _drag_from := Vector2i(-1, -1)  # 옮기는 장식이 원래 있던 칸
+var drag_tile := Vector2i(-1, -1)   # 지금 손가락 아래 칸
+var drag_ok := false
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	# 터치는 마우스 클릭으로 자동 변환돼요 (project.godot: emulate_mouse_from_touch)
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if player.pinching():
 			return
-		var mouse := get_global_mouse_position()
-		# 거북 할아버지를 누르면 다가가서 말을 걸어요 (몸통 근처를 누르면 돼요)
-		if not GameState.placing_field and GameState.placing_deco == "" and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
-			get_viewport().set_input_as_handled()
-			player.go_talk(turtle)
-			return
-		# 너구리 상인을 누르면 바로 사고파는 창
-		if not GameState.placing_field and GameState.placing_deco == "" and not GameState.edit_mode and GameState.raccoon_here() \
-				and mouse.distance_to(Iso.tile_center(GameState.raccoon_tile()) + Vector2(0, -50)) < 60.0:
-			get_viewport().set_input_as_handled()
-			Sfx.play("click")
-			GameState.open_place.emit("raccoon")
-			return
-		var tile := Iso.tile_of(Iso.to_grid(mouse))
-		if GameState.get_tile(tile) == null:
-			return
+		_press = true
+		_dragging = false
+		_press_pos = event.position
+		drag_obj = ""
 		get_viewport().set_input_as_handled()
-		if GameState.edit_mode:
-			# 꾸미기: 건물이나 장식을 누르면 고르고, 고른 상태에서 풀밭을 누르면 옮겨요
-			var g: String = GameState.tiles[tile].ground
-			if g in GameData.BUILDINGS:
-				GameState.moving_building = g
-				GameState.moving_deco = Vector2i(-1, -1)
-				Sfx.play("click")
-			elif GameState.is_deco(GameState.tiles[tile]):
-				GameState.moving_deco = tile
-				GameState.moving_building = ""
-				Sfx.play("click")
-			elif GameState.moving_building != "":
-				GameState.move_building(GameState.moving_building, tile)
-			elif GameState.moving_deco.x >= 0:
-				GameState.move_deco(GameState.moving_deco, tile)
-			return
-		if GameState.placing_deco != "":
-			GameState.place_deco(tile)  # 장식 놓는 중: 누른 풀밭에 바로 놓아요
-			return
-		# 닭, 젖소를 누르면 집(닭장/축사) 창을 열어요
-		for i in animals.walkers.size():
-			if mouse.distance_to(animals.screen_pos(i) + Vector2(0, -30)) < 44.0:
-				Sfx.play(animals.walkers[i].kind, -6.0)
-				GameState.open_place.emit(GameData.ANIMALS[animals.walkers[i].kind].home)
-				return
-		if GameState.placing_field:
-			GameState.place_field(tile)  # 밭 놓는 중: 누른 풀밭에 바로 놓아요
-		elif GameState.needs_menu(tile):
-			GameState.open_tile_menu.emit(tile)  # 빈 밭/자라는 작물: 선택지나 상태 창
+
+
+func _input(event: InputEvent) -> void:
+	if not _press:
+		return
+	if player.pinching():
+		_cancel_drag()
+		return
+	if event is InputEventMouseMotion:
+		if not _dragging and event.position.distance_to(_press_pos) > DRAG_START:
+			_start_drag()
+		if _dragging:
+			_update_drag(_world(event.position))
+	elif event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_press = false
+		if _dragging:
+			_update_drag(_world(event.position))
+			_end_drag()
 		else:
-			player.go_and_act(tile)
+			_tap(_world(_press_pos))
+
+
+func _world(screen: Vector2) -> Vector2:
+	## 화면 위치 -> 월드 위치 (카메라 반영)
+	return get_viewport().get_canvas_transform().affine_inverse() * screen
+
+
+func _cancel_drag() -> void:
+	_press = false
+	_dragging = false
+	drag_obj = ""
+	player.drag_goal = Vector2.INF
+
+
+func _start_drag() -> void:
+	_dragging = true
+	drag_obj = ""
+	# 누른 곳(처음 위치)의 칸
+	var t0 := Iso.tile_of(Iso.to_grid(_world(_press_pos)))
+	var tt = GameState.get_tile(t0)
+	if GameState.placing_deco != "":
+		drag_obj = GameState.placing_deco
+	elif GameState.placing_field:
+		drag_obj = "field"
+	elif GameState.edit_mode and tt != null:
+		if tt.ground in GameData.BUILDINGS:
+			drag_obj = tt.ground
+			GameState.moving_building = tt.ground
+			GameState.moving_deco = Vector2i(-1, -1)
+		elif GameState.is_deco(tt):
+			drag_obj = tt.obstacle
+			_drag_from = t0
+			GameState.moving_deco = t0
+			GameState.moving_building = ""
+	if drag_obj != "":
+		Sfx.play("click")
+
+
+func _update_drag(mouse: Vector2) -> void:
+	if drag_obj == "":
+		player.drag_goal = Iso.to_grid(mouse)
+		return
+	drag_tile = Iso.tile_of(Iso.to_grid(mouse))
+	if drag_obj == "field":
+		drag_ok = GameState.can_place_field(drag_tile)
+	elif drag_obj in GameData.BUILDINGS:
+		drag_ok = drag_tile == GameState.building_tile(drag_obj) or GameState.can_place_building(drag_tile)
+	else:
+		drag_ok = drag_tile == _drag_from or (GameState.can_place_field(drag_tile) and not drag_tile in GameState.keep_clear_tiles())
+
+
+func _end_drag() -> void:
+	_dragging = false
+	player.drag_goal = Vector2.INF
+	var obj := drag_obj
+	drag_obj = ""
+	if obj == "":
+		return
+	if obj == "field":
+		GameState.place_field(drag_tile)
+	elif GameState.placing_deco != "":
+		GameState.place_deco(drag_tile)
+	elif obj in GameData.BUILDINGS:
+		if drag_tile != GameState.building_tile(obj):
+			GameState.move_building(obj, drag_tile)
+	elif drag_tile != _drag_from:
+		GameState.move_deco(_drag_from, drag_tile)
+
+
+func _draw_drag_ghost() -> void:
+	## 끄는 물건을 손가락 아래 칸에 반투명하게 그려요. 못 놓는 곳이면 빨갛게
+	if _dragging and drag_obj != "":
+		_draw_ghost_at(drag_tile, drag_ok and GameState.get_tile(drag_tile) != null)
+
+
+func _draw_ghost_at(p: Vector2i, ok: bool) -> void:
+	_draw_diamond(p, Color(0.5, 1.0, 0.5, 0.45) if ok else Color(1.0, 0.25, 0.2, 0.5), true)
+	var c := Iso.tile_center(p)
+	var col := Color(1, 1, 1, 0.6) if ok else Color(1.0, 0.35, 0.3, 0.6)
+	if drag_obj == "field":
+		return
+	var tex: Texture2D = _tex.get(drag_obj)
+	if tex == null:
+		return
+	var size := tex.get_size() * 0.5
+	if drag_obj in GameData.BUILDINGS:
+		draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 34), size), false, col)
+	else:
+		draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24), size), false, col)
+
+
+func _tap(mouse: Vector2) -> void:
+	# 거북 할아버지를 누르면 다가가서 말을 걸어요 (몸통 근처를 누르면 돼요)
+	if not GameState.placing_field and GameState.placing_deco == "" and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
+		get_viewport().set_input_as_handled()
+		player.go_talk(turtle)
+		return
+	# 너구리 상인을 누르면 바로 사고파는 창
+	if not GameState.placing_field and GameState.placing_deco == "" and not GameState.edit_mode and GameState.raccoon_here() \
+			and mouse.distance_to(Iso.tile_center(GameState.raccoon_tile()) + Vector2(0, -50)) < 60.0:
+		get_viewport().set_input_as_handled()
+		Sfx.play("click")
+		GameState.open_place.emit("raccoon")
+		return
+	var tile := Iso.tile_of(Iso.to_grid(mouse))
+	if GameState.get_tile(tile) == null:
+		return
+	get_viewport().set_input_as_handled()
+	if GameState.edit_mode:
+		# 꾸미기: 건물이나 장식을 누르면 고르고, 고른 상태에서 풀밭을 누르면 옮겨요
+		var g: String = GameState.tiles[tile].ground
+		if g in GameData.BUILDINGS:
+			GameState.moving_building = g
+			GameState.moving_deco = Vector2i(-1, -1)
+			Sfx.play("click")
+		elif GameState.is_deco(GameState.tiles[tile]):
+			GameState.moving_deco = tile
+			GameState.moving_building = ""
+			Sfx.play("click")
+		elif GameState.moving_building != "":
+			GameState.move_building(GameState.moving_building, tile)
+		elif GameState.moving_deco.x >= 0:
+			GameState.move_deco(GameState.moving_deco, tile)
+		return
+	if GameState.placing_deco != "":
+		GameState.place_deco(tile)  # 장식 놓는 중: 누른 풀밭에 바로 놓아요
+		return
+	# 닭, 젖소를 누르면 집(닭장/축사) 창을 열어요
+	for i in animals.walkers.size():
+		if mouse.distance_to(animals.screen_pos(i) + Vector2(0, -30)) < 44.0:
+			Sfx.play(animals.walkers[i].kind, -6.0)
+			GameState.open_place.emit(GameData.ANIMALS[animals.walkers[i].kind].home)
+			return
+	if GameState.placing_field:
+		GameState.place_field(tile)  # 밭 놓는 중: 누른 풀밭에 바로 놓아요
+	elif GameState.needs_menu(tile):
+		GameState.open_tile_menu.emit(tile)  # 빈 밭/자라는 작물: 선택지나 상태 창
+	else:
+		player.go_and_act(tile)
 
 
 func _visible_rect() -> Rect2:
@@ -224,6 +355,9 @@ func _draw() -> void:
 	# 6) 행동 효과와 떠오르는 글자
 	for f in _fx:
 		_draw_fx(f)
+
+	# 7) 끌고 있는 물건 미리 보기 (맨 위에)
+	_draw_drag_ghost()
 
 
 func _draw_guide_arrow(p: Vector2i) -> void:

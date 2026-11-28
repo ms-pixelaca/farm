@@ -16,6 +16,8 @@ var _energy_label: Label
 var _energy_bar: ProgressBar
 var _bag_layer: Control
 var _bag_counts := {}
+var _bag_slots := {}      # 가방 칸: 가진 것만 보여요
+var _bag_empty: Label
 var _toast: Label
 var _toast_time := 0.0
 var _coin_label: Label
@@ -307,8 +309,7 @@ func _process(delta: float) -> void:
 	_energy_bar.value = float(GameState.energy) / max_e
 
 	if _bag_layer.visible:
-		for id in _bag_counts:
-			_bag_counts[id].text = "x%d" % GameState.inventory.get(id, 0)
+		_update_bag()
 
 	_coin_label.text = "%d" % GameState.coins
 	if _shop_layer.visible or _market_layer.visible:
@@ -320,11 +321,11 @@ func _process(delta: float) -> void:
 		var mb := GameState.moving_building
 		var md := GameState.moving_deco
 		if mb != "":
-			_edit_label.text = "%s: 놓을 풀밭을 누르거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
+			_edit_label.text = "%s: 끌어서 옮기거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
 		elif md.x >= 0 and GameState.is_deco(GameState.get_tile(md)):
-			_edit_label.text = "%s: 놓을 풀밭을 누르거나 가방에 넣어요" % GameData.item_name(GameState.tiles[md].obstacle)
+			_edit_label.text = "%s: 끌어서 옮기거나 가방에 넣어요" % GameData.item_name(GameState.tiles[md].obstacle)
 		else:
-			_edit_label.text = "옮길 건물이나 장식을 눌러요"
+			_edit_label.text = "건물이나 장식을 끌어서 옮겨요"
 		_edit_flip.visible = mb != ""
 		_edit_store.visible = mb == "" and md.x >= 0 and GameState.is_deco(GameState.get_tile(md))
 	if _home_layer.visible:
@@ -333,9 +334,9 @@ func _process(delta: float) -> void:
 			_fill_home()
 	_place_bar.visible = GameState.placing_field or GameState.placing_deco != ""
 	if GameState.placing_deco != "":
-		_place_label.text = "%s 를 놓을 풀밭을 눌러요 (남은 %d개)" % [GameData.item_name(GameState.placing_deco), GameState.inventory.get(GameState.placing_deco, 0)]
+		_place_label.text = "%s: 끌거나 눌러서 놓아요 (남은 %d개)" % [GameData.item_name(GameState.placing_deco), GameState.inventory.get(GameState.placing_deco, 0)]
 	elif _place_bar.visible:
-		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
+		_place_label.text = "밭: 끌거나 눌러서 놓아요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
 	_update_tile_menu()
 	_update_guide(delta)
 	_maybe_show_story()
@@ -415,8 +416,9 @@ func _build_bag_window(root: Control) -> void:
 	bag_scroll.add_child(grid)
 	# 작물, 밭, 비료, 장식, 요리 (칸 수는 8의 배수로 맞춰요)
 	var bag_items: Array = GameData.CROP_ORDER + GameData.PRODUCT_ORDER + ["field", "fertilizer"] + GameData.all_decos() + GameData.RECIPE_ORDER
-	for i in int(ceil(bag_items.size() / 8.0)) * 8:
+	for i in bag_items.size():
 		var slot := PanelContainer.new()
+		slot.mouse_filter = Control.MOUSE_FILTER_PASS  # 칸 위에서 끌어도 목록이 밀려요
 		slot.custom_minimum_size = Vector2(96, 96)
 		slot.add_theme_stylebox_override("panel", _round_style(Color("#f3dfb8"), Color("#c49a68"), 3, 18))
 		grid.add_child(slot)
@@ -432,21 +434,30 @@ func _build_bag_window(root: Control) -> void:
 			count.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 			slot.add_child(count)
 			_bag_counts[id] = count
+			_bag_slots[id] = slot
+			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			if id == "field":
 				# 가방 속 밭을 누르면 놓기 시작
-				slot.gui_input.connect(func(e):
-					if e is InputEventMouseButton and e.pressed and GameState.start_placing_field():
+				_on_slot_tap(slot, func():
+					if GameState.start_placing_field():
 						_set_bag_open(false))
 			elif GameData.DECOS.has(id):
 				# 가방 속 장식을 누르면 놓기 시작
-				slot.gui_input.connect(func(e):
-					if e is InputEventMouseButton and e.pressed and GameState.start_placing_deco(id):
+				_on_slot_tap(slot, func():
+					if GameState.start_placing_deco(id):
 						_set_bag_open(false))
 			elif GameData.RECIPES.has(id):
 				# 가방 속 요리를 누르면 먹어요
-				slot.gui_input.connect(func(e):
-					if e is InputEventMouseButton and e.pressed:
-						GameState.eat(id))
+				_on_slot_tap(slot, func(): GameState.eat(id))
+	_bag_empty = Label.new()
+	_bag_empty.text = "가방이 비었어요. 수확하거나 상점에서 사 보세요"
+	_bag_empty.add_theme_font_size_override("font_size", 24)
+	_bag_empty.add_theme_color_override("font_color", INK)
+	_bag_empty.add_theme_constant_override("outline_size", 0)
+	_bag_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_bag_empty)
+	box.move_child(_bag_empty, bag_scroll.get_index())
 	var hint := Label.new()
 	hint.text = "밭이나 장식을 누르면 꺼내서 놓아요. 요리를 누르면 먹어요"
 	hint.add_theme_font_size_override("font_size", 18)
@@ -457,6 +468,33 @@ func _build_bag_window(root: Control) -> void:
 	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	win.grow_vertical = Control.GROW_DIRECTION_BOTH
 	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+
+
+func _update_bag() -> void:
+	## 가진 것만 보여요 (0개는 숨겨요)
+	var any := false
+	for id in _bag_counts:
+		var n: int = GameState.inventory.get(id, 0)
+		_bag_counts[id].text = "x%d" % n
+		_bag_slots[id].visible = n > 0
+		any = any or n > 0
+	_bag_empty.visible = not any
+
+
+func _on_slot_tap(slot: Control, fn: Callable) -> void:
+	## 누르고 거의 안 움직이고 떼면 "탭". 끌면 목록만 밀리고 아무 일도 안 해요
+	slot.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			if e.pressed:
+				slot.set_meta("down", e.global_position)
+			elif slot.has_meta("down"):
+				var d: Vector2 = slot.get_meta("down")
+				slot.remove_meta("down")
+				if d.distance_to(e.global_position) < 16.0:
+					fn.call()
+		elif e is InputEventMouseMotion and slot.has_meta("down"):
+			if (slot.get_meta("down") as Vector2).distance_to(e.global_position) >= 16.0:
+				slot.remove_meta("down"))
 
 
 func _build_levelup(root: Control) -> void:
@@ -2445,6 +2483,8 @@ func _close_button() -> Button:
 
 func _set_bag_open(open: bool) -> void:
 	_bag_layer.visible = open
+	if open:
+		_update_bag()
 
 
 func _on_day_changed(day: int) -> void:
