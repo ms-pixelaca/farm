@@ -196,4 +196,17 @@ c.line([(70, 70), (84, 18)], rgba("#a0a8b0"), 4)
 c.ellipse((10, 46, 86, 86), rgba("#9ad0f0"), rgba("#5aa0d0"), width=2.5)
 c.ellipse((14, 44, 82, 60), rgba("#fff4e0"), rgba("#f0dcc0"), width=2, shine=False)
 c.save("dish_mix")
+c = Canvas(96, 96)  # 볶기: 프라이팬
+c.shadow(48, 82, 38, 8)
+c.line([(76, 66), (94, 54)], rgba("#6a4a2a"), 6)
+c.ellipse((8, 50, 82, 82), rgba("#5a6470"), rgba("#30363e"), width=2.5)
+c.ellipse((14, 52, 76, 72), rgba("#7a8490"), rgba("#4a525c"), width=2, shine=False)
+c.save("dish_fry")
+
+c = Canvas(96, 96)  # 발효: 항아리
+c.shadow(48, 86, 30, 7)
+c.ellipse((18, 40, 78, 88), rgba("#a8643a"), rgba("#7a4024"), width=2.5)
+c.ellipse((26, 34, 70, 50), rgba("#8a5030"), rgba("#6a3820"), width=2.5, shine=False)
+c.ellipse((30, 36, 66, 46), rgba("#f8e8c8"), shine=False, outline=None)
+c.save("dish_ferment")
 print("dishes done")

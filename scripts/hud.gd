@@ -31,6 +31,8 @@ var _tab_recipe: Button
 var _tab_free: Button
 var _result_layer: Control    # 마음대로 요리 결과 카드
 var _result_box: VBoxContainer
+var _lab_layer: Control      # 연구소 창
+var _lab_box: VBoxContainer
 var _story_skill := ""        # 지금 보여 주는 장면이 요리 기술 장면이면 그 기술
 var _market_layer: Control
 var _talk_layer: Control
@@ -249,6 +251,7 @@ func _ready() -> void:
 	_build_settings_window(root)
 	_build_festival_window(root)
 	_build_result_window(root)
+	_build_lab_window(root)
 	_build_raccoon_window(root)
 	_build_talk_window(root)
 	_build_guide(root)
@@ -263,6 +266,8 @@ func _ready() -> void:
 			_open_home(kind)
 		elif kind == "raccoon":
 			_open_raccoon()
+		elif kind == "lab":
+			_open_lab()
 		else:
 			_market_layer.visible = true)
 	_build_place_bar(root)
@@ -335,6 +340,8 @@ func _process(delta: float) -> void:
 	_update_guide(delta)
 	_maybe_show_story()
 	_update_festival()
+	if _lab_layer.visible and _lab_sig() != _lab_layer.get_meta("sig", ""):
+		_fill_lab()
 	if _raccoon_layer.visible:
 		if not GameState.raccoon_here():
 			_raccoon_layer.visible = false
@@ -806,7 +813,7 @@ func _maybe_show_story() -> void:
 	if _intro.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
 			or _home_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
-			or GameState.placing_deco != "" or _result_layer.visible:
+			or GameState.placing_deco != "" or _result_layer.visible or _lab_layer.visible:
 		return
 	var sk := GameState.skill_scene_pending()
 	if sk != "":
@@ -817,9 +824,14 @@ func _maybe_show_story() -> void:
 
 func show_skill_scene(id: String) -> void:
 	_story_skill = id
-	_story_lines = GameData.SKILLS[id].learn
+	var r := GameState.research_info(id)
+	if GameData.SKILLS.has(id):
+		_story_lines = GameData.SKILLS[id].learn
+		_story_title.text = "새 요리 기술: %s" % r.name
+	else:
+		_story_lines = GameData.RESEARCH_TALK.get(id, [["owl", "연구를 마쳤네! %s, 이제 쓸 수 있다네." % r.name]])
+		_story_title.text = "연구 완료: %s" % r.name
 	_story_page = 0
-	_story_title.text = "새 요리 기술: %s" % GameData.SKILLS[id].name
 	_show_story_page()
 	_story.visible = true
 
@@ -843,7 +855,7 @@ func _show_story_page() -> void:
 	_story_name.text = GameData.SPEAKER_NAMES.get(line[0], "")
 	_story_text.text = line[1]
 	var last := _story_page == _story_lines.size() - 1
-	_story_button.text = ("배웠다!" if _story_skill != "" else "목표 확인!") if last else "다음"
+	_story_button.text = ("좋아요!" if _story_skill != "" else "목표 확인!") if last else "다음"
 
 
 func _next_story_page() -> void:
@@ -852,10 +864,14 @@ func _next_story_page() -> void:
 	if _story_page >= _story_lines.size():
 		_story.visible = false
 		if _story_skill != "":
-			var sk: Dictionary = GameData.SKILLS[_story_skill]
-			GameState.skill_mark_seen(_story_skill)
+			var rid := _story_skill
+			GameState.skill_mark_seen(rid)
 			_story_skill = ""
-			show_message("%s 를 배웠어요! 부엌의 '마음대로 요리'에서 아무 재료나 %s 해 봐요" % [sk.name, sk.name])
+			if GameData.SKILLS.has(rid):
+				var sk: Dictionary = GameData.SKILLS[rid]
+				show_message("%s 를 배웠어요! 부엌의 '마음대로 요리'에서 아무 재료나 %s 해 봐요" % [sk.name, sk.name])
+			else:
+				show_message("연구 완료: %s" % GameState.research_info(rid).desc)
 			return
 		var first := not GameState.story_seen
 		GameState.story_mark_seen()
@@ -990,14 +1006,16 @@ func _shop_button(text: String) -> Button:
 func _update_shop() -> void:
 	_shop_rows.coins.text = "코인 %d  " % GameState.coins
 	_shop_rows.field.text = "밭 1칸\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
-	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameData.FERTILIZER_AMOUNT, GameState.inventory.get("fertilizer", 0)]
+	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameState.fertilizer_amount(), GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
 		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]
 	for id in GameData.DECO_ORDER:
 		var d: Dictionary = GameData.DECOS[id]
 		var have: int = GameState.inventory.get(id, 0)
-		_shop_rows[id].text = "%s\n%s" % [d.name, ("Lv.%d 해금" % d.level) if GameState.level < d.level else "가방에 %d개" % have]
-		_shop_rows["btn_" + id].modulate.a = 1.0 if GameState.level >= d.level else 0.5
+		var need_r: bool = d.has("research") and not GameState.researched(d.research)
+		var state: String = ("Lv.%d 해금" % d.level) if GameState.level < d.level else ("연구소에서 연구" if need_r else "가방에 %d개" % have)
+		_shop_rows[id].text = "%s\n%s" % [d.name, state]
+		_shop_rows["btn_" + id].modulate.a = 1.0 if GameState.level >= d.level and not need_r else 0.5
 	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
 	for id in GameData.CROP_ORDER + GameData.PRODUCT_ORDER:
 		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [GameData.item_name(id), GameState.sell_price(id), GameState.inventory.get(id, 0)]
@@ -1408,7 +1426,7 @@ func _build_guide(root: Control) -> void:
 
 
 func _update_guide(delta: float) -> void:
-	var busy := _intro.visible or _story.visible or _result_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	var busy := _intro.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():
@@ -1669,6 +1687,104 @@ func _update_kitchen() -> void:
 		_fill_free()
 
 
+# ---------- 연구소 ----------
+
+func _build_lab_window(root: Control) -> void:
+	var p := _popup(root, "연구소", 1000)
+	_lab_layer = p[0]
+	_lab_box = VBoxContainer.new()
+	_lab_box.add_theme_constant_override("separation", 8)
+	p[1].add_child(_lab_box)
+
+
+func _open_lab() -> void:
+	_fill_lab()
+	_lab_layer.visible = true
+
+
+func _lab_sig() -> String:
+	return "%d|%s|%s|%d|%d" % [GameState.level, str(GameState.research_done), GameState.research_now.id,
+			int(ceil(GameState.research_now.left)), GameState.coins / 50]
+
+
+func _fill_lab() -> void:
+	_lab_layer.set_meta("sig", _lab_sig())
+	for c in _lab_box.get_children():
+		c.queue_free()
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	_lab_box.add_child(top)
+	var face := TextureRect.new()
+	face.texture = _story_face_texture("owl")
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(96, 96)
+	top.add_child(face)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(col)
+	var rn: Dictionary = GameState.research_now
+	var talk := "부엉, 어서 오게. 레벨이 오를 때마다 새로 연구할 것이 생긴다네. 한 번에 하나씩만 할 수 있지."
+	if rn.id != "":
+		var left := int(ceil(rn.left))
+		talk = "지금 '%s' 연구 중일세. %d분 %02d초 남았네. 앱을 꺼 둬도 연구는 계속된다네, 부엉." % [GameState.research_info(rn.id).name, left / 60, left % 60]
+	var tl := _ink_label(talk, 20)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(tl)
+	col.add_child(_ink_label("코인 %d" % GameState.coins, 18))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size.y = 420
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_lab_box.add_child(sc)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 6)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(list)
+	# 지금 할 수 있는 연구가 먼저, 그다음 곧 열릴 연구, 배운 연구는 맨 아래
+	var order := []
+	for r in GameData.RESEARCH:
+		if int(r.level) > GameState.level + 2:
+			continue  # 너무 먼 연구는 숨겨요 (2레벨 뒤까지만)
+		var rank := 0 if rn.id == r.id else (1 if not GameState.researched(r.id) and GameState.level >= int(r.level) else (2 if not GameState.researched(r.id) else 3))
+		order.append([rank, order.size(), r])
+	order.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	for item in order:
+		var r: Dictionary = item[2]
+		var done := GameState.researched(r.id)
+		var now: bool = rn.id == r.id
+		var row := PanelContainer.new()
+		var bg := Color("#dff0d0") if done else (Color("#ffe7a8") if now else Color("#f3ead6"))
+		var sb := _round_style(bg, Color(0, 0, 0, 0), 0, 14)
+		sb.set_content_margin_all(8)
+		row.add_theme_stylebox_override("panel", sb)
+		list.add_child(row)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		row.add_child(h)
+		var left_col := VBoxContainer.new()
+		left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(left_col)
+		left_col.add_child(_ink_label("[%s] %s" % [GameData.RESEARCH_CAT_NAMES[r.cat], r.name], 22))
+		var info: String = r.desc
+		if not done and not now:
+			info += " · %d 코인 · %s" % [r.cost, ("%d분" % int(ceil(r.seconds / 60.0))) if r.seconds > 0 else "바로"]
+		left_col.add_child(_ink_label(info, 17))
+		if done:
+			h.add_child(_ink_label("배웠어요 ✓", 20))
+		elif now:
+			var left := int(ceil(rn.left))
+			h.add_child(_ink_label("연구 중 %d:%02d" % [left / 60, left % 60], 20))
+		elif GameState.level < int(r.level):
+			h.add_child(_ink_label("Lv.%d" % r.level, 20))
+		else:
+			var b := _shop_button("연구하기")
+			b.custom_minimum_size.x = 130
+			b.modulate.a = 1.0 if GameState.can_research(r.id) == "" else 0.5
+			var rid: String = r.id
+			b.pressed.connect(func(): GameState.start_research(rid))
+			h.add_child(b)
+
+
 # ---------- 마음대로 요리 ----------
 
 func _set_free_tab(on: bool) -> void:
@@ -1728,7 +1844,7 @@ func _fill_free() -> void:
 	for id in GameData.SKILL_ORDER:
 		var sk: Dictionary = GameData.SKILLS[id]
 		var known := GameState.knows_skill(id)
-		var b := _shop_button(sk.name if known else "Lv.%d" % sk.level)
+		var b := _shop_button(sk.name if known else ("Lv.%d" % sk.level if GameState.level < int(sk.level) else "연구소"))
 		b.custom_minimum_size.x = 100
 		var sel: bool = id == _free_skill
 		var st := _round_style(Color("#ffb020") if sel else (Color("#7cc650") if known else Color("#c8b89a")), Color.WHITE, 3, 26)
@@ -1931,12 +2047,12 @@ func _fill_home() -> void:
 		hungry += h
 		n_ready += r
 		feed_cost += h * info.feed_cost
-		var line := _label("%s %d/%d마리 · 배고파요 %d · 다 됐어요 %d%s" % [info.name, list.size(), info.max, h, r,
+		var line := _label("%s %d/%d마리 · 배고파요 %d · 다 됐어요 %d%s" % [info.name, list.size(), GameState.animal_max(kind), h, r,
 				(" · 다음 %s %d분 뒤" % [GameData.PRODUCTS[info.product].name, int(ceil(soon / 60.0))]) if soon < 1e8 else ""])
 		_home_box.add_child(line)
 		var buy := _shop_button("%s 사기 (%d 코인)" % [info.name, info.price])
 		buy.custom_minimum_size.x = 260
-		buy.modulate.a = 1.0 if list.size() < info.max and GameState.coins >= info.price else 0.5
+		buy.modulate.a = 1.0 if list.size() < GameState.animal_max(kind) and GameState.coins >= info.price else 0.5
 		buy.pressed.connect(func():
 			GameState.buy_animal(kind)
 			_fill_home())

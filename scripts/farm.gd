@@ -27,7 +27,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	for id in GameData.all_decos():
 		_tex[id] = load("res://assets/art/%s.png" % id)
@@ -176,7 +176,7 @@ func _draw() -> void:
 	var items := []
 	for p in GameState.tiles:
 		var t: Dictionary = GameState.tiles[p]
-		if (t.obstacle != "" or t.crop != "" or t.ground in ["forest", "kitchen", "market", "coop", "barn"]) and _on_screen(p, view):
+		if (t.obstacle != "" or t.crop != "" or t.ground in ["forest", "kitchen", "market", "coop", "barn", "lab"]) and _on_screen(p, view):
 			items.append([Iso.tile_center(p).y, p])
 	for p in _outer_decor:
 		if _on_screen(p, view):
@@ -228,7 +228,7 @@ func _draw() -> void:
 
 func _draw_guide_arrow(p: Vector2i) -> void:
 	var t: Dictionary = GameState.tiles[p]
-	var high := 160.0 if t.ground in ["kitchen", "market", "coop", "barn"] else (150.0 if t.crop != "" else 90.0)
+	var high := 160.0 if t.ground in ["kitchen", "market", "coop", "barn", "lab"] else (150.0 if t.crop != "" else 90.0)
 	var c := Iso.tile_center(p) + Vector2(0, -high + sin(_time * 5.0) * 10.0)
 	var pts := PackedVector2Array([c + Vector2(-16, -40), c + Vector2(16, -40), c + Vector2(16, -14),
 			c + Vector2(30, -14), c + Vector2(0, 16), c + Vector2(-30, -14), c + Vector2(-16, -14)])
@@ -370,6 +370,10 @@ func _draw_tile_object(p: Vector2i) -> void:
 	if t.ground in ["coop", "barn"]:
 		_draw_building(t.ground, c)
 		_draw_home_bubble(t.ground, c)
+		return
+	if t.ground == "lab":
+		_draw_building("lab", c)
+		_draw_lab_bubble(c)
 		return
 	if t.ground == "market":
 		_draw_building("market", c)
@@ -555,6 +559,20 @@ func _draw_animal(i: int) -> void:
 	elif a.state == "hungry":
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(48, 56)), false, Color(1, 1, 1, 0.85))
 		draw_texture_rect(_tex.icon_seed, Rect2(b + Vector2(7, 4), Vector2(34, 34)), false)
+
+
+func _draw_lab_bubble(c: Vector2) -> void:
+	## 연구소 위: 연구 중이면 플라스크와 남은 시간, 새 연구가 있으면 느낌표
+	var b := c + Vector2(-34, -190 + sin(_time * 3.0) * 4.0)
+	var rn: Dictionary = GameState.research_now
+	if rn.id != "":
+		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
+		var left := int(ceil(rn.left))
+		draw_string(_font, b + Vector2(0, 42), "%d:%02d" % [left / 60, left % 60], HORIZONTAL_ALIGNMENT_CENTER, 68, 20, Color(0.36, 0.2, 0.1))
+	elif GameState.research_ready_count() > 0:
+		draw_circle(b + Vector2(34, 34), 26, Color(0.55, 0.75, 1.0))
+		draw_arc(b + Vector2(34, 34), 26, 0, TAU, 32, Color(0.29, 0.18, 0.13), 3.0, true)
+		draw_string(_font, b + Vector2(4, 50), "!", HORIZONTAL_ALIGNMENT_CENTER, 60, 40, Color.WHITE)
 
 
 func _draw_home_bubble(home: String, c: Vector2) -> void:

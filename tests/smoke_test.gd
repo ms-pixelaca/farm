@@ -102,6 +102,7 @@ func _ready() -> void:
 	check(gs.tiles[gs.KITCHEN_TILE].ground == "kitchen" and gs.is_blocked(gs.KITCHEN_TILE), "집 앞 야외 부엌")
 	check(gs.tiles[gs.MARKET_TILE].ground == "market" and gs.is_blocked(gs.MARKET_TILE), "공판장")
 	gs.inventory["turnip"] = 4
+	gs.research_done["boil"] = true
 	check(gs.cook("roast_turnip") and gs.inventory.roast_turnip == 1, "구운 순무는 바로 완성")
 	check(gs.cook("turnip_soup") and gs.cooking.recipe == "turnip_soup" and gs.inventory.turnip == 0, "순무 수프는 화덕에 올림")
 	gs.inventory["turnip"] = 3
@@ -206,7 +207,7 @@ func _ready() -> void:
 
 	# 레벨 해금표
 	var u2: Array = gs.GameData.level_unlocks(2)
-	check("감자 씨앗" in u2 and "요리 기술: 끓이기" in u2 and "요리: 순무 수프" in u2 and "상점에서 비료 사기" in u2 and "밭 9칸까지" in u2, "Lv2 해금표 %s" % str(u2))
+	check("감자 씨앗" in u2 and "연구: 끓이기" in u2 and "요리: 순무 수프" in u2 and "상점에서 비료 사기" in u2 and "밭 9칸까지" in u2, "Lv2 해금표 %s" % str(u2))
 	check("동쪽 숲길 너머 새 땅" in gs.GameData.level_unlocks(4), "Lv4 에 새 땅")
 	gs.reset_game()
 	gs.coins = 100
@@ -225,6 +226,12 @@ func _ready() -> void:
 	gs.tiles[hf].tilled = false
 	check(gs.ox_job(Vector2(5, 5)).x == -999, "Lv1 에는 소가 없음")
 	gs.add_xp(gs.GameData.LEVEL_XP[gs.GameData.OX_LEVEL - 1])
+	check(not gs.has_ox(), "Lv5 가 돼도 연구 전에는 소가 안 와요")
+	gs.coins = 1000
+	check(gs.has_building("lab") and gs.start_research("ox") and gs.research_now.id == "ox", "연구소에서 소 쟁기질 연구 시작")
+	check(not gs.start_research("bake"), "연구는 한 번에 하나")
+	gs._advance(130.0)
+	gs.tiles[hf].tilled = false
 	check(gs.has_ox() and gs.ox_job(Vector2(7.5, 7.5)) == hf, "소가 굳은 밭을 찾음")
 	var e_ox: int = gs.energy
 	gs.ox_till(hf)
@@ -295,6 +302,7 @@ func _ready() -> void:
 	gs.inventory["corn"] = 2
 	gs.inventory["milk"] = 1
 	gs.cooking = {"recipe": "", "left": 0.0}
+	gs.research_done["boil"] = true
 	check(gs.cook("corn_soup") and gs.cooking.recipe == "corn_soup" and gs.inventory.corn == 0, "Lv6 옥수수 수프 화덕에 올리기")
 	gs._advance(181.0)
 	gs.collect_cooking()
@@ -311,6 +319,7 @@ func _ready() -> void:
 	gs.tip_mark("daily")
 	gs.tip_mark("edit")
 	gs.tip_mark("fertilizer")
+	gs.tip_mark("lab")
 	check(gs.current_tip().id == "coop" and gs.tip_target() == gs.building_tile("coop"), "닭장 안내가 닭장을 가리킴")
 	gs.feed_animals("coop")
 	check(not gs.tips_done.get("coop", false) or gs.current_tip().id != "coop", "닭 먹이를 주면 닭장 안내 끝")
@@ -368,13 +377,31 @@ func _ready() -> void:
 	var sc: int = gs.coins
 	check(gs.story_ready() and gs.daily_alert() and gs.claim_story() and gs.coins == sc + 30, "1장 보상")
 	check(gs.story_chapter == 1 and not gs.story_seen, "2장으로 넘어감")
-	gs.story_chapter = GameData.STORY.size() - 1
+	gs.story_chapter = 9
 	gs.level = 10
 	gs.story_mark_seen()
 	gs.coins = 2500
 	check(gs.story_ready(), "코인 목표는 가진 코인으로 확인")
 	var wells: int = gs.inventory.get("deco_well", 0)
-	check(gs.claim_story() and gs.inventory.get("deco_well", 0) == wells + 1 and gs.story_current().is_empty(), "마지막 장 보상에 우물")
+	check(gs.claim_story() and gs.inventory.get("deco_well", 0) == wells + 1, "10장 보상에 우물")
+	check(not gs.story_available(), "11장은 Lv.11 부터")
+	gs.level = 12
+	gs.story_mark_seen()
+	gs.quest_event("harvest_tomato", 10)
+	check(gs.claim_story() and gs.story_chapter == 11, "11장 토마토")
+	gs.story_mark_seen()
+	gs.research_now = {"id": "", "left": 0.0}
+	gs.coins = 5000
+	gs.research_done.erase("sturdy_hoe")
+	gs.start_research("sturdy_hoe")
+	gs._advance(91.0)
+	check(gs.story_ready(), "12장: 연구 1번")
+	gs.story_chapter = GameData.STORY.size() - 1
+	gs.level = 20
+	gs.story_mark_seen()
+	gs.coins = 25000
+	var mills: int = gs.inventory.get("deco_windmill", 0)
+	check(gs.claim_story() and gs.inventory.get("deco_windmill", 0) == mills + 1 and gs.story_current().is_empty(), "20장 보상에 풍차, 이야기 끝")
 	gs.save_game()
 	gs.load_game()
 	check(gs.story_chapter == GameData.STORY.size(), "이야기 진행이 저장됨")
@@ -421,10 +448,13 @@ func _ready() -> void:
 	check(not gs.raccoon_here(), "Lv.3 전에는 안 옴")
 
 	# 요리 기술과 마음대로 요리
+	gs.research_done = {"grill": true, "boil": true}
+	gs.skills_seen = {}
+	gs.research_now = {"id": "", "left": 0.0}
 	gs.level = 2
 	gs.inventory["potato"] = 3
 	gs.inventory["watermelon"] = 2
-	check(gs.knows_skill("boil") and not gs.knows_skill("steam"), "Lv2: 끓이기는 알고 찌기는 몰라요")
+	check(gs.knows_skill("boil") and not gs.knows_skill("steam"), "끓이기는 배웠고 찌기는 몰라요")
 	check(gs.can_cook("steamed_potato") != "", "찌기를 모르면 찐 감자 못 함")
 	check(gs.can_free_cook("steam", "potato") != "", "모르는 기술로는 마음대로 요리 못 함")
 	gs.energy = 10
@@ -443,11 +473,50 @@ func _ready() -> void:
 	gs.level = 3
 	check(gs.skill_scene_pending() == "boil", "새 기술 장면이 기다림")
 	gs.skill_mark_seen("boil")
-	check(gs.skill_scene_pending() == "steam", "다음 기술 장면")
+	check(gs.skill_scene_pending() == "", "연구 전에는 찌기 장면 없음")
+	gs.coins = 500
+	gs.start_research("steam")
+	gs._advance(61.0)
+	check(gs.skill_scene_pending() == "steam", "찌기 연구를 마치면 장면")
 	check(gs.cook("free:steam:egg") and gs.discovered.get("steamed_egg", false), "free: 로 요리하면 찜 발견")
 	gs.save_game()
 	gs.load_game()
-	check(gs.discovered.get("baked_potato", false) and gs.skills_seen.get("boil", false), "발견한 레시피와 기술 장면이 저장됨")
+	check(gs.discovered.get("baked_potato", false) and gs.skills_seen.get("boil", false) and gs.researched("steam"), "발견한 레시피, 연구가 저장됨")
+
+	# 연구 효과
+	gs.level = 20
+	gs.research_done = {"grill": true}
+	var f0 := Vector2i(7, 7)
+	gs.tiles[f0].crop = ""
+	gs.tiles[f0].tilled = false
+	gs.energy = 50
+	gs.till(f0)
+	check(gs.energy == 48, "괭이: 에너지 2")
+	for id in ["sturdy_hoe", "wide_cannon", "big_basket", "big_homes", "otter_stamina", "rich_fertilizer", "sprinkler"]:
+		gs.research_done[id] = true
+	gs.tiles[f0].tilled = false
+	gs.till(f0)
+	check(gs.energy == 47, "튼튼한 괭이: 에너지 1")
+	for p in [f0, f0 + Vector2i(1, 0)]:
+		gs.tiles[p].moisture = 0.0
+	gs.water(f0)
+	check(gs.tiles[f0 + Vector2i(1, 0)].moisture > 0.0, "넓은 물대포: 옆 밭도 젖음")
+	check(gs.animal_max("chicken") == 6 and gs.fertilizer_amount() == 80, "넓은 닭장, 좋은 비료")
+	check(gs.max_energy() == GameData.BASE_MAX_ENERGY + 19 * GameData.MAX_ENERGY_PER_LEVEL + 30, "해달 체력 단련")
+	gs.coins = 500
+	check(gs.buy_deco("deco_sprinkler"), "스프링클러 사기")
+	var sp := Vector2i(12, 7)
+	gs.tiles[sp].obstacle = "deco_sprinkler"
+	gs.tiles[sp + Vector2i(1, 1)].ground = "soil"
+	gs.tiles[sp + Vector2i(1, 1)].moisture = 0.0
+	gs._sprinkler_timer = 0.0
+	gs._advance(1.0)
+	check(gs.tiles[sp + Vector2i(1, 1)].moisture > 0.0, "스프링클러가 둘레 밭에 물을 줌")
+	check(GameData.LEVEL_XP.size() == 20 and GameData.FIELD_LIMIT.size() == 20 and GameData.STORY.size() == 20, "레벨 20까지")
+	for id in GameData.CROP_ORDER:
+		check(ResourceLoader.exists("res://assets/art/crop_%s.png" % id) and ResourceLoader.exists("res://assets/art/item_%s.png" % id), "그림 %s" % id)
+	for id in GameData.RECIPE_ORDER:
+		check(ResourceLoader.exists("res://assets/art/item_%s.png" % id) and GameData.SKILLS.has(GameData.RECIPES[id].skill), "요리 %s" % id)
 
 	gs.reset_game()
 	gs.set_process(true)

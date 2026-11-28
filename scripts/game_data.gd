@@ -69,8 +69,30 @@ const CROPS := {
 		"plant_cost": 2, "xp": 120, "unlock_level": 10,
 		"temp": [0, 30], "nutrient_use": 40, "sell": 200,
 	},
+	# Lv11~20 작물 [임시]: 40분~1시간. 15부터는 레벨이 천천히 올라요
+	"tomato": {"name": "토마토", "grow_seconds": 2400.0, "seasons": ["spring", "summer"],
+		"plant_cost": 3, "xp": 150, "unlock_level": 11, "temp": [15, 32], "nutrient_use": 40, "sell": 230},
+	"carrot": {"name": "당근", "grow_seconds": 2400.0, "seasons": ["spring", "autumn", "winter"],
+		"plant_cost": 3, "xp": 160, "unlock_level": 12, "temp": [0, 25], "nutrient_use": 40, "sell": 245},
+	"sweet_potato": {"name": "고구마", "grow_seconds": 2400.0, "seasons": ["summer", "autumn"],
+		"plant_cost": 3, "xp": 170, "unlock_level": 13, "temp": [15, 32], "nutrient_use": 40, "sell": 260},
+	"pepper": {"name": "고추", "grow_seconds": 2700.0, "seasons": ["summer", "autumn"],
+		"plant_cost": 3, "xp": 190, "unlock_level": 14, "temp": [18, 35], "nutrient_use": 45, "sell": 285},
+	"rice": {"name": "벼", "grow_seconds": 2700.0, "seasons": ["spring", "summer", "autumn"],
+		"plant_cost": 3, "xp": 200, "unlock_level": 15, "temp": [15, 35], "nutrient_use": 45, "sell": 300},
+	"blueberry": {"name": "블루베리", "grow_seconds": 3000.0, "seasons": ["spring", "summer", "winter"],
+		"plant_cost": 4, "xp": 230, "unlock_level": 16, "temp": [0, 28], "nutrient_use": 45, "sell": 340},
+	"melon": {"name": "멜론", "grow_seconds": 3300.0, "seasons": ["summer", "autumn"],
+		"plant_cost": 4, "xp": 260, "unlock_level": 17, "temp": [18, 35], "nutrient_use": 50, "sell": 380},
+	"sunflower": {"name": "해바라기", "grow_seconds": 3300.0, "seasons": ["spring", "summer", "autumn"],
+		"plant_cost": 4, "xp": 280, "unlock_level": 18, "temp": [12, 35], "nutrient_use": 50, "sell": 400},
+	"grape": {"name": "포도", "grow_seconds": 3600.0, "seasons": ["summer", "autumn", "winter"],
+		"plant_cost": 4, "xp": 310, "unlock_level": 19, "temp": [5, 32], "nutrient_use": 50, "sell": 440},
+	"peach": {"name": "복숭아", "grow_seconds": 3600.0, "seasons": ["spring", "summer", "autumn", "winter"],
+		"plant_cost": 5, "xp": 340, "unlock_level": 20, "temp": [0, 35], "nutrient_use": 50, "sell": 480},
 }
-const CROP_ORDER := ["turnip", "potato", "pumpkin", "corn", "strawberry", "watermelon", "cabbage", "ginseng"]
+const CROP_ORDER := ["turnip", "potato", "pumpkin", "corn", "strawberry", "watermelon", "cabbage", "ginseng",
+		"tomato", "carrot", "sweet_potato", "pepper", "rice", "blueberry", "melon", "sunflower", "grape", "peach"]
 # temp: 잘 자라는 온도(°C). nutrient_use: 수확할 때 밭에서 빠지는 영양분. sell: 상점에 팔 때 코인
 
 # ---------- 작물 상태 [임시] ----------
@@ -92,19 +114,22 @@ const WEATHER_NAMES := {"sunny": "맑음", "cloudy": "흐림", "rain": "비", "s
 const START_COINS := 50
 const FIELD_PRICE := 20            # 밭 1칸
 const FERTILIZER_PRICE := 10
-const FIELD_LIMIT := [6, 9, 12, 16, 20, 22, 24, 26, 28, 30]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
+const FIELD_LIMIT := [6, 9, 12, 16, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 41, 42, 43, 44, 45]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
 
 # ---------- 레벨 [임시] ----------
 # LEVEL_XP[i] = (i+1) 레벨이 되기 위해 필요한 누적 경험치
 # 목표: 부지런히 하면 Lv5 까지 약 10분, 그 뒤로는 레벨당 약 30분 (tests/balance_sim.tscn 으로 재요)
-const LEVEL_XP := [0, 40, 110, 220, 420, 770, 2020, 3720, 5970, 8560]
-const MAX_LEVEL := 10
+# Lv11~15 는 레벨당 약 40분, Lv16~20 은 약 1시간 [임시]
+const LEVEL_XP := [0, 40, 110, 220, 420, 770, 2020, 3720, 5970, 8560,
+		11560, 14960, 18760, 22960, 27560, 33560, 40560, 48560, 57560, 67560]
+const MAX_LEVEL := 20
 # 레벨마다 열리는 것 (해금표). 씨앗과 요리는 CROPS / RECIPES 의 unlock_level 을 보고,
 # 밭 수는 FIELD_LIMIT, 최대 에너지는 BASE_MAX_ENERGY + MAX_ENERGY_PER_LEVEL 로 자동으로 계산해요.
 # 그 밖에 따로 열리는 것:
 const FERTILIZER_LEVEL := 2        # 상점에서 비료를 살 수 있어요
 const EXPAND_LEVEL := 4            # 동쪽 숲길 너머 새 땅이 열려요
-const OX_LEVEL := 5                # 밭 가는 소: 수확해서 굳은 밭을 알아서 갈아 줘요
+const OX_LEVEL := 5                # 밭 가는 소: 연구소에서 연구하면 수확해서 굳은 밭을 알아서 갈아 줘요
+const LAB_LEVEL := 2               # 연구소가 생겨요
 const OX_TILL_SECONDS := 1.5       # 소가 밭 한 칸을 가는 시간
 const REGULAR_LEVEL := 5           # 공판장 단골: 작물을 더 비싸게 팔아요
 const REGULAR_BONUS := 0.2         # +20%
@@ -116,9 +141,11 @@ static func level_unlocks(lv: int) -> Array:
 	for id in CROP_ORDER:
 		if CROPS[id].unlock_level == lv:
 			out.append("%s 씨앗" % CROPS[id].name)
-	for id in SKILL_ORDER:
-		if SKILLS[id].level == lv:
-			out.append("요리 기술: %s" % SKILLS[id].name)
+	if lv == LAB_LEVEL:
+		out.append("연구소 (부엉이 박사)")
+	for r in RESEARCH:
+		if r.level == lv and r.level > 1:
+			out.append("연구: %s" % r.name)
 	for id in RECIPE_ORDER:
 		if RECIPES[id].unlock_level == lv and not RECIPES[id].get("secret", false):
 			out.append("요리: %s" % RECIPES[id].name)
@@ -130,8 +157,6 @@ static func level_unlocks(lv: int) -> Array:
 		out.append("축사와 젖소 (우유)")
 	if lv == EXPAND_LEVEL:
 		out.append("동쪽 숲길 너머 새 땅")
-	if lv == OX_LEVEL:
-		out.append("밭 가는 소 (수확한 밭을 알아서 갈아 줘요)")
 	if lv == REGULAR_LEVEL:
 		out.append("공판장 단골: 작물 판매가 +%d%%" % int(REGULAR_BONUS * 100))
 	out.append("밭 %d칸까지" % FIELD_LIMIT[lv - 1])
@@ -162,10 +187,25 @@ const RECIPES := {
 	"baked_potato": {"name": "통감자구이", "skill": "grill", "needs": {"potato": 1}, "seconds": 0.0, "energy": 14, "xp": 3, "unlock_level": 2, "color": "#e0a860", "secret": true},
 	"steamed_egg": {"name": "달걀찜", "skill": "steam", "needs": {"egg": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 3, "color": "#ffe8a0", "secret": true},
 	"steamed_pumpkin": {"name": "단호박찜", "skill": "steam", "needs": {"pumpkin": 1}, "seconds": 0.0, "energy": 40, "xp": 6, "unlock_level": 3, "color": "#ffa030", "secret": true},
+	# Lv11~20 요리 [임시]
+	"tomato_soup": {"name": "토마토 수프", "skill": "boil", "needs": {"tomato": 2}, "seconds": 120.0, "energy": 120, "xp": 30, "unlock_level": 11, "color": "#e84a3a"},
+	"veggie_stir_fry": {"name": "채소 볶음", "skill": "fry", "needs": {"carrot": 1, "cabbage": 1}, "seconds": 0.0, "energy": 90, "xp": 20, "unlock_level": 12, "color": "#a8d860"},
+	"roast_sweet_potato": {"name": "군고구마", "skill": "grill", "needs": {"sweet_potato": 1}, "seconds": 0.0, "energy": 70, "xp": 14, "unlock_level": 13, "color": "#a05aa0"},
+	"spicy_stir_fry": {"name": "고추 볶음", "skill": "fry", "needs": {"pepper": 1, "potato": 2}, "seconds": 0.0, "energy": 95, "xp": 22, "unlock_level": 14, "color": "#e84020"},
+	"fried_rice": {"name": "볶음밥", "skill": "fry", "needs": {"rice": 1, "egg": 1, "carrot": 1}, "seconds": 60.0, "energy": 160, "xp": 36, "unlock_level": 15, "color": "#f8d070"},
+	"yogurt": {"name": "요거트", "skill": "ferment", "needs": {"milk": 2}, "seconds": 300.0, "energy": 110, "xp": 26, "unlock_level": 15, "color": "#fbf8f0"},
+	"gochujang": {"name": "고추장", "skill": "ferment", "needs": {"pepper": 2, "rice": 1}, "seconds": 480.0, "energy": 200, "xp": 50, "unlock_level": 15, "color": "#c02818"},
+	"blueberry_jam": {"name": "블루베리 잼", "skill": "boil", "needs": {"blueberry": 2}, "seconds": 240.0, "energy": 170, "xp": 40, "unlock_level": 16, "color": "#4a3a9a"},
+	"melon_bingsu": {"name": "멜론 빙수", "skill": "mix", "needs": {"melon": 1, "milk": 1}, "seconds": 0.0, "energy": 150, "xp": 34, "unlock_level": 17, "color": "#b8f0a0"},
+	"roasted_seeds": {"name": "볶은 해바라기씨", "skill": "fry", "needs": {"sunflower": 1}, "seconds": 0.0, "energy": 100, "xp": 24, "unlock_level": 18, "color": "#7a5a3a"},
+	"grape_ade": {"name": "포도 에이드", "skill": "mix", "needs": {"grape": 2}, "seconds": 0.0, "energy": 190, "xp": 44, "unlock_level": 19, "color": "#9a4ac0"},
+	"peach_pie": {"name": "복숭아 파이", "skill": "bake", "needs": {"peach": 1, "egg": 1, "milk": 1}, "seconds": 600.0, "energy": 320, "xp": 80, "unlock_level": 20, "color": "#ffb090"},
 	"ginseng_porridge": {"name": "인삼 보양죽", "skill": "boil", "needs": {"ginseng": 1, "pumpkin": 1, "egg": 1}, "seconds": 360.0, "energy": 180, "xp": 40, "unlock_level": 10, "color": "#f4ead0"},
 }
 const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "fried_egg", "potato_gratin", "pumpkin_pudding",
 		"grilled_corn", "corn_soup", "strawberry_milk", "strawberry_cake", "watermelon_punch", "kimchi", "ginseng_porridge",
+		"tomato_soup", "veggie_stir_fry", "roast_sweet_potato", "spicy_stir_fry", "fried_rice", "yogurt", "gochujang",
+		"blueberry_jam", "melon_bingsu", "roasted_seeds", "grape_ade", "peach_pie",
 		"baked_potato", "steamed_egg", "steamed_pumpkin"]
 
 # ---------- 요리 기술 ----------
@@ -187,8 +227,59 @@ const SKILLS := {
 	"mix": {"name": "섞기", "level": 7, "suffix": "무침", "mult": 0.30, "learn": [
 		["turtle", "이것저것 잘 섞으면 새 맛이 난다네. 김치도 화채도 섞기에서 나오지."],
 		["otter", "섞는 건 자신 있어요. 포트폴리오도 섞었었거든요... 다 망했지만."]]},
+	"fry": {"name": "볶기", "level": 11, "suffix": "볶음", "mult": 0.35, "learn": [
+		["owl", "센 불에 기름을 두르고 재빨리 뒤적이는 걸세. 손목이 중요하지, 부엉."],
+		["otter", "물속에서 단련한 이 앞발! 볶기라면 자신 있어요!"]]},
+	"ferment": {"name": "발효", "level": 15, "suffix": "절임", "mult": 0.45, "learn": [
+		["owl", "발효는 시간이 만드는 맛일세. 기다릴 줄 알아야 하지, 부엉."],
+		["otter", "기다리는 건 이제 잘해요. 장기 투자처럼... 아니, 농사처럼요!"]]},
 }
-const SKILL_ORDER := ["grill", "boil", "steam", "bake", "mix"]
+const SKILL_ORDER := ["grill", "boil", "steam", "bake", "mix", "fry", "ferment"]
+
+# ---------- 연구소 [임시] ----------
+# 레벨이 되면 연구할 수 있어요. 코인을 내고 시간이 지나면 배워요 (한 번에 하나, 앱을 꺼도 진행).
+# 요리 기술(skill)도 여기서 배워요. 굽기는 처음부터 알아요.
+# cat: cook 요리, farm 농사, animal 동물, life 생활
+const RESEARCH := [
+	{"id": "grill", "cat": "cook", "level": 1, "cost": 0, "seconds": 0.0, "name": "굽기", "desc": "재료를 불에 구워요", "skill": "grill"},
+	{"id": "boil", "cat": "cook", "level": 2, "cost": 30, "seconds": 30.0, "name": "끓이기", "desc": "냄비에 끓여 수프와 스튜를 만들어요", "skill": "boil"},
+	{"id": "steam", "cat": "cook", "level": 3, "cost": 60, "seconds": 60.0, "name": "찌기", "desc": "찜통으로 촉촉하게 익혀요", "skill": "steam"},
+	{"id": "sturdy_hoe", "cat": "farm", "level": 4, "cost": 80, "seconds": 90.0, "name": "튼튼한 괭이", "desc": "밭 갈기 에너지 2 → 1"},
+	{"id": "ox", "cat": "farm", "level": 5, "cost": 150, "seconds": 120.0, "name": "소 쟁기질", "desc": "소가 수확한 밭을 알아서 갈아 줘요"},
+	{"id": "bake", "cat": "cook", "level": 5, "cost": 150, "seconds": 120.0, "name": "오븐 굽기", "desc": "오븐으로 그라탕과 케이크를 구워요", "skill": "bake"},
+	{"id": "wide_cannon", "cat": "farm", "level": 6, "cost": 200, "seconds": 180.0, "name": "넓은 물대포", "desc": "물을 주면 위아래 양옆 밭도 같이 젖어요"},
+	{"id": "mix", "cat": "cook", "level": 7, "cost": 250, "seconds": 180.0, "name": "섞기", "desc": "섞고 버무려 화채와 김치를 만들어요", "skill": "mix"},
+	{"id": "sprinkler", "cat": "farm", "level": 8, "cost": 300, "seconds": 240.0, "name": "스프링클러", "desc": "상점에서 스프링클러를 살 수 있어요 (둘레 8칸에 물)"},
+	{"id": "rich_fertilizer", "cat": "farm", "level": 9, "cost": 300, "seconds": 240.0, "name": "좋은 비료", "desc": "비료 효과 +50 → +80"},
+	{"id": "auto_feeder", "cat": "animal", "level": 10, "cost": 400, "seconds": 300.0, "name": "자동 먹이통", "desc": "동물 먹이 주기에 에너지가 안 들어요"},
+	{"id": "fry", "cat": "cook", "level": 11, "cost": 400, "seconds": 300.0, "name": "볶기", "desc": "센 불에 볶아 볶음 요리를 만들어요", "skill": "fry"},
+	{"id": "big_basket", "cat": "farm", "level": 12, "cost": 500, "seconds": 300.0, "name": "큰 수확 바구니", "desc": "수확에 에너지가 안 들어요"},
+	{"id": "big_homes", "cat": "animal", "level": 13, "cost": 600, "seconds": 360.0, "name": "넓은 닭장과 축사", "desc": "닭과 젖소를 2마리씩 더 키워요"},
+	{"id": "sprinkler2", "cat": "farm", "level": 14, "cost": 700, "seconds": 420.0, "name": "고급 스프링클러", "desc": "둘레 24칸에 물을 주는 큰 스프링클러"},
+	{"id": "ferment", "cat": "cook", "level": 15, "cost": 800, "seconds": 480.0, "name": "발효", "desc": "요거트와 고추장을 담가요", "skill": "ferment"},
+	{"id": "greenhouse", "cat": "farm", "level": 16, "cost": 900, "seconds": 600.0, "name": "비닐하우스 비법", "desc": "기온이 안 맞아도 작물이 제 속도로 자라요"},
+	{"id": "otter_stamina", "cat": "life", "level": 17, "cost": 1000, "seconds": 600.0, "name": "해달 체력 단련", "desc": "최대 에너지 +30"},
+	{"id": "golden_hoe", "cat": "farm", "level": 18, "cost": 1200, "seconds": 600.0, "name": "황금 괭이", "desc": "밭 갈기에 에너지가 안 들어요"},
+	{"id": "lucky_harvest", "cat": "farm", "level": 19, "cost": 1500, "seconds": 720.0, "name": "풍년 비법", "desc": "수확할 때 4번에 1번 하나 더"},
+	{"id": "master_chef", "cat": "cook", "level": 20, "cost": 2000, "seconds": 900.0, "name": "요리 명인", "desc": "모든 요리 에너지 +25%"},
+]
+const RESEARCH_CAT_NAMES := {"cook": "요리", "farm": "농사", "animal": "동물", "life": "생활"}
+const RESEARCH_TALK := {  # 요리가 아닌 연구를 마쳤을 때 장면 (부엉이 박사)
+	"sturdy_hoe": [["owl", "손잡이를 바꾸고 날을 갈았네. 이제 힘을 덜 들이고 밭을 갈 걸세, 부엉."]],
+	"ox": [["owl", "소에게 쟁기를 채워 주었네. 수확한 밭은 이제 소가 알아서 갈 거야."], ["otter", "괭이질 안녕~! 소야, 잘 부탁해!"]],
+	"wide_cannon": [["owl", "자네 입 물대포를 연구해 봤네. 입을 조금 더 크게 벌리면 옆 칸까지 닿는다네, 부엉."], ["otter", "입... 입을 더 크게요? 해 볼게요!"]],
+	"sprinkler": [["owl", "드디어 스프링클러를 만들었네! 상점에서 사서 밭 사이에 놓게. 둘레 밭에 알아서 물을 준다네."], ["otter", "물대포는 이제 쉬어도 되겠다!"]],
+	"rich_fertilizer": [["owl", "낙엽과 조개껍데기를 섞었더니 아주 좋은 비료가 됐네."]],
+	"auto_feeder": [["owl", "먹이통을 달아 주었네. 이제 동물 먹이 주기가 훨씬 수월할 걸세."]],
+	"big_basket": [["owl", "큰 바구니를 짜 주었네. 이제 수확해도 지치지 않을 걸세, 부엉."]],
+	"big_homes": [["owl", "닭장과 축사를 넓혔네. 식구를 더 들여도 되겠어."]],
+	"sprinkler2": [["owl", "고급 스프링클러일세. 훨씬 멀리까지 물을 뿌린다네."]],
+	"greenhouse": [["owl", "비닐을 씌우는 비법일세. 춥든 덥든 작물이 잘 자랄 거야."]],
+	"otter_stamina": [["owl", "아침마다 헤엄치기, 낮잠 자기... 해달 맞춤 운동법일세, 부엉."], ["otter", "헤엄은 자신 있어요! 기운이 넘쳐요!"]],
+	"golden_hoe": [["owl", "황금 괭이일세. 너무 가벼워서 힘이 하나도 안 든다네."], ["otter", "황금... 팔면 얼마... 아, 아니에요!"]],
+	"lucky_harvest": [["owl", "흙과 대화하는 법을 알려 주지. 가끔 작물이 하나 더 열린다네, 부엉."]],
+	"master_chef": [["owl", "이제 자네는 요리 명인일세. 바다에서 온 해달이 이렇게 될 줄이야!"], ["otter", "요리를 하나도 모르던 제가... 다 박사님 덕분이에요!"]],
+}
 const FREE_COOK_TALK := [
 	"...물컹해. 근데 나쁘지 않은데?",
 	"이게 무슨 맛이지? 일단 배는 불러.",
@@ -210,8 +301,8 @@ const PRODUCT_ORDER := ["egg", "milk"]
 
 # ---------- 건물 ----------
 # 1칸 건물. 꾸미기(옮기기)로 자리와 좌우 방향을 바꿀 수 있어요.
-const BUILDINGS := ["kitchen", "market", "coop", "barn"]
-const BUILDING_NAMES := {"kitchen": "야외 부엌", "market": "공판장", "coop": "닭장", "barn": "축사"}
+const BUILDINGS := ["kitchen", "market", "coop", "barn", "lab"]
+const BUILDING_NAMES := {"kitchen": "야외 부엌", "market": "공판장", "coop": "닭장", "barn": "축사", "lab": "연구소"}
 const COOP_LEVEL := 3
 const BARN_LEVEL := 5
 
@@ -235,6 +326,12 @@ const TURTLE_REQUESTS := [
 	{"level": 7, "needs": {"strawberry_cake": 1}, "coins": 350, "xp": 50, "talk": "손녀 생일이라네. 딸기 케이크를 하나 부탁해도 되겠나?"},
 	{"level": 9, "needs": {"kimchi": 1}, "coins": 450, "xp": 70, "talk": "김장철이 왔구먼. 자네 배추로 담근 김치 맛 좀 보세."},
 	{"level": 10, "needs": {"ginseng_porridge": 1}, "coins": 600, "xp": 90, "talk": "요즘 등딱지가 시리다네. 인삼 보양죽 한 그릇이면 백 년은 더 살겠어."},
+	{"level": 11, "needs": {"tomato_soup": 1}, "coins": 700, "xp": 110, "talk": "빨간 토마토로 끓인 수프라... 이 늙은이도 한번 먹어 보세."},
+	{"level": 13, "needs": {"sweet_potato": 5}, "coins": 900, "xp": 140, "talk": "다람쥐 꼬마가 고구마를 그렇게 좋아한다지 뭔가. 5개만 주겠나?"},
+	{"level": 15, "needs": {"fried_rice": 1}, "coins": 1100, "xp": 180, "talk": "볶음밥이라는 걸 들어 봤나? 쌀알이 톡톡 튄다더군."},
+	{"level": 17, "needs": {"melon_bingsu": 1}, "coins": 1400, "xp": 220, "talk": "올여름은 유난히 덥구먼. 시원한 멜론 빙수 한 그릇 부탁하네."},
+	{"level": 19, "needs": {"grape_ade": 1}, "coins": 1700, "xp": 260, "talk": "포도 에이드... 젊은 것들이 마시는 거라지만 궁금하구먼."},
+	{"level": 20, "needs": {"peach_pie": 1}, "coins": 2200, "xp": 320, "talk": "내 생일일세. 복숭아 파이가 있다면 더 바랄 게 없겠네."},
 ]
 
 
@@ -257,11 +354,13 @@ const TUTORIAL_REWARD := 30  # 안내를 다 마치면 주는 코인
 const FEATURE_TIPS := [
 	{"id": "daily", "level": 1, "target": "", "text": "오른쪽 '할 일' 버튼을 눌러 보게. 날마다 할 일 3개와 출석 선물이 기다린다네."},
 	{"id": "edit", "level": 1, "target": "", "text": "'꾸미기' 버튼을 누르면 부엌이나 공판장을 원하는 자리로 옮기고 방향도 바꿀 수 있다네."},
+	{"id": "lab", "level": 2, "target": "lab", "text": "집 옆에 연구소가 생겼다네! 부엉이 박사에게 가서 '끓이기'를 배워 보게. 앞으로 레벨이 오르면 새 기술을 연구할 수 있지."},
 	{"id": "fertilizer", "level": 2, "target": "", "text": "이제 상점에서 비료를 살 수 있네. 작물을 거둘수록 흙의 영양분이 줄어드니, 밭을 누르고 '비료 주기'를 해 보게."},
 	{"id": "coop", "level": 3, "target": "coop", "text": "밭 옆에 닭장이 생겼다네! 닭장을 눌러 닭을 데려오고 모이를 주면 달걀을 낳지."},
 	{"id": "expand", "level": 4, "target": "gate", "text": "동쪽 숲길이 열렸다네. 길 너머 새 땅을 치우면 밭을 더 넓게 쓸 수 있지."},
 	{"id": "barn", "level": 5, "target": "barn", "text": "축사가 생겼다네! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
-	{"id": "ox", "level": 5, "target": "", "text": "밭 가는 소도 왔다네. 수확해서 굳은 밭을 알아서 갈아 주니, 에너지를 아낄 수 있지."},
+	{"id": "ox", "level": 5, "target": "lab", "text": "연구소에서 '소 쟁기질'을 연구하면 소가 수확해서 굳은 밭을 알아서 갈아 준다네. 괭이질은 이제 안녕이지."},
+	{"id": "sprinkler", "level": 8, "target": "lab", "text": "연구소에서 '스프링클러'를 연구하면 밭 사이에 놓아 둘레 밭에 물을 알아서 줄 수 있다네."},
 	{"id": "regular", "level": 5, "target": "market", "text": "이제 공판장 단골일세. 작물을 팔면 값을 20% 더 쳐 준다네."},
 	{"id": "big_crops", "level": 6, "target": "", "text": "이제부터 열리는 작물은 20~30분이 걸린다네. 심고 물을 준 뒤 다른 일을 하다 오게. 물은 30분 동안 마르지 않지."},
 ]
@@ -368,10 +467,59 @@ const STORY := [
 		"reward": {"coins": 500, "deco_well": 1}, "scene": [
 		["seagull", "해달! 소문 들었어. 육지에서 제일 멋진 농장을 한다며? 파도 코인은... 망했어."],
 		["otter", "하하, 그럴 줄 알았어. 언제든 놀러 와. 밥은 내가 살게."],
-		["turtle", "이제 자네는 진짜 농부일세. 마지막으로, 든든한 곳간을 채워 보게나."]]},
+		["turtle", "이제 자네는 진짜 농부일세. 든든한 곳간을 채워 보게나."]]},
+	{"level": 11, "title": "빨간 열매", "goal": "harvest_tomato", "need": 10, "goal_text": "토마토 %d개 수확하기",
+		"reward": {"coins": 600, "fertilizer": 3}, "scene": [
+		["owl", "부엉! 연구소 창밖으로 보니 자네 밭이 참 훌륭하더군. 토마토라는 걸 키워 볼 텐가?"],
+		["otter", "토마토요? 빨갛고 동그란 게... 꼭 성게알 같네요!"],
+		["owl", "...전혀 다르다네. 일단 키워 보게."]]},
+	{"level": 12, "title": "비버 목수", "goal": "research", "need": 1, "goal_text": "연구소에서 연구 %d번 마치기",
+		"reward": {"coins": 700, "fertilizer": 5}, "scene": [
+		["beaver", "안녕하슈! 강 건너에서 온 비버 목수유. 연구소 수리하라고 박사님이 불렀슈."],
+		["owl", "비버 군 덕분에 연구가 빨라질 걸세. 새 연구를 하나 맡겨 보게나."],
+		["otter", "와, 이 마을 점점 북적북적해지네요!"]]},
+	{"level": 13, "title": "다람쥐 꼬마", "goal": "cook_roast_sweet_potato", "need": 3, "goal_text": "군고구마 %d번 굽기",
+		"reward": {"coins": 800}, "scene": [
+		["squirrel", "해달 아저씨! 군고구마 냄새 났어요! 저도 먹고 싶어요!"],
+		["otter", "아저씨...? 아직 젊은데... 그래, 구워 줄게!"],
+		["squirrel", "도토리 말고 맛있는 거 먹는 건 처음이에요!"]]},
+	{"level": 14, "title": "매운맛 도전", "goal": "harvest_pepper", "need": 15, "goal_text": "고추 %d개 수확하기",
+		"reward": {"coins": 900, "fertilizer": 3}, "scene": [
+		["beaver", "고추를 말리면 겨우내 먹을 수 있슈. 지붕 위에 말리면 딱이쥬."],
+		["otter", "매운 건 처음인데... 바다엔 매운 게 없었거든요. 도전!"]]},
+	{"level": 15, "title": "논에 물 대기", "goal": "harvest_rice", "need": 20, "goal_text": "벼 %d개 수확하기",
+		"reward": {"coins": 1000}, "scene": [
+		["turtle", "벼농사는 물이 반이라네. 물이라면 자네 전문 아닌가?"],
+		["otter", "물대포라면 맡겨 주세요! 스프링클러도 있고요!"],
+		["owl", "쌀이 있으면 발효도 할 수 있지. 연구소에 들르게, 부엉."]]},
+	{"level": 16, "title": "갈매기의 방문", "goal": "cook", "need": 15, "goal_text": "요리 %d번 하기",
+		"reward": {"coins": 1200, "energy": 50}, "scene": [
+		["seagull", "해달! 이번엔 편지 말고 직접 왔어! 바다 친구들이 네 요리 소문을 듣고 난리야."],
+		["otter", "정말? 그럼 다 같이 먹을 만큼 넉넉히 만들어야겠다!"]]},
+	{"level": 17, "title": "여름밤 멜론", "goal": "harvest_melon", "need": 15, "goal_text": "멜론 %d개 수확하기",
+		"reward": {"coins": 1400}, "scene": [
+		["squirrel", "아저씨, 멜론은 수박보다 달아요? 수박보다 비싸요?"],
+		["otter", "음... 둘 다 맛있고, 멜론이 조금 더 비싸. 투자 공부 시켜 줄까?"],
+		["turtle", "허허, 그 얘긴 하지 말게나."]]},
+	{"level": 18, "title": "해바라기 언덕", "goal": "harvest", "need": 150, "goal_text": "작물 %d개 수확하기",
+		"reward": {"coins": 1600, "fertilizer": 5}, "scene": [
+		["beaver", "해바라기 언덕에 전망대를 지어 볼까 하는디... 우선 농장부터 북적이게 해 보슈."],
+		["otter", "해바라기가 다 해를 보고 있어요. 나도 앞만 보고 가야지!"]]},
+	{"level": 19, "title": "포도 수확제", "goal": "cook_grape_ade", "need": 5, "goal_text": "포도 에이드 %d잔 만들기",
+		"reward": {"coins": 1800}, "scene": [
+		["raccoon", "해달 씨! 포도 에이드 팔면 대박이에요. 저랑 손잡을래요? 헤헤."],
+		["otter", "이번엔 그냥 동네 잔치에 나눠 줄래. 돈보다 이웃이지!"],
+		["raccoon", "...그것도 나쁘지 않네요. 저도 한 잔 주실 거죠?"]]},
+	{"level": 20, "title": "바다와 육지 사이", "goal": "coins", "need": 20000, "goal_text": "코인 %d개 모으기",
+		"reward": {"coins": 5000, "deco_windmill": 1}, "scene": [
+		["seagull", "해달, 바다로 돌아올 생각은 없어? 이제 빚도 없잖아."],
+		["otter", "바다는 언제든 놀러 갈 수 있어. 근데 내 집은 이제 여기야."],
+		["turtle", "허허, 자네는 이 마을의 자랑일세."],
+		["owl", "마지막 연구 과제를 주지. 이 농장을 마을에서 가장 풍요롭게 만들어 보게, 부엉."]]},
 ]
 const STORY_DONE_TEXT := "해달의 인생 2막은 계속돼요. 앞으로도 즐거운 농장 생활!"
-const SPEAKER_NAMES := {"otter": "해달", "turtle": "거북 할아버지", "seagull": "갈매기의 편지", "raccoon": "너구리 상인"}
+const SPEAKER_NAMES := {"otter": "해달", "turtle": "거북 할아버지", "seagull": "갈매기의 편지", "raccoon": "너구리 상인",
+		"owl": "부엉이 박사", "beaver": "비버 목수", "squirrel": "다람쥐 꼬마"}
 const RACCOON_TALK := [
 	"헤헤, 좋은 물건 있어요! 도시에서 막 떼 온 거라니까요.",
 	"오늘은 특별히 찾는 게 있어요. 두 배로 쳐 드릴게요!",
@@ -389,6 +537,9 @@ const DECOS := {
 	"deco_bench": {"name": "나무 벤치", "price": 50, "level": 3},
 	"deco_scarecrow": {"name": "허수아비", "price": 80, "level": 4},
 	"deco_well": {"name": "우물", "price": 150, "level": 6},
+	# 연구하면 살 수 있어요. 놓으면 둘레 밭에 알아서 물을 줘요
+	"deco_sprinkler": {"name": "스프링클러", "price": 120, "level": 8, "research": "sprinkler"},
+	"deco_sprinkler2": {"name": "고급 스프링클러", "price": 300, "level": 14, "research": "sprinkler2"},
 	# 상점에서는 못 사요: 축제 보상과 너구리 상인만 (shop: false)
 	"deco_cherry": {"name": "벚나무", "price": 0, "level": 1, "shop": false},
 	"deco_parasol": {"name": "비치 파라솔", "price": 0, "level": 1, "shop": false},
@@ -396,7 +547,7 @@ const DECOS := {
 	"deco_snowman": {"name": "눈사람", "price": 0, "level": 1, "shop": false},
 	"deco_windmill": {"name": "작은 풍차", "price": 300, "level": 5, "shop": false},
 }
-const DECO_ORDER := ["deco_fence", "deco_flowers", "deco_lamp", "deco_bench", "deco_scarecrow", "deco_well"]
+const DECO_ORDER := ["deco_fence", "deco_flowers", "deco_lamp", "deco_bench", "deco_scarecrow", "deco_well", "deco_sprinkler", "deco_sprinkler2"]
 const DECO_SPECIAL := ["deco_cherry", "deco_parasol", "deco_lantern", "deco_snowman", "deco_windmill"]
 
 

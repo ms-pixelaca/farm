@@ -55,7 +55,10 @@ var tutorial_over := false # 안내를 다 마쳤거나 건너뛰었는지
 var story_chapter := 0     # 지금 이야기 장 (GameData.STORY 의 번호). 끝까지 가면 STORY.size()
 var story_seen := false    # 지금 장의 장면을 봤는지 (봐야 목표를 세기 시작해요)
 var story_have := 0        # 지금 장 목표를 얼마나 했는지
-var skills_seen := {}       # 요리 기술을 배울 때 장면을 봤는지 {"steam": true}
+var skills_seen := {}       # 연구를 마치고 장면을 봤는지 {"steam": true}
+var research_done := {"grill": true}  # 마친 연구 (요리 기술 포함)
+var research_now := {"id": "", "left": 0.0}  # 연구소에서 지금 하는 연구
+var _sprinkler_timer := 0.0
 var discovered := {}        # 마음대로 요리로 찾은 숨은 레시피 {"steamed_egg": true}
 var festival_id := ""      # 점수를 모으고 있는 축제 ("<년>-<월>"). 새 축제가 열리면 점수가 처음부터
 var festival_points := 0
@@ -133,6 +136,13 @@ func _advance(seconds: float) -> void:
 
 	if cooking.recipe != "":
 		cooking.left = max(0.0, cooking.left - seconds)
+
+	if research_now.id != "":
+		research_now.left = maxf(0.0, research_now.left - seconds)
+		if research_now.left <= 0.0:
+			_finish_research()
+
+	_run_sprinklers()
 
 	for a in animals:
 		if a.state == "growing":
@@ -212,7 +222,7 @@ func temp_ok(crop_id: String) -> bool:
 func growth_speed(t: Dictionary) -> float:
 	## 1.0 = 보통 속도. 온도, 영양분에 따라 느려져요 (물은 _advance 에서 따로 봐요)
 	var speed := 1.0
-	if t.crop != "" and not temp_ok(t.crop):
+	if t.crop != "" and not temp_ok(t.crop) and not researched("greenhouse"):
 		speed *= GameData.TEMP_BAD_SPEED
 	if t.nutrient < GameData.NUTRIENT_LOW:
 		speed *= GameData.NUTRIENT_LOW_SPEED
@@ -229,7 +239,7 @@ func time_left(t: Dictionary) -> float:
 # ---------------- 에너지, 경험치 ----------------
 
 func max_energy() -> int:
-	return GameData.BASE_MAX_ENERGY + (level - 1) * GameData.MAX_ENERGY_PER_LEVEL
+	return GameData.BASE_MAX_ENERGY + (level - 1) * GameData.MAX_ENERGY_PER_LEVEL + (30 if researched("otter_stamina") else 0)
 
 
 func try_spend(cost: int) -> bool:
@@ -273,7 +283,7 @@ func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
 		return true
-	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market", "coop", "barn"] or t.obstacle != ""
+	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market", "coop", "barn", "lab"] or t.obstacle != ""
 
 
 func is_ready(t: Dictionary) -> bool:
@@ -291,7 +301,7 @@ func act_on_tile(p: Vector2i) -> void:
 		else:
 			open_place.emit("kitchen")
 		return
-	if t.ground in ["market", "coop", "barn"]:
+	if t.ground in ["market", "coop", "barn", "lab"]:
 		open_place.emit(t.ground)
 		return
 	if t.ground == "locked":
@@ -344,10 +354,13 @@ func do_action(p: Vector2i, action: String) -> void:
 func harvest(p: Vector2i) -> void:
 	var t: Dictionary = tiles[p]
 	var crop: Dictionary = GameData.CROPS[t.crop]
-	if not try_spend(GameData.HARVEST_COST):
+	if not try_spend(0 if researched("big_basket") else GameData.HARVEST_COST):
 		return
 	var cid: String = t.crop
 	inventory[cid] = inventory.get(cid, 0) + 1
+	if researched("lucky_harvest") and randf() < 0.25:
+		inventory[cid] += 1
+		message.emit("풍년! %s 하나 더" % crop.name)
 	message.emit("%s 수확! (+%d 경험치)" % [crop.name, crop.xp])
 	t.crop = ""
 	t.elapsed = 0.0
@@ -367,7 +380,7 @@ func till(p: Vector2i) -> void:
 	if t.tilled:
 		message.emit("이미 갈아 둔 밭이에요. 씨를 뿌려요")
 		return
-	if try_spend(GameData.TILL_COST):
+	if try_spend(till_cost()):
 		t.tilled = true
 		tile_event.emit(p, "clear", "+1 XP")
 		Sfx.play("clear")
@@ -383,6 +396,12 @@ func water(p: Vector2i) -> void:
 		return
 	if try_spend(GameData.WATER_COST):
 		t.moisture = GameData.WATER_LASTS
+		if researched("wide_cannon"):  # 넓은 물대포: 위아래 양옆 밭도 같이
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n = tiles.get(p + d)
+				if n != null and n.ground == "soil" and n.moisture < GameData.WATER_LASTS:
+					n.moisture = GameData.WATER_LASTS
+					tile_event.emit(p + d, "water", "")
 		tile_event.emit(p, "water", "+%d XP" % GameData.WATER_XP)
 		tutorial_mark("water")
 		quest_event("water")
@@ -401,8 +420,8 @@ func fertilize(p: Vector2i) -> void:
 		message.emit("영양분이 이미 가득해요")
 		return
 	inventory.fertilizer -= 1
-	t.nutrient = min(100, t.nutrient + GameData.FERTILIZER_AMOUNT)
-	tile_event.emit(p, "plant", "영양분 +%d" % GameData.FERTILIZER_AMOUNT)
+	t.nutrient = min(100, t.nutrient + fertilizer_amount())
+	tile_event.emit(p, "plant", "영양분 +%d" % fertilizer_amount())
 	tip_mark("fertilizer")
 	Sfx.play("plant")
 
@@ -510,6 +529,10 @@ func buy_deco(id: String) -> bool:
 	if level < d.level:
 		Sfx.play("nope")
 		message.emit("%s 는 Lv.%d 부터 살 수 있어요" % [d.name, d.level])
+		return false
+	if d.has("research") and not researched(d.research):
+		Sfx.play("nope")
+		message.emit("연구소에서 '%s' 를 먼저 연구해요" % research_info(d.research).name)
 		return false
 	if coins < d.price:
 		Sfx.play("nope")
@@ -673,7 +696,7 @@ func tip_target() -> Vector2i:
 	if tip.is_empty():
 		return Vector2i(-1, -1)
 	match tip.target:
-		"coop", "barn", "market":
+		"coop", "barn", "market", "lab":
 			return building_tile(tip.target)
 		"gate":
 			return GATE_TILES[0]
@@ -1142,7 +1165,120 @@ func _give(r: Dictionary) -> void:
 # ---------------- 요리 ----------------
 
 func knows_skill(id: String) -> bool:
-	return level >= int(GameData.SKILLS[id].level)
+	return researched(id)
+
+
+# ---------------- 스프링클러 ----------------
+
+func sprinkler_radius(id: String) -> int:
+	return 2 if id == "deco_sprinkler2" else (1 if id == "deco_sprinkler" else 0)
+
+
+func _run_sprinklers() -> void:
+	## 스프링클러 둘레의 마른 밭에 물을 줘요 (반쯤 마르면 다시)
+	_sprinkler_timer -= 1.0
+	if _sprinkler_timer > 0.0:
+		return
+	_sprinkler_timer = 5.0
+	for p in tiles:
+		var r := sprinkler_radius(str(tiles[p].obstacle))
+		if r == 0:
+			continue
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var t = tiles.get(p + Vector2i(dx, dy))
+				if t != null and t.ground == "soil" and t.moisture < GameData.WATER_LASTS * 0.5:
+					t.moisture = GameData.WATER_LASTS
+
+
+# ---------------- 연구소 ----------------
+
+func researched(id: String) -> bool:
+	return research_done.get(id, false)
+
+
+func research_info(id: String) -> Dictionary:
+	for r in GameData.RESEARCH:
+		if r.id == id:
+			return r
+	return {}
+
+
+func till_cost() -> int:
+	if researched("golden_hoe"):
+		return 0
+	return 1 if researched("sturdy_hoe") else GameData.TILL_COST
+
+
+func fertilizer_amount() -> int:
+	return 80 if researched("rich_fertilizer") else GameData.FERTILIZER_AMOUNT
+
+
+func animal_max(kind: String) -> int:
+	return int(GameData.ANIMALS[kind].max) + (2 if researched("big_homes") else 0)
+
+
+func dish_energy(recipe_id: String) -> int:
+	var e := int(GameData.RECIPES[recipe_id].energy)
+	return int(round(e * 1.25)) if researched("master_chef") else e
+
+
+func can_research(id: String) -> String:
+	## 연구할 수 있으면 "", 아니면 이유
+	var r := research_info(id)
+	if r.is_empty():
+		return "없는 연구예요"
+	if researched(id):
+		return "이미 배웠어요"
+	if not has_building("lab"):
+		return "연구소는 Lv.%d 에 생겨요" % GameData.LAB_LEVEL
+	if level < int(r.level):
+		return "Lv.%d 부터 연구할 수 있어요" % r.level
+	if research_now.id != "":
+		return "지금은 %s 를 연구하고 있어요" % research_info(research_now.id).name
+	if coins < int(r.cost):
+		return "코인이 부족해요 (%d 필요)" % r.cost
+	return ""
+
+
+func start_research(id: String) -> bool:
+	var why := can_research(id)
+	if why != "":
+		Sfx.play("nope")
+		message.emit(why)
+		return false
+	var r := research_info(id)
+	coins -= int(r.cost)
+	research_now = {"id": id, "left": float(r.seconds)}
+	Sfx.play("coin")
+	message.emit("부엉이 박사가 %s 를 연구하기 시작했어요" % r.name)
+	tip_mark("lab")
+	tip_mark(id)
+	if float(r.seconds) <= 0.0:
+		_finish_research()
+	save_game()
+	return true
+
+
+func _finish_research() -> void:
+	var id: String = research_now.id
+	if id == "":
+		return
+	research_done[id] = true
+	research_now = {"id": "", "left": 0.0}
+	quest_event("research")
+	Sfx.play("levelup")
+	message.emit("연구 완료: %s!" % research_info(id).name)
+	tile_event.emit(building_tile("lab"), "harvest", research_info(id).name)
+
+
+func research_ready_count() -> int:
+	## 지금 레벨에서 연구할 수 있는데 아직 안 한 연구 수 (연구소 위 느낌표)
+	var n := 0
+	for r in GameData.RESEARCH:
+		if level >= int(r.level) and not researched(r.id) and research_now.id != r.id:
+			n += 1
+	return n
 
 
 func recipe_known(recipe_id: String) -> bool:
@@ -1151,12 +1287,12 @@ func recipe_known(recipe_id: String) -> bool:
 
 
 func skill_scene_pending() -> String:
-	## 아직 장면을 안 본 새 요리 기술 ("" = 없음). 굽기는 처음부터 알아요
+	## 연구를 마쳤는데 아직 장면을 안 본 것 ("" = 없음). 굽기는 처음부터 알아요
 	if not intro_seen or not tutorial_over:
 		return ""
-	for id in GameData.SKILL_ORDER:
-		if int(GameData.SKILLS[id].level) > 1 and knows_skill(id) and not skills_seen.get(id, false):
-			return id
+	for r in GameData.RESEARCH:
+		if r.id != "grill" and researched(r.id) and not skills_seen.get(r.id, false):
+			return r.id
 	return ""
 
 
@@ -1305,8 +1441,9 @@ func eat(recipe_id: String) -> void:
 		message.emit("에너지가 이미 가득 찼어요")
 		return
 	inventory[recipe_id] -= 1
-	energy = min(max_energy(), energy + r.energy)
-	message.emit("%s 냠냠! 에너지 +%d" % [r.name, r.energy])
+	var gain := dish_energy(recipe_id)
+	energy = min(max_energy(), energy + gain)
+	message.emit("%s 냠냠! 에너지 +%d" % [r.name, gain])
 	tutorial_mark("eat")
 	quest_event("eat")
 	Sfx.play("cook")
@@ -1330,7 +1467,7 @@ func open_expansion() -> void:
 # ---------------- 밭 가는 소 ----------------
 
 func has_ox() -> bool:
-	return level >= GameData.OX_LEVEL
+	return researched("ox")
 
 
 func ox_job(from: Vector2) -> Vector2i:
@@ -1395,6 +1532,8 @@ func new_game() -> void:
 	story_seen = false
 	story_have = 0
 	skills_seen = {}
+	research_done = {"grill": true}
+	research_now = {"id": "", "left": 0.0}
 	discovered = {}
 	festival_id = ""
 	festival_points = 0
@@ -1475,7 +1614,9 @@ func has_building(kind: String) -> bool:
 
 
 func _unlock_buildings() -> void:
-	## 레벨이 되면 닭장, 축사가 생겨요 (밭 근처 빈 풀밭에)
+	## 레벨이 되면 연구소, 닭장, 축사가 생겨요 (빈 풀밭에)
+	if level >= GameData.LAB_LEVEL and not has_building("lab"):
+		_add_building("lab", HOUSE_RECT.position + Vector2i(4, 0))
 	if level >= GameData.COOP_LEVEL and not has_building("coop"):
 		_add_building("coop", FIELD_RECT.position + Vector2i(FIELD_RECT.size.x + 2, -3))
 	if level >= GameData.BARN_LEVEL and not has_building("barn"):
@@ -1539,9 +1680,9 @@ func buy_animal(kind: String) -> bool:
 		Sfx.play("nope")
 		message.emit("%s 는 Lv.%d 부터 키울 수 있어요" % [info.name, info.unlock_level])
 		return false
-	if animals_of(kind).size() >= info.max:
+	if animals_of(kind).size() >= animal_max(kind):
 		Sfx.play("nope")
-		message.emit("%s 에는 %s 를 %d마리까지 키울 수 있어요" % [GameData.BUILDING_NAMES[info.home], info.name, info.max])
+		message.emit("%s 에는 %s 를 %d마리까지 키울 수 있어요" % [GameData.BUILDING_NAMES[info.home], info.name, animal_max(kind)])
 		return false
 	if coins < info.price:
 		Sfx.play("nope")
@@ -1561,7 +1702,7 @@ func feed_animals(home: String) -> int:
 		var info: Dictionary = GameData.ANIMALS[a.kind]
 		if info.home != home or a.state != "hungry":
 			continue
-		if not try_spend(info.feed_cost):
+		if not try_spend(0 if researched("auto_feeder") else info.feed_cost):
 			break
 		a.state = "growing"
 		a.left = info.seconds
@@ -1634,6 +1775,8 @@ func save_game() -> void:
 		"story_seen": story_seen,
 		"story_have": story_have,
 		"skills_seen": skills_seen,
+		"research_done": research_done,
+		"research_now": research_now,
 		"discovered": discovered,
 		"festival_id": festival_id,
 		"festival_points": festival_points,
@@ -1682,13 +1825,22 @@ func load_game() -> bool:
 	story_seen = bool(data.get("story_seen", false))
 	story_have = int(data.get("story_have", 0))
 	skills_seen = {}
-	if data.has("skills_seen"):
-		for k in data.skills_seen:
-			skills_seen[k] = bool(data.skills_seen[k])
+	for k in data.get("skills_seen", {}):
+		skills_seen[k] = bool(data.skills_seen[k])
+	research_done = {"grill": true}
+	if data.has("research_done"):
+		for k in data.research_done:
+			research_done[k] = bool(data.research_done[k])
 	else:
-		for k in GameData.SKILL_ORDER:  # 예전 저장: 이미 아는 기술 장면은 건너뛰어요
-			if level >= int(GameData.SKILLS[k].level):
-				skills_seen[k] = true
+		# 연구소가 없던 예전 저장: 그 레벨까지 저절로 생기던 것(요리 기술, 소)은 배운 걸로 해요
+		for r in GameData.RESEARCH:
+			if level >= int(r.level) and (r.has("skill") or r.id == "ox"):
+				research_done[r.id] = true
+				skills_seen[r.id] = true
+	var rn = data.get("research_now", {})
+	research_now = {"id": str(rn.get("id", "")), "left": float(rn.get("left", 0.0))}
+	if research_now.id != "" and research_info(research_now.id).is_empty():
+		research_now = {"id": "", "left": 0.0}
 	discovered = {}
 	for k in data.get("discovered", {}):
 		if GameData.RECIPES.has(k):

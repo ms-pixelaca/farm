@@ -86,7 +86,7 @@ func _job_still_needed() -> bool:
 
 func can_walk(p: Vector2i) -> bool:
 	var t = GameState.get_tile(p)
-	if t == null or t.ground in ["forest", "water", "house", "locked", "kitchen", "market", "coop", "barn"]:
+	if t == null or t.ground in ["forest", "water", "house", "locked", "kitchen", "market", "coop", "barn", "lab"]:
 		return false
 	return t.obstacle == "" or t.ground == "soil"
 
