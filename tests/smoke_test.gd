@@ -44,7 +44,7 @@ func _ready() -> void:
 			break
 	var e0: int = gs.energy
 	gs.act_on_tile(rock)
-	check(gs.tiles[rock].obstacle == "" and gs.tiles[rock].ground == "soil" and gs.energy == e0 - 5, "바위 치우기 (에너지 -5, 밭이 됨)")
+	check(gs.tiles[rock].obstacle == "" and gs.tiles[rock].ground == "grass" and gs.energy == e0 - 5, "바위 치우기 (에너지 -5, 풀밭이 됨)")
 
 	gs.selected_seed = "potato"
 	var f2 := Vector2i(8, 8)

@@ -174,7 +174,6 @@ func act_on_tile(p: Vector2i) -> void:
 		if try_spend(ob.cost):
 			message.emit("%s 치움 (에너지 -%d)" % [ob.name, ob.cost])
 			t.obstacle = ""
-			t.ground = "soil"  # 치운 자리는 새 밭이 돼요
 			tile_event.emit(p, "clear", "+%d XP" % ob.xp)
 			add_xp(ob.xp)
 		return
