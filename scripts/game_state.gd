@@ -5,7 +5,8 @@ extends Node
 signal message(text: String)
 signal tile_event(tile: Vector2i, kind: String, text: String)  # 효과용: clear/plant/water/harvest
 signal leveled_up(level: int, unlock_text: String)
-signal open_tile_menu(tile: Vector2i)  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
+signal open_tile_menu(tile: Vector2i)
+signal open_place(kind: String)  # "kitchen"(야외 부엌) 또는 "market"(공판장) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
 const GameData = preload("res://scripts/game_data.gd")
 const SAVE_PATH := "user://save.json"
@@ -20,6 +21,8 @@ const MAP_H := 18
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
 const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
+const KITCHEN_TILE := Vector2i(3, 6)   # 집 앞 야외 부엌(화덕)
+const MARKET_TILE := Vector2i(5, 10)   # 길 끝 공판장
 
 var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
 var energy := GameData.BASE_MAX_ENERGY
@@ -29,6 +32,7 @@ var level := 1
 var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
 var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
+var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0 이 되면 꺼낼 수 있어요
 var time_scale := 1.0      # 테스트용 빨리 감기 (1배 또는 60배)
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
@@ -82,6 +86,9 @@ func _advance(seconds: float) -> void:
 		if gained > 0:
 			energy = min(max_e, energy + gained)
 			energy_timer -= gained * GameData.ENERGY_REGEN_SECONDS
+
+	if cooking.recipe != "":
+		cooking.left = max(0.0, cooking.left - seconds)
 
 	# 작물 성장: 흙이 촉촉한 동안만 자라요. 온도와 영양분이 안 맞으면 느리게 자라요.
 	# [임시 결정] 다 자란 작물은 시들지 않고 수확할 때까지 기다려요.
@@ -186,7 +193,7 @@ func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
 		return true
-	return t.ground in ["forest", "water", "house", "locked"] or t.obstacle != ""
+	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market"] or t.obstacle != ""
 
 
 func is_ready(t: Dictionary) -> bool:
@@ -197,6 +204,15 @@ func act_on_tile(p: Vector2i) -> void:
 	## 칸을 누르면 상황에 맞는 행동을 해요: 장애물은 치우기, 다 자란 작물은 수확, 그 밖의 밭은 선택지 열기
 	var t = tiles.get(p)
 	if t == null:
+		return
+	if t.ground == "kitchen":
+		if cooking.recipe != "" and cooking.left <= 0.0:
+			collect_cooking()
+		else:
+			open_place.emit("kitchen")
+		return
+	if t.ground == "market":
+		open_place.emit("market")
 		return
 	if t.ground == "locked":
 		message.emit("구름 너머 새 땅은 Lv.%d 이 되면 열려요" % EXPAND_LEVEL)
@@ -421,21 +437,65 @@ func pick_up_field(p: Vector2i) -> void:
 	Sfx.play("click")
 
 
-func cook(recipe_id: String) -> void:
+# ---------------- 요리 ----------------
+
+func can_cook(recipe_id: String) -> String:
+	## 요리할 수 있으면 "", 아니면 안 되는 이유
 	var r: Dictionary = GameData.RECIPES[recipe_id]
+	if level < r.unlock_level:
+		return "Lv.%d 부터 만들 수 있어요" % r.unlock_level
 	for item in r.needs:
 		if inventory.get(item, 0) < r.needs[item]:
-			message.emit("%s 를 만들려면 %s %d개가 필요해요" % [r.name, GameData.CROPS[item].name, r.needs[item]])
-			return
-	if energy >= max_energy():
-		message.emit("에너지가 이미 가득 찼어요")
-		return
+			return "%s %d개가 필요해요" % [GameData.CROPS[item].name, r.needs[item]]
+	if r.seconds > 0.0 and cooking.recipe != "":
+		return "화덕에서 %s 가 끓고 있어요" % GameData.RECIPES[cooking.recipe].name
+	return ""
+
+
+func cook(recipe_id: String) -> bool:
+	var r: Dictionary = GameData.RECIPES[recipe_id]
+	var why := can_cook(recipe_id)
+	if why != "":
+		Sfx.play("nope")
+		message.emit(why)
+		return false
 	for item in r.needs:
 		inventory[item] -= r.needs[item]
+	Sfx.play("cook")
+	if r.seconds <= 0.0:
+		inventory[recipe_id] = inventory.get(recipe_id, 0) + 1
+		message.emit("%s 완성! 가방에 넣었어요" % r.name)
+		add_xp(r.xp)
+	else:
+		cooking = {"recipe": recipe_id, "left": r.seconds}
+		message.emit("%s 를 화덕에 올렸어요. %d분 뒤에 꺼내요" % [r.name, int(ceil(r.seconds / 60.0))])
+	return true
+
+
+func collect_cooking() -> void:
+	if cooking.recipe == "" or cooking.left > 0.0:
+		return
+	var id: String = cooking.recipe
+	var r: Dictionary = GameData.RECIPES[id]
+	inventory[id] = inventory.get(id, 0) + 1
+	cooking = {"recipe": "", "left": 0.0}
+	message.emit("%s 완성! 가방에 넣었어요" % r.name)
+	tile_event.emit(KITCHEN_TILE, "harvest", "+%d XP" % r.xp)
+	add_xp(r.xp)
+
+
+func eat(recipe_id: String) -> void:
+	var r: Dictionary = GameData.RECIPES[recipe_id]
+	if inventory.get(recipe_id, 0) <= 0:
+		return
+	if energy >= max_energy():
+		Sfx.play("nope")
+		message.emit("에너지가 이미 가득 찼어요")
+		return
+	inventory[recipe_id] -= 1
 	energy = min(max_energy(), energy + r.energy)
 	message.emit("%s 냠냠! 에너지 +%d" % [r.name, r.energy])
 	Sfx.play("cook")
-	add_xp(r.xp)
 
 
 func open_expansion() -> void:
@@ -464,6 +524,7 @@ func new_game() -> void:
 	inventory = {}
 	coins = GameData.START_COINS
 	placing_field = false
+	cooking = {"recipe": "", "left": 0.0}
 	tiles = {}
 	intro_seen = false
 	var rng := RandomNumberGenerator.new()
@@ -496,7 +557,17 @@ func new_game() -> void:
 					obstacle = "weed" if r < 0.6 else ("stump" if r < 0.85 else "rock")
 			tiles[p] = _new_tile(ground, obstacle)
 			tiles[p].tilled = ground == "soil"  # 처음 밭은 갈아 둔 상태
+	_place_buildings()
 	save_game()
+
+
+func _place_buildings() -> void:
+	## 야외 부엌과 공판장 자리 (옛 저장 파일에도 넣어 줘요)
+	for pair in [[KITCHEN_TILE, "kitchen"], [MARKET_TILE, "market"]]:
+		if tiles.has(pair[0]):
+			tiles[pair[0]].ground = pair[1]
+			tiles[pair[0]].obstacle = ""
+			tiles[pair[0]].crop = ""
 
 
 func _new_tile(ground: String, obstacle: String) -> Dictionary:
@@ -521,6 +592,7 @@ func save_game() -> void:
 		"level": level,
 		"inventory": inventory,
 		"coins": coins,
+		"cooking": cooking,
 		"intro_seen": intro_seen,
 		"tiles": tile_list,
 	}
@@ -555,6 +627,9 @@ func load_game() -> bool:
 		t.tilled = bool(row[7])
 		t.nutrient = int(row[8])
 		tiles[Vector2i(int(row[0]), int(row[1]))] = t
+	_place_buildings()
+	var ck = data.get("cooking", {})
+	cooking = {"recipe": str(ck.get("recipe", "")), "left": float(ck.get("left", 0.0))}
 	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.
 	_last_tick_unix = float(data.saved_at)
 	return true

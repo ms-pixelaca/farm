@@ -21,7 +21,7 @@ var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
 
 func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_path", "tile_water",
-			"house", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
+			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
 			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
@@ -98,7 +98,7 @@ func _draw() -> void:
 	var items := []
 	for p in GameState.tiles:
 		var t: Dictionary = GameState.tiles[p]
-		if t.obstacle != "" or t.crop != "" or t.ground == "forest":
+		if t.obstacle != "" or t.crop != "" or t.ground in ["forest", "kitchen", "market"]:
 			items.append([Iso.tile_center(p).y, p])
 	for p in _outer_decor:
 		items.append([Iso.tile_center(p).y, p])
@@ -217,6 +217,14 @@ func _draw_tile_object(p: Vector2i) -> void:
 		var k := (p.x * 5 + p.y * 3) % 7
 		_draw_prop("bush" if k == 0 else ("round_tree" if k % 3 == 0 else "pine"), c)
 		return
+	if t.ground == "kitchen":
+		_draw_kitchen(c)
+		return
+	if t.ground == "market":
+		_draw_prop("market", c, 1.3)
+		var sign := c + Vector2(-50, -158)
+		draw_string(_font, sign, "공판장", HORIZONTAL_ALIGNMENT_CENTER, 100, 20, Color(0.29, 0.18, 0.13))
+		return
 	if t.obstacle != "":
 		var name: String = t.obstacle
 		if name == "weed":
@@ -256,12 +264,38 @@ func _draw_tile_object(p: Vector2i) -> void:
 		draw_texture(_tex.drop, c + Vector2(-20, -78 + bob))
 
 
-func _draw_prop(name: String, c: Vector2) -> void:
+func _draw_kitchen(c: Vector2) -> void:
+	_draw_prop("kitchen", c, 1.3)
+	var ck: Dictionary = GameState.cooking
+	if ck.recipe == "":
+		return
+	var pot := c + Vector2(0, -86)
+	if ck.left > 0.0:
+		# 끓는 중: 김이 모락모락
+		for i in 3:
+			var k := fmod(_time * 0.6 + i / 3.0, 1.0)
+			var pos := pot + Vector2(sin(k * 6.0 + i) * 10.0 + (i - 1) * 14.0, -k * 70.0)
+			draw_circle(pos, 8.0 + k * 10.0, Color(1, 1, 1, 0.6 * (1.0 - k)))
+		# 남은 시간 막대
+		var total: float = GameData.RECIPES[ck.recipe].seconds
+		var r := Rect2(pot + Vector2(-44, -40), Vector2(88, 14))
+		draw_rect(r, Color(0.18, 0.12, 0.08, 0.6))
+		draw_rect(Rect2(r.position + Vector2(2, 2), Vector2((r.size.x - 4) * (1.0 - ck.left / total), r.size.y - 4)), Color("#ffc93c"))
+	else:
+		# 다 됐어요: 말풍선에 요리 그림
+		var bob := sin(_time * 3.0) * 4.0
+		var b := pot + Vector2(-34, -86 + bob)
+		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
+		var icon: Texture2D = load("res://assets/art/item_%s.png" % ck.recipe)
+		draw_texture_rect(icon, Rect2(b + Vector2(8, 4), Vector2(52, 52)), false)
+
+
+func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
 	## 장애물, 나무 같은 물건. Codex 그림(2배)은 프레임 아래쪽 기준점이 칸 중심 조금 아래에 오도록 그려요.
 	var tex: Texture2D = _tex[name]
-	var size := tex.get_size() * 0.5
+	var size := tex.get_size() * 0.5 * scale
 	# 프레임 바닥에서 12px 위가 물건의 밑동 -> 칸 중심보다 12px 아래에 오게
-	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 12 - 12), size), false)
+	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24 * scale), size), false)
 
 
 func _draw_player() -> void:

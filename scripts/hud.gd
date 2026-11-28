@@ -19,6 +19,9 @@ var _toast: Label
 var _toast_time := 0.0
 var _coin_label: Label
 var _shop_layer: Control
+var _kitchen_layer: Control
+var _kitchen_rows := {}
+var _market_layer: Control
 var _shop_rows := {}       # 상점 글자들 (열려 있을 때 매 프레임 갱신)
 var _place_bar: Control
 var _place_label: Label
@@ -105,8 +108,6 @@ func _ready() -> void:
 	root.add_child(side)
 	var shop := _round_button(side, "res://assets/art/icon_shop.png", "상점")
 	shop.pressed.connect(func(): _set_shop_open(true))
-	var cook := _round_button(side, "res://assets/art/icon_cook.png", "순무 수프")
-	cook.pressed.connect(func(): GameState.cook("turnip_soup"))
 	_speed_button = _round_button(side, "res://assets/art/icon_speed.png", "보통 속도")
 	_speed_button.pressed.connect(_toggle_speed)
 	_reset_button = _round_button(side, "res://assets/art/icon_reset.png", "처음부터")
@@ -124,6 +125,15 @@ func _ready() -> void:
 
 	_build_bag_window(root)
 	_build_shop_window(root)
+	_build_kitchen_window(root)
+	_build_market_window(root)
+	GameState.open_place.connect(func(kind):
+		_close_tile_menu()
+		Sfx.play("click")
+		if kind == "kitchen":
+			_kitchen_layer.visible = true
+		else:
+			_market_layer.visible = true)
 	_build_place_bar(root)
 	_build_tile_menu(root)
 	GameState.open_tile_menu.connect(_open_tile_menu)
@@ -156,8 +166,10 @@ func _process(delta: float) -> void:
 			_bag_counts[id].text = "x%d" % GameState.inventory.get(id, 0)
 
 	_coin_label.text = "%d" % GameState.coins
-	if _shop_layer.visible:
+	if _shop_layer.visible or _market_layer.visible:
 		_update_shop()
+	if _kitchen_layer.visible:
+		_update_kitchen()
 	_place_bar.visible = GameState.placing_field
 	if _place_bar.visible:
 		_place_label.text = "밭을 놓을 풀밭을 눌러요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
@@ -225,13 +237,13 @@ func _build_bag_window(root: Control) -> void:
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
 	box.add_child(grid)
-	# 작물 칸 + 앞으로 늘어날 빈칸 (총 8칸)
-	for i in 8:
+	# 작물, 밭, 비료, 요리 + 빈칸 (총 12칸)
+	var bag_items: Array = GameData.CROP_ORDER + ["field", "fertilizer"] + GameData.RECIPE_ORDER
+	for i in 12:
 		var slot := PanelContainer.new()
-		slot.custom_minimum_size = Vector2(124, 124)
+		slot.custom_minimum_size = Vector2(108, 108)
 		slot.add_theme_stylebox_override("panel", _round_style(Color("#f3dfb8"), Color("#c49a68"), 3, 18))
 		grid.add_child(slot)
-		var bag_items: Array = GameData.CROP_ORDER + ["field", "fertilizer"]
 		if i < bag_items.size():
 			var id: String = bag_items[i]
 			var icon := TextureRect.new()
@@ -249,8 +261,13 @@ func _build_bag_window(root: Control) -> void:
 				slot.gui_input.connect(func(e):
 					if e is InputEventMouseButton and e.pressed and GameState.start_placing_field():
 						_set_bag_open(false))
+			elif GameData.RECIPES.has(id):
+				# 가방 속 요리를 누르면 먹어요
+				slot.gui_input.connect(func(e):
+					if e is InputEventMouseButton and e.pressed:
+						GameState.eat(id))
 	var hint := Label.new()
-	hint.text = "순무 3개로 순무 수프를 만들 수 있어요. 밭을 누르면 꺼내서 놓아요"
+	hint.text = "밭을 누르면 꺼내서 놓아요. 요리를 누르면 먹어요"
 	hint.add_theme_font_size_override("font_size", 18)
 	hint.add_theme_color_override("font_color", INK)
 	hint.add_theme_constant_override("outline_size", 0)
@@ -423,15 +440,6 @@ func _build_shop_window(root: Control) -> void:
 	buy_fert.button.text = "%d 코인" % GameData.FERTILIZER_PRICE
 	buy_fert.button.pressed.connect(func(): GameState.buy("fertilizer"))
 
-	_shop_section(box, "팔기")
-	for id in GameData.CROP_ORDER:
-		var row := _shop_row(box, "item_" + id, id)
-		row.button.text = "1개"
-		row.button.pressed.connect(func(): GameState.sell(id, 1))
-		var all := _shop_button("모두")
-		all.pressed.connect(func(): GameState.sell(id, 999))
-		row.line.add_child(all)
-
 	win.custom_minimum_size.x = 560
 	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	win.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -487,9 +495,127 @@ func _update_shop() -> void:
 	_shop_rows.coins.text = "코인 %d  " % GameState.coins
 	_shop_rows.field.text = "밭 1칸\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameData.FERTILIZER_AMOUNT, GameState.inventory.get("fertilizer", 0)]
+	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
 	for id in GameData.CROP_ORDER:
 		var c: Dictionary = GameData.CROPS[id]
 		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [c.name, c.sell, GameState.inventory.get(id, 0)]
+
+
+func _popup(root: Control, title_text: String, width: float) -> Array:
+	## 가운데 창 + 뒤 어두운 판. [layer, 내용 상자, 머리줄] 을 돌려줘요
+	var layer := Control.new()
+	root.add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.35)
+	layer.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			layer.visible = false)
+	var win := PanelContainer.new()
+	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 5, 28)
+	sb.set_content_margin_all(22)
+	win.add_theme_stylebox_override("panel", sb)
+	layer.add_child(win)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	win.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := Label.new()
+	title.text = title_text
+	title.add_theme_font_size_override("font_size", 32)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close := _close_button()
+	close.pressed.connect(func(): layer.visible = false)
+	head.add_child(close)
+	win.custom_minimum_size.x = width
+	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	win.grow_vertical = Control.GROW_DIRECTION_BOTH
+	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	return [layer, box, head]
+
+
+func _build_market_window(root: Control) -> void:
+	## 공판장: 작물을 팔아서 코인을 벌어요
+	var p := _popup(root, "공판장", 560)
+	_market_layer = p[0]
+	var coins := Label.new()
+	coins.add_theme_font_size_override("font_size", 24)
+	coins.add_theme_color_override("font_color", Color("#f0a020"))
+	p[2].add_child(coins)
+	p[2].move_child(coins, 1)
+	_shop_rows["market_coins"] = coins
+	_shop_section(p[1], "작물 팔기")
+	for id in GameData.CROP_ORDER:
+		var row := _shop_row(p[1], "item_" + id, id)
+		row.button.text = "1개"
+		row.button.pressed.connect(func(): GameState.sell(id, 1))
+		var all := _shop_button("모두")
+		all.pressed.connect(func(): GameState.sell(id, 999))
+		row.line.add_child(all)
+
+
+func _build_kitchen_window(root: Control) -> void:
+	## 야외 부엌: 왼쪽은 요리 목록, 오른쪽은 만들어 둔 요리 (먹기)
+	var p := _popup(root, "야외 부엌", 1000)
+	_kitchen_layer = p[0]
+	var box: VBoxContainer = p[1]
+	var pot := _ink_label("", 20)
+	box.add_child(pot)
+	_kitchen_rows["pot"] = pot
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 24)
+	box.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 6)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.6
+	cols.add_child(left)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 6)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(right)
+	_shop_section(left, "요리하기 (바로 되는 요리는 조금, 오래 끓이는 요리는 많이 채워요)")
+	_shop_section(right, "먹기")
+	for id in GameData.RECIPE_ORDER:
+		var row := _shop_row(left, "item_" + id, "cook_" + id)
+		row.button.text = "요리"
+		row.button.pressed.connect(func(): GameState.cook(id))
+		_kitchen_rows["cook_btn_" + id] = row.button
+		var eat := _shop_row(right, "item_" + id, "eat_" + id)
+		eat.button.text = "먹기"
+		eat.button.pressed.connect(func(): GameState.eat(id))
+		_kitchen_rows["eat_btn_" + id] = eat.button
+
+
+func _update_kitchen() -> void:
+	var ck: Dictionary = GameState.cooking
+	if ck.recipe == "":
+		_kitchen_rows.pot.text = "화덕: 비어 있어요. 오래 걸리는 요리는 화덕에 올려 두고 나중에 꺼내요"
+	elif ck.left > 0.0:
+		var left := int(ceil(ck.left))
+		_kitchen_rows.pot.text = "화덕: %s 끓는 중... %d분 %d초 남음" % [GameData.RECIPES[ck.recipe].name, left / 60, left % 60]
+	else:
+		_kitchen_rows.pot.text = "화덕: %s 완성! 화덕을 누르면 꺼내요" % GameData.RECIPES[ck.recipe].name
+	for id in GameData.RECIPE_ORDER:
+		var r: Dictionary = GameData.RECIPES[id]
+		var needs := []
+		for item in r.needs:
+			needs.append("%s %d" % [GameData.CROPS[item].name, r.needs[item]])
+		var time := "바로" if r.seconds <= 0.0 else "%d분" % int(r.seconds / 60.0)
+		var why := GameState.can_cook(id)
+		var line2 := "%s · %s · 에너지 +%d" % [", ".join(needs), time, r.energy]
+		if GameState.level < r.unlock_level:
+			line2 = "Lv.%d 해금 · %s" % [r.unlock_level, line2]
+		_shop_rows["cook_" + id].text = "%s\n%s" % [r.name, line2]
+		_kitchen_rows["cook_btn_" + id].modulate.a = 1.0 if why == "" else 0.5
+		var have: int = GameState.inventory.get(id, 0)
+		_shop_rows["eat_" + id].text = "%s x%d\n에너지 +%d" % [r.name, have, r.energy]
+		_kitchen_rows["eat_btn_" + id].modulate.a = 1.0 if have > 0 else 0.5
 
 
 func _set_shop_open(open: bool) -> void:

@@ -92,10 +92,24 @@ func _ready() -> void:
 	gs.do_action(f3, "plant:pumpkin")
 	check(gs.tiles[f3].crop == "", "봄에는 호박 못 심음")
 
+	# 야외 부엌: 바로 되는 요리와 화덕에서 오래 끓이는 요리
+	check(gs.tiles[gs.KITCHEN_TILE].ground == "kitchen" and gs.is_blocked(gs.KITCHEN_TILE), "집 앞 야외 부엌")
+	check(gs.tiles[gs.MARKET_TILE].ground == "market" and gs.is_blocked(gs.MARKET_TILE), "공판장")
+	gs.inventory["turnip"] = 4
+	check(gs.cook("roast_turnip") and gs.inventory.roast_turnip == 1, "구운 순무는 바로 완성")
+	check(gs.cook("turnip_soup") and gs.cooking.recipe == "turnip_soup" and gs.inventory.turnip == 0, "순무 수프는 화덕에 올림")
 	gs.inventory["turnip"] = 3
+	check(not gs.cook("turnip_soup"), "화덕이 차 있으면 다른 오래 걸리는 요리 못 함")
+	gs._advance(30.0)
+	gs.act_on_tile(gs.KITCHEN_TILE)
+	check(gs.inventory.get("turnip_soup", 0) == 0, "덜 끓으면 못 꺼냄")
+	gs._advance(31.0)
+	gs.act_on_tile(gs.KITCHEN_TILE)
+	check(gs.inventory.get("turnip_soup", 0) == 1 and gs.cooking.recipe == "", "다 끓으면 화덕을 눌러 꺼냄")
 	gs.energy = 10
-	gs.cook("turnip_soup")
-	check(gs.energy == 40 and gs.inventory["turnip"] == 0, "순무 수프: 순무 3개로 에너지 +30")
+	gs.eat("roast_turnip")
+	gs.eat("turnip_soup")
+	check(gs.energy == 10 + 8 + 35, "먹기: 구운 순무 +8, 순무 수프 +35")
 
 	gs.energy = 0
 	gs.energy_timer = 0.0

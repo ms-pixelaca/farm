@@ -72,10 +72,17 @@ const LEVEL_UNLOCK_TEXT := {
 	5: "최고 레벨 달성! 밭 20칸",
 }
 
-# ---------- 요리 (첫 버전은 1종) ----------
+# ---------- 요리 [임시] ----------
+# 야외 부엌(화덕)에서 만들어요. seconds 0 = 바로 완성. 오래 걸리는 요리일수록 에너지를 많이 채워요.
+# 다 된 요리는 가방에 들어가고, 부엌 창이나 가방에서 먹으면 에너지가 차요.
 const RECIPES := {
-	"turnip_soup": {"name": "순무 수프", "needs": {"turnip": 3}, "energy": 30, "xp": 5},
+	"roast_turnip": {"name": "구운 순무", "needs": {"turnip": 1}, "seconds": 0.0, "energy": 8, "xp": 1, "unlock_level": 1, "color": "#f0e0f0"},
+	"turnip_soup": {"name": "순무 수프", "needs": {"turnip": 3}, "seconds": 60.0, "energy": 35, "xp": 5, "unlock_level": 1, "color": "#f4f0d8"},
+	"steamed_potato": {"name": "찐 감자", "needs": {"potato": 1}, "seconds": 0.0, "energy": 12, "xp": 2, "unlock_level": 2, "color": "#f0d890"},
+	"potato_stew": {"name": "감자 스튜", "needs": {"potato": 2, "turnip": 1}, "seconds": 180.0, "energy": 60, "xp": 10, "unlock_level": 2, "color": "#d89050"},
+	"pumpkin_porridge": {"name": "호박죽", "needs": {"pumpkin": 1}, "seconds": 300.0, "energy": 80, "xp": 15, "unlock_level": 3, "color": "#ffb030"},
 }
+const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge"]
 
 
 static func season_of_month(month: int) -> String:

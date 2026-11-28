@@ -508,6 +508,80 @@ c.poly([(10, 50), (48, 70), (48, 80), (10, 60)], rgba("#8a5a38"), outline=OUTLIN
 c.poly([(48, 70), (86, 50), (86, 60), (48, 80)], rgba("#6a4028"), outline=OUTLINE, shine=False)
 c.save("item_field")
 
+# ----- 요리 아이콘 (그릇) -----
+def dish(name, soup_a, soup_b, toppings):
+    c = Canvas(96, 96)
+    c.shadow(48, 80, 30, 6)
+    c.ellipse((14, 34, 82, 58), soup_a, soup_b)
+    c.poly([(14, 46), (82, 46), (70, 78), (26, 78)], rgba("#ffffff"), rgba("#d8e4ee"))
+    c.ellipse((18, 36, 78, 54), soup_a, soup_b, shine=False)
+    for x, y, col in toppings:
+        c.dot(x, y, 4, col)
+    c.save(name)
+
+
+dish("item_roast_turnip", rgba("#f4e4f4"), rgba("#d8a8d8"), [(40, 42, rgba("#8a5a9a")), (56, 46, rgba("#a87048"))])
+dish("item_turnip_soup", rgba("#fbf6e4"), rgba("#e8dcb0"), [(38, 44, rgba("#7cc650")), (56, 42, rgba("#c890d0"))])
+dish("item_steamed_potato", rgba("#f8e4a0"), rgba("#d8b060"), [(42, 43, rgba("#fff8d8")), (56, 46, rgba("#fff8d8"))])
+dish("item_potato_stew", rgba("#e0a060"), rgba("#b06a30"), [(36, 44, rgba("#f8e4a0")), (52, 42, rgba("#f0a040")), (60, 47, rgba("#7cc650"))])
+dish("item_pumpkin_porridge", rgba("#ffc850"), rgba("#f09020"), [(44, 43, rgba("#fff0c0")), (54, 46, rgba("#7cc650"))])
+
+
+# ----- 야외 부엌(화덕)과 공판장: 2배 크기 256x320, 칸 중심 = (128, 272) -----
+def iso_box(c, cx, cy, hw, hh, h, top, left, right):
+    """cx,cy = 바닥 마름모 중심. h = 높이"""
+    T, R, B, L = (cx, cy - hh), (cx + hw, cy), (cx, cy + hh), (cx - hw, cy)
+    up = lambda p: (p[0], p[1] - h)
+    c.poly([L, B, up(B), up(L)], *left, shine=False, width=4)
+    c.poly([B, R, up(R), up(B)], *right, shine=False, width=4)
+    c.poly([up(T), up(R), up(B), up(L)], *top, width=4)
+
+
+c = Canvas(256, 320)
+c.shadow(128, 276, 110, 48, alpha=80)
+stone = ((rgba("#e8dcc8"), rgba("#c8b498")), (rgba("#c8b498"), rgba("#a89070")), (rgba("#b09878"), rgba("#8a7458")))
+iso_box(c, 128, 272, 96, 48, 84, *stone)
+# 불 구멍 (왼쪽 앞면)
+c.poly([(62, 266), (102, 286), (102, 252), (62, 232)], rgba("#3a2418"), outline=OUTLINE, shine=False, width=3)
+c.poly([(70, 262), (96, 276), (96, 262), (82, 250), (70, 252)], rgba("#ffd050"), rgba("#ff7a30"), outline=None, shine=False)
+# 장작
+c.line([(150, 300), (196, 278)], rgba("#8a5a34"), 10)
+c.line([(160, 308), (206, 286)], rgba("#7a4c2c"), 10)
+# 솥
+c.ellipse((78, 150, 178, 214), rgba("#5a6470"), rgba("#30363e"), width=4)
+c.ellipse((84, 146, 172, 176), rgba("#7a8490"), rgba("#4a525c"), width=4, shine=False)
+c.ellipse((94, 150, 162, 172), rgba("#f4f0d8"), rgba("#e0d4a8"), outline=None, shine=False)
+c.rrect((70, 170, 84, 182), 4, rgba("#4a525c"), shine=False, width=3)
+c.rrect((172, 170, 186, 182), 4, rgba("#4a525c"), shine=False, width=3)
+c.save("kitchen")
+
+c = Canvas(256, 320)
+c.shadow(128, 276, 116, 50, alpha=80)
+wood = ((rgba("#e8b878"), rgba("#c8945a")), (rgba("#c8945a"), rgba("#a87440")), (rgba("#a87440"), rgba("#865830")))
+iso_box(c, 128, 272, 100, 50, 56, *wood)
+# 기둥
+for x, y in ((40, 228), (216, 228), (128, 272 - 50 - 56 + 20)):
+    pass
+c.line([(36, 222), (36, 90)], rgba("#7a4c30"), 7)
+c.line([(220, 222), (220, 90)], rgba("#7a4c30"), 7)
+# 진열된 작물 바구니
+for (x, y, col) in ((88, 200, "#f0e0f0"), (128, 220, "#f0d890"), (168, 200, "#ffb030")):
+    c.ellipse((x - 26, y - 12, x + 26, y + 16), rgba("#c08a50"), rgba("#8a5a30"), width=3)
+    c.ellipse((x - 20, y - 22, x + 20, y + 4), rgba(col), rgba("#d0a060"), width=3)
+# 줄무늬 차양
+pts = [(20, 98), (128, 44), (236, 98), (236, 120), (128, 66), (20, 120)]
+c.poly([(20, 92), (128, 38), (236, 92), (236, 122), (128, 68), (20, 122)], rgba("#ff7a6a"), rgba("#e04a3a"), width=4)
+for k in range(1, 8, 2):
+    x0 = 20 + k * 27
+    x1 = x0 + 27
+    def yy(x, base):
+        return base + abs(x - 128) * 0.5 * (1 if True else 1) - 54 if False else base - (54 - abs(x - 128) * 0.5)
+    c.poly([(x0, yy(x0, 92)), (x1, yy(x1, 92)), (x1, yy(x1, 122)), (x0, yy(x0, 122))],
+           (255, 255, 255, 255), outline=None, shine=False)
+# 간판
+c.rrect((88, 2, 168, 36), 8, rgba("#fff4dc"), rgba("#e8d0a8"), width=3)
+c.save("market")
+
 # 말풍선 (다 자란 작물 위)
 c = Canvas(80, 92)
 c.poly([(32, 70), (48, 70), (40, 86)], (255, 255, 255, 255), outline=rgba("#6a5040"), width=2, shine=False)
