@@ -693,6 +693,10 @@ func tutorial_mark(id: String) -> void:
 	if tutorial_over or tutorial_done.get(id, false):
 		return
 	tutorial_done[id] = true
+	if id == "harvest":
+		# 첫 수확 선물: 요리하고도 공판장에 팔 순무가 남게 (안 그러면 또 2분을 기다려야 해요)
+		inventory["turnip"] = int(inventory.get("turnip", 0)) + GameData.TUTORIAL_GIFT_TURNIPS
+		message.emit("첫 수확 축하! 거북 할아버지가 순무 %d개를 덤으로 줬어요" % GameData.TUTORIAL_GIFT_TURNIPS)
 	if tutorial_step().is_empty():
 		finish_tutorial(true)
 

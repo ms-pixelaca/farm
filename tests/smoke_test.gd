@@ -18,6 +18,7 @@ func _ready() -> void:
 	var gs = GameState
 	gs.set_process(false)
 	gs.reset_game()
+	gs.tutorial_over = true  # 안내 덤(첫 수확 순무)이 개수 확인을 흐리지 않게
 	check(gs.tiles.size() == gs.MAP_W * gs.MAP_H, "지도 칸 수")
 	check(gs.energy == 100, "시작 에너지 100")
 	var d = gs.date_info()
@@ -181,6 +182,8 @@ func _ready() -> void:
 	var c1: int = gs.coins
 	for id in ["water", "clear", "harvest", "cook", "eat"]:
 		gs.tutorial_mark(id)
+		if id == "harvest":
+			check(gs.inventory.get("turnip", 0) == 2, "첫 수확 덤: 순무 2개")
 	check(gs.tutorial_over and gs.tutorial_step().is_empty() and gs.coins == c1 + 30 and gs.turtle_met, "안내 완료: 30 코인")
 
 	# 날씨

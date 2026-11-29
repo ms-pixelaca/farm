@@ -326,7 +326,8 @@ func _ready() -> void:
 	GameState.item_gained.connect(_on_item_gained)
 	GameState.message.connect(show_message)
 	GameState.day_changed.connect(_on_day_changed)
-	show_message("밭을 누르면 할 일을 고를 수 있어요")
+	if GameState.tutorial_over:
+		show_message("밭을 누르면 할 일을 고를 수 있어요")
 
 
 func _process(delta: float) -> void:
@@ -898,6 +899,10 @@ func _end_intro() -> void:
 	if not GameState.intro_seen:
 		GameState.intro_seen = true
 		GameState.save_game()
+		if not GameState.turtle_met:
+			# 마지막 사진(할아버지가 열쇠를 건네는 장면)에서 바로 이어서 첫 인사
+			tw.tween_interval(0.4)
+			tw.tween_callback(_open_turtle)
 
 
 # ---------- 계절 축제 ----------
@@ -1145,6 +1150,8 @@ func _story_face_texture(who: String) -> Texture2D:
 func _maybe_show_story() -> void:
 	if _story.visible or (not GameState.story_scene_pending() and GameState.skill_scene_pending() == ""):
 		return
+	if _guide_done_time > 0.0:
+		return  # 안내를 막 마쳤으면 할아버지 마지막 인사를 먼저 읽게 해요
 	if _intro.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
 			or _home_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
@@ -1874,7 +1881,8 @@ func _show_turtle_talk() -> void:
 	if not GameState.turtle_met:
 		# 처음 만났을 때 인사 (여러 장)
 		_talk_text.text = GameData.TURTLE_HELLO[_talk_page]
-		_talk_button("다음", _next_hello)
+		var last := _talk_page == GameData.TURTLE_HELLO.size() - 1
+		_talk_button("밭으로 가기" if last and not GameState.tutorial_over else "다음", _next_hello)
 		return
 	var r: Dictionary = GameState.current_request()
 	var parts := []
@@ -1902,6 +1910,9 @@ func _next_hello() -> void:
 	if _talk_page >= GameData.TURTLE_HELLO.size():
 		GameState.turtle_met = true
 		GameState.save_game()
+		if not GameState.tutorial_over:
+			_close_talk()  # 첫 인사가 끝나면 바로 밭 안내로
+			return
 	_show_turtle_talk()
 
 
