@@ -18,6 +18,7 @@ const SWAY := {"weed_small": 0.09, "weed_flower": 0.09, "weed": 0.09, "bush": 0.
 
 var _fx := []    # 효과: {"kind", "pos", "t", "text"}
 var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
+var _move_icon: Texture2D = preload("res://assets/art/icon_move.png")  # 꾸미기 모드 표시
 
 @onready var player = get_node("../Player")
 @onready var turtle = get_node("../Turtle")
@@ -387,14 +388,22 @@ func _draw() -> void:
 
 	# 2) 선택한 칸 테두리. 밭을 놓는 중이면 놓을 수 있는 풀밭을 초록색으로 보여 줘요
 	if GameState.edit_mode:
+		# 꾸미기 모드: 바닥에 격자선, 옮길 수 있는 건물/장식 바닥은 반짝이는 주황 테두리
+		var glow := 0.55 + 0.35 * sin(_time * 5.0)
+		for p in GameState.tiles:
+			var g0: String = GameState.tiles[p].ground
+			if g0 != "forest" and g0 != "locked" and _on_screen(p, view):
+				_draw_diamond(p, Color(1, 1, 1, 0.45), false, 2.0)
 		for p in GameState.tiles:
 			var gg: String = GameState.tiles[p].ground
 			if gg in GameData.BUILDINGS:
 				var on: bool = gg == GameState.moving_building
-				_draw_diamond(p, Color(1, 0.85, 0.3, 0.5 + 0.3 * sin(_time * 6.0)) if on else Color(1, 1, 1, 0.35), true)
+				_draw_diamond(p, Color(1, 0.85, 0.3, 0.5 + 0.3 * sin(_time * 6.0)) if on else Color(1, 1, 1, 0.3), true)
+				_draw_diamond(p, Color(1.0, 0.6, 0.15, glow), false, 4.0)
 			elif GameState.is_deco(GameState.tiles[p]):
 				var on2: bool = p == GameState.moving_deco
 				_draw_diamond(p, Color(1, 0.85, 0.3, 0.5 + 0.3 * sin(_time * 6.0)) if on2 else Color(1, 1, 1, 0.25), true)
+				_draw_diamond(p, Color(1.0, 0.6, 0.15, glow), false, 4.0)
 			elif GameState.moving_building != "" and GameState.can_place_building(p, GameState.moving_building) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
 			elif GameState.moving_deco.x >= 0 and GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
@@ -499,14 +508,33 @@ func _draw_guide_arrow(p: Vector2i) -> void:
 		_draw_diamond(q, Color(1.0, 0.9, 0.3, 0.5 + 0.4 * sin(_time * 6.0)), false)
 
 
-func _draw_diamond(p: Vector2i, col: Color, filled: bool) -> void:
+func _draw_diamond(p: Vector2i, col: Color, filled: bool, width := 4.0) -> void:
 	var c := Iso.tile_center(p)
 	var pts := PackedVector2Array([c + Vector2(0, -30), c + Vector2(60, 0), c + Vector2(0, 30),
 			c + Vector2(-60, 0), c + Vector2(0, -30)])
 	if filled:
 		draw_colored_polygon(pts.slice(0, 4), col)
 	else:
-		draw_polyline(pts, col, 4.0, true)
+		draw_polyline(pts, col, width, true)
+
+
+func _edit_bob(p: Vector2i) -> float:
+	## 꾸미기 모드: 옮길 수 있는 물건이 통통 들썩여요 (고른 물건은 더 크게)
+	if not GameState.edit_mode:
+		return 0.0
+	var t: Dictionary = GameState.tiles[p]
+	var picked: bool = t.ground == GameState.moving_building if t.ground in GameData.BUILDINGS else p == GameState.moving_deco
+	var amp := 9.0 if picked else 4.0
+	return -absf(sin(_time * (6.0 if picked else 3.5) + p.x * 0.7 + p.y * 0.4)) * amp
+
+
+func _draw_move_badge(top: Vector2) -> void:
+	## 꾸미기 모드: 옮길 수 있는 물건 위에 작은 '옮기기' 표시
+	var r := 22.0
+	draw_circle(top, r + 3.0, Color.WHITE)
+	draw_circle(top, r, Color("#ff9d2e"))
+	if _move_icon != null:
+		draw_texture_rect(_move_icon, Rect2(top - Vector2(r, r) * 0.85, Vector2(r, r) * 1.7), false)
 
 
 func _draw_cloud(p: Vector2i) -> void:
@@ -644,6 +672,21 @@ func _draw_tile_object(p: Vector2i) -> void:
 	var t: Dictionary = GameState.tiles[p]
 	if t.ground in GameData.BUILDINGS:
 		c = Iso.to_screen(GameState.building_center(t.ground))  # 2x2칸 한가운데
+		if GameState.edit_mode:
+			c.y += _edit_bob(p)
+			_draw_tile_object_inner(p, t, c)
+			_draw_move_badge(c + Vector2(0, -(210.0 * _bk(t.ground) * 0.5 + 40.0)))
+			return
+	elif GameState.edit_mode and GameState.is_deco(t):
+		c.y += _edit_bob(p)
+		_draw_tile_object_inner(p, t, c)
+		if p == GameState.moving_deco:
+			_draw_move_badge(c + Vector2(0, -100))  # 장식은 많아서 고른 것만 표시
+		return
+	_draw_tile_object_inner(p, t, c)
+
+
+func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 	if t.ground == "forest":
 		# 테두리 숲: 침엽수, 둥근 나무, 덤불을 섞어서
 		var k := (p.x * 5 + p.y * 3) % 7

@@ -95,7 +95,10 @@ var _home_title: Label
 var _home_kind := ""
 var _home_refresh := 0.0
 var _edit_bar: PanelContainer   # 꾸미기(건물 옮기기) 막대
-var _edit_label: Label
+var _main_hud: Control          # 평소 화면 UI (레벨, 에너지, 날짜, 오른쪽 버튼, 가방). 꾸미기 모드에선 숨겨요
+var _edit_banner: PanelContainer  # 꾸미기 모드: 화면 위 큰 이름표
+var _edit_frame: Panel          # 꾸미기 모드: 화면 가장자리 색 테두리
+var _edit_hint: Label
 var _edit_flip: Button
 var _edit_store: Button
 var _levels_box: VBoxContainer
@@ -168,12 +171,18 @@ func _ready() -> void:
 	root.add_child(weather)
 	weather.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	# 평소 화면 UI 는 모두 이 안에 넣어요 (꾸미기 모드에서 한 번에 숨기려고)
+	_main_hud = Control.new()
+	_main_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_main_hud)
+	_main_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	# ----- 왼쪽 위: 레벨, 에너지 -----
 	var stats := VBoxContainer.new()
 	stats.position = Vector2(16, 14)
 	stats.add_theme_constant_override("separation", 6)
 	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(stats)
+	_main_hud.add_child(stats)
 	var lv := _stat_row(stats, "res://assets/art/icon_level.png", Color("#5fb4f5"))
 	_level_label = lv[0]
 	_xp_bar = lv[1]
@@ -190,7 +199,7 @@ func _ready() -> void:
 	lv_btn.pressed.connect(func():
 		Sfx.play("click")
 		_open_levels())
-	root.add_child(lv_btn)
+	_main_hud.add_child(lv_btn)
 	var en := _stat_row(stats, "res://assets/art/icon_energy.png", Color("#ffc93c"))
 	_energy_label = en[0]
 	_energy_bar = en[1]
@@ -231,7 +240,7 @@ func _ready() -> void:
 	_goal_btn.pressed.connect(func():
 		Sfx.play("click")
 		_open_daily())
-	root.add_child(_goal_btn)
+	_main_hud.add_child(_goal_btn)
 	_goal_btn.visible = false
 
 	# ----- 왼쪽: 축제 버튼 (축제 중일 때만) -----
@@ -248,7 +257,7 @@ func _ready() -> void:
 	_fest_btn.pressed.connect(func():
 		Sfx.play("click")
 		_open_festival())
-	root.add_child(_fest_btn)
+	_main_hud.add_child(_fest_btn)
 	_fest_dot = Panel.new()
 	_fest_dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 13))
 	_fest_dot.size = Vector2(26, 26)
@@ -258,7 +267,7 @@ func _ready() -> void:
 	_fest_btn.visible = false
 
 	# ----- 가운데 위: 날짜 -----
-	var date_pill := _pill(root, Color(1, 1, 1, 0.9))
+	var date_pill := _pill(_main_hud, Color(1, 1, 1, 0.9))
 	date_pill.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	date_pill.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	date_pill.position.y = 14
@@ -291,7 +300,7 @@ func _ready() -> void:
 	var side := VBoxContainer.new()
 	side.add_theme_constant_override("separation", 4)
 	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(side)
+	_main_hud.add_child(side)
 	var shop := _round_button(side, "res://assets/art/icon_shop.png", "상점")
 	shop.pressed.connect(func(): _set_shop_open(true))
 	var edit := _round_button(side, "res://assets/art/icon_move.png", "꾸미기")
@@ -322,7 +331,7 @@ func _ready() -> void:
 	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 
 	# ----- 오른쪽 아래: 가방 버튼 -----
-	var bag_btn := _round_button(root, "res://assets/art/icon_bag.png", "가방")
+	var bag_btn := _round_button(_main_hud, "res://assets/art/icon_bag.png", "가방")
 	_bag_btn = bag_btn
 	_tour_targets["bag"] = bag_btn
 	bag_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -421,15 +430,23 @@ func _process(delta: float) -> void:
 	if _kitchen_layer.visible:
 		_update_kitchen()
 	_edit_bar.visible = GameState.edit_mode
+	_edit_banner.visible = GameState.edit_mode
+	_edit_frame.visible = GameState.edit_mode
+	_main_hud.visible = not GameState.edit_mode
 	if _edit_bar.visible:
+		# 테두리와 이름표가 천천히 숨 쉬듯 반짝
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+		_edit_frame.modulate.a = 0.65 + 0.35 * pulse
+		_edit_banner.scale = Vector2.ONE * (1.0 + 0.02 * pulse)
+		_edit_banner.pivot_offset = _edit_banner.size * 0.5
 		var mb := GameState.moving_building
 		var md := GameState.moving_deco
 		if mb != "":
-			_edit_label.text = "%s: 끌어서 옮기거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
+			_edit_hint.text = "%s 고름 · 끌어서 옮기거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
 		elif md.x >= 0 and GameState.is_deco(GameState.get_tile(md)):
-			_edit_label.text = "%s: 끌어서 옮기거나 가방에 넣어요" % GameData.item_name(GameState.tiles[md].obstacle)
+			_edit_hint.text = "%s 고름 · 끌어서 옮기거나 가방에 넣어요" % GameData.item_name(GameState.tiles[md].obstacle)
 		else:
-			_edit_label.text = "건물이나 장식을 끌어서 옮겨요"
+			_edit_hint.text = "반짝이는 건물이나 장식을 끌어서 옮겨요"
 		_edit_flip.visible = mb != ""
 		_edit_store.visible = mb == "" and md.x >= 0 and GameState.is_deco(GameState.get_tile(md))
 	if _home_layer.visible:
@@ -2810,40 +2827,101 @@ func _set_shop_open(open: bool) -> void:
 
 
 func _build_edit_bar(root: Control) -> void:
-	## 꾸미기: 건물을 눌러 고르고, 풀밭을 눌러 옮겨요. 방향 바꾸기로 좌우를 뒤집어요
+	## 꾸미기 모드: 누가 봐도 알 수 있게
+	##  - 화면 가장자리에 주황색 테두리
+	##  - 화면 위에 큰 '꾸미기 모드' 이름표와 지금 할 일
+	##  - 평소 UI(에너지, 버튼들)는 숨기고, 아래에 큰 '완료' 버튼
+	_edit_frame = Panel.new()
+	var fsb := StyleBoxFlat.new()
+	fsb.bg_color = Color(1, 0.7, 0.2, 0.06)
+	fsb.border_color = Color("#ff9d2e")
+	fsb.set_border_width_all(12)
+	fsb.set_corner_radius_all(28)
+	_edit_frame.add_theme_stylebox_override("panel", fsb)
+	_edit_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_edit_frame)
+	_edit_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_edit_frame.visible = false
+
+	# 위: 큰 이름표
+	_edit_banner = PanelContainer.new()
+	var bsb := _round_style(Color("#ff9d2e"), Color.WHITE, 5, 34)
+	bsb.content_margin_left = 22
+	bsb.content_margin_right = 30
+	bsb.content_margin_top = 6
+	bsb.content_margin_bottom = 8
+	bsb.shadow_color = Color(0, 0, 0, 0.25)
+	bsb.shadow_size = 6
+	bsb.shadow_offset = Vector2(0, 4)
+	_edit_banner.add_theme_stylebox_override("panel", bsb)
+	_edit_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_edit_banner)
+	var brow := HBoxContainer.new()
+	brow.add_theme_constant_override("separation", 12)
+	brow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_edit_banner.add_child(brow)
+	var bicon := TextureRect.new()
+	bicon.texture = load("res://assets/art/icon_move.png")
+	bicon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bicon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	bicon.custom_minimum_size = Vector2(68, 68)
+	brow.add_child(bicon)
+	var bcol := VBoxContainer.new()
+	bcol.add_theme_constant_override("separation", 0)
+	bcol.alignment = BoxContainer.ALIGNMENT_CENTER
+	brow.add_child(bcol)
+	var btitle := Label.new()
+	btitle.text = "꾸미기 모드"
+	btitle.add_theme_font_size_override("font_size", 40)
+	btitle.add_theme_color_override("font_color", Color.WHITE)
+	btitle.add_theme_color_override("font_outline_color", Color("#8a4a10"))
+	btitle.add_theme_constant_override("outline_size", 10)
+	bcol.add_child(btitle)
+	_edit_hint = Label.new()
+	_edit_hint.add_theme_font_size_override("font_size", 20)
+	_edit_hint.add_theme_color_override("font_color", Color("#fff6dc"))
+	_edit_hint.add_theme_color_override("font_outline_color", Color("#8a4a10"))
+	_edit_hint.add_theme_constant_override("outline_size", 6)
+	bcol.add_child(_edit_hint)
+	_edit_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_edit_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 22)
+	_edit_banner.visible = false
+
+	# 아래: 고른 물건 버튼들 + 큰 완료 버튼
 	_edit_bar = PanelContainer.new()
-	var sb := _round_style(Color(0.18, 0.12, 0.08, 0.75), Color.WHITE, 3, 30)
-	sb.content_margin_left = 24
-	sb.content_margin_right = 12
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	_edit_bar.add_theme_stylebox_override("panel", sb)
+	_edit_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_edit_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_edit_bar)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_edit_bar.add_child(row)
-	_edit_label = Label.new()
-	row.add_child(_edit_label)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_edit_flip = _shop_button("방향 바꾸기")
-	_edit_flip.custom_minimum_size.x = 150
+	_edit_flip.custom_minimum_size = Vector2(150, 64)
 	_edit_flip.pressed.connect(func():
 		if GameState.moving_building != "":
 			GameState.flip_building(GameState.moving_building))
 	row.add_child(_edit_flip)
 	_edit_store = _shop_button("가방에 넣기")
-	_edit_store.custom_minimum_size.x = 150
+	_edit_store.custom_minimum_size = Vector2(150, 64)
 	_edit_store.pressed.connect(func(): GameState.store_deco(GameState.moving_deco))
 	row.add_child(_edit_store)
-	var done := _shop_button("다 했어요")
-	done.custom_minimum_size.x = 130
+	var done := _shop_button("✓ 완료")
+	done.custom_minimum_size = Vector2(220, 72)
+	done.add_theme_font_size_override("font_size", 28)
+	var dn := _round_style(Color("#ff9d2e"), Color.WHITE, 4, 36)
+	var dp := _round_style(Color("#e07d10"), Color.WHITE, 4, 36)
+	done.add_theme_stylebox_override("normal", dn)
+	done.add_theme_stylebox_override("hover", dn)
+	done.add_theme_stylebox_override("pressed", dp)
 	done.pressed.connect(func():
 		GameState.edit_mode = false
 		GameState.moving_deco = Vector2i(-1, -1)
 		GameState.moving_building = "")
 	row.add_child(done)
-	_edit_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_edit_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_edit_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 20)
+	_edit_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 24)
 	_edit_bar.visible = false
 
 
