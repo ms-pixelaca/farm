@@ -76,6 +76,9 @@ var _talk_page := 0
 var _guide: Control
 var _guide_text: Label
 var _guide_done_time := 0.0
+var _place_done: Button      # 놓기 막대의 '다 했어요/그만두기' 버튼
+var _guide_ok := ""          # 지금 안내가 "알겠네" 로 넘기는 단계면 그 id
+var _guide_pulse: Control    # 안내 중 반짝이는 화면 버튼
 var _guide_skip: Button
 var _tutorial_running := false  # 처음 안내가 화면에 나오는 중이었는지 (끝나면 마지막 인사)
 var _guide_tip := ""          # 지금 보여 주는 새 기능 안내 id
@@ -326,6 +329,7 @@ func _ready() -> void:
 		GameState.edit_mode = not GameState.edit_mode
 		GameState.tip_mark("edit")
 		GameState.placing_deco = ""
+		GameState.placing_building = ""
 		GameState.moving_deco = Vector2i(-1, -1)
 		GameState.moving_building = "")
 	var daily := _round_button(side, "res://assets/art/icon_quest.png", "할 일")
@@ -479,10 +483,14 @@ func _process(delta: float) -> void:
 		_home_refresh -= delta
 		if _home_refresh <= 0.0:
 			_fill_home()
-	if GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "":
+	if GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or GameState.placing_building != "":
 		GameState.brush = ""
-	_place_bar.visible = GameState.placing_field or GameState.placing_deco != "" or GameState.brush != ""
-	if GameState.brush != "":
+	_place_bar.visible = GameState.placing_field or GameState.placing_deco != "" or GameState.brush != "" or GameState.placing_building != ""
+	_place_done.text = "그만두기" if GameState.placing_building != "" else "다 했어요"
+	if GameState.placing_building != "":
+		_place_label.text = "%s: 지을 풀밭을 누르거나 끌어요 (%d 코인)" % [GameData.BUILDING_NAMES[GameState.placing_building],
+				GameData.BUILDING_INFO[GameState.placing_building].price]
+	elif GameState.brush != "":
 		_place_label.text = "%s: 다른 밭을 누르거나 쭉 끌어요" % GameState.brush_name(GameState.brush)
 	elif GameState.placing_deco != "":
 		_place_label.text = "%s: 끌거나 눌러서 놓아요 (남은 %d개)" % [GameData.item_name(GameState.placing_deco), GameState.inventory.get(GameState.placing_deco, 0)]
@@ -1270,7 +1278,7 @@ func _maybe_show_story() -> void:
 	if _intro.visible or _tour_layer.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
 			or _home_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
-			or GameState.placing_deco != "" or _result_layer.visible or _lab_layer.visible:
+			or GameState.placing_deco != "" or GameState.placing_building != "" or _result_layer.visible or _lab_layer.visible:
 		return
 	var sk := GameState.skill_scene_pending()
 	if sk != "":
@@ -1313,7 +1321,7 @@ func _show_story_page() -> void:
 	_story_text.text = line[1]
 	Sfx.play("page", -8.0)
 	var last := _story_page == _story_lines.size() - 1
-	_story_button.text = ("좋아요!" if _story_skill != "" else "목표 확인!") if last else "다음"
+	_story_button.text = ("연구소 들어가기" if _story_skill == "@owl" else ("좋아요!" if _story_skill != "" else "목표 확인!")) if last else "다음"
 
 
 func _next_story_page() -> void:
@@ -1321,6 +1329,13 @@ func _next_story_page() -> void:
 	_story_page += 1
 	if _story_page >= _story_lines.size():
 		_story.visible = false
+		if _story_skill == "@owl":
+			_story_skill = ""
+			GameState.owl_met = true
+			GameState.tip_mark("lab")
+			GameState.save_game()
+			_open_lab()
+			return
 		if _story_skill != "":
 			var rid := _story_skill
 			GameState.skill_mark_seen(rid)
@@ -1378,6 +1393,21 @@ func _build_shop_window(root: Control) -> void:
 	close.pressed.connect(func(): _set_shop_open(false))
 	head.add_child(close)
 
+	_shop_section(box, "건물 (레벨이 되면 사서 원하는 풀밭에 지어요)")
+	var bgrid := GridContainer.new()
+	bgrid.columns = 2
+	bgrid.add_theme_constant_override("h_separation", 18)
+	bgrid.add_theme_constant_override("v_separation", 6)
+	box.add_child(bgrid)
+	for kind in GameData.BUILDING_ORDER:
+		var brow := _shop_row(bgrid, kind, "bld_" + kind)
+		brow.line.custom_minimum_size.x = 400
+		brow.button.pressed.connect(func():
+			if GameState.start_placing_building(kind):
+				_set_shop_open(false))
+		_shop_rows["btn_bld_" + kind] = brow.button
+		if kind == "kitchen":
+			_tour_targets["shop_kitchen"] = brow.line
 	_shop_section(box, "사기")
 	var buy_field := _shop_row(box, "item_field", "field")
 	buy_field.button.text = "%d 코인" % GameData.FIELD_PRICE
@@ -1461,6 +1491,18 @@ func _update_shop() -> void:
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameState.fertilizer_amount(), GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
 		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]
+	for kind in GameData.BUILDING_ORDER:
+		var bi: Dictionary = GameData.BUILDING_INFO[kind]
+		var b: Button = _shop_rows["btn_bld_" + kind]
+		var built := GameState.has_building(kind)
+		var state: String = "지었어요" if built else ("Lv.%d 해금" % bi.level if GameState.level < int(bi.level) else bi.desc)
+		_shop_rows["bld_" + kind].text = "%s\n%s" % [GameData.BUILDING_NAMES[kind], state]
+		b.text = "완료" if built else "%d 코인" % bi.price
+		b.disabled = built
+		b.modulate.a = 1.0 if GameState.can_build(kind) == "" else 0.5
+		# 처음 안내 중엔 지을 건물 줄을 반짝여요
+		var hot: bool = kind == "kitchen" and GameState.tutorial_step().get("id", "") == "build"
+		b.modulate = Color(1, 1, 1, b.modulate.a).lerp(Color(1.5, 1.35, 0.6, 1), (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)) if hot else 0.0)
 	for id in GameData.DECO_ORDER:
 		var d: Dictionary = GameData.DECOS[id]
 		var have: int = GameState.inventory.get(id, 0)
@@ -2296,6 +2338,9 @@ func _build_guide(root: Control) -> void:
 	skip.pressed.connect(func():
 		if _guide_tip != "":
 			GameState.tip_mark(_guide_tip)
+		elif _guide_ok != "":
+			Sfx.play("click")
+			GameState.tutorial_ok(_guide_ok)
 		else:
 			GameState.finish_tutorial(false))
 	_guide_skip = skip
@@ -2324,17 +2369,20 @@ func _update_guide(delta: float) -> void:
 		# 새 기능 안내: 레벨이 되면 하나씩 보여 줘요
 		var tip := GameState.current_tip()
 		_guide_tip = "" if tip.is_empty() else tip.id
+		_guide_ok = ""
 		if not tip.is_empty():
 			_guide_text.text = tip.text
 			_guide_skip.text = "알겠네"
 			_guide_skip.visible = true
 		_guide.visible = not tip.is_empty() and not busy and not _levelup.visible
+		_pulse_ui("" if tip.is_empty() or not _guide.visible else str(tip.target))
 		return
 	_tutorial_running = true
 	_guide_tip = ""
-	_guide_skip.text = "안내 건너뛰기"
+	_guide_ok = step.id if step.get("ok", false) else ""
+	_guide_skip.text = "알겠네" if _guide_ok != "" else "안내 건너뛰기"
 	_guide_skip.visible = true
-	var text: String = step.text
+	var text: String = step.text.replace("{regen}", str(int(GameData.ENERGY_REGEN_SECONDS)))
 	if step.id == "harvest":
 		var tt := GameState.tutorial_target()
 		if tt.x >= 0 and not GameState.is_ready(GameState.tiles[tt]):
@@ -2342,10 +2390,28 @@ func _update_guide(delta: float) -> void:
 			text += "\n(다 자라기까지 %d분 %d초. 물이 마르면 다시 줘야 해요)" % [left / 60, left % 60]
 	elif step.id == "eat" and GameState.energy >= GameState.max_energy():
 		text += "\n(에너지가 가득하면 못 먹어요. 일을 좀 하고 와요)"
+	elif step.id == "build" and GameState.placing_building != "":
+		text = "좋아! 이제 화살표가 가리키는 풀밭을 눌러 부엌을 짓게. 다른 빈 풀밭을 눌러도 된다네."
+	elif step.id == "cook_slow" and GameState.cooking.recipe == "" and GameState.inventory.get("turnip", 0) < 2:
+		text += "\n(순무가 2개 필요해요. 모자라면 밭에서 더 키워요)"
+	elif step.id == "collect" and GameState.cooking.recipe != "" and GameState.cooking.left > 0.0:
+		text += "\n(다 익기까지 %d초)" % int(ceil(GameState.cooking.left))
 	elif step.id == "sell" and GameState.inventory.get("turnip", 0) + GameState.inventory.get("potato", 0) + GameState.inventory.get("pumpkin", 0) == 0:
 		text += "\n(팔 작물이 없으면 하나 더 키워서 와요)"
 	_guide_text.text = text
-	_guide.visible = not busy
+	_guide.visible = not busy or (step.id == "build" and GameState.placing_building != "")
+	_pulse_ui(str(step.get("ui", "")) if _guide.visible and GameState.placing_building == "" else "")
+
+
+func _pulse_ui(target: String) -> void:
+	## 안내가 가리키는 화면 버튼을 노랗게 깜빡여요 (상점, 에너지 막대...)
+	var c: Control = _tour_targets.get(target)
+	if _guide_pulse != null and _guide_pulse != c:
+		_guide_pulse.modulate = Color.WHITE
+	_guide_pulse = c
+	if c != null:
+		var k := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+		c.modulate = Color(1.0, 1.0, 1.0).lerp(Color(1.6, 1.4, 0.6), k)
 
 
 # ---------- 거북 할아버지 대화 ----------
@@ -2583,6 +2649,15 @@ func _build_lab_window(root: Control) -> void:
 
 
 func _open_lab() -> void:
+	if not GameState.owl_met:
+		# 처음 연구소에 오면 부엉이 박사와 인사부터 해요
+		_story_skill = "@owl"
+		_story_lines = GameData.OWL_HELLO
+		_story_page = 0
+		_story_title.text = "연구소 · 부엉이 박사와 첫 만남"
+		_show_story_page()
+		_story.visible = true
+		return
 	# 연구 중인 탭, 아니면 지금 연구할 수 있는 게 있는 탭으로 열어요
 	var rn_id: String = GameState.research_now.id
 	if rn_id != "":
@@ -3105,9 +3180,11 @@ func _build_place_bar(root: Control) -> void:
 	row.add_child(_place_label)
 	var done := _shop_button("다 했어요")
 	done.custom_minimum_size.x = 150
+	_place_done = done
 	done.pressed.connect(func():
 		GameState.brush = ""
 		GameState.placing_field = false
+		GameState.placing_building = ""
 		GameState.placing_deco = "")
 	row.add_child(done)
 	# 오른쪽 아래 (가방 버튼 왼쪽): 왼쪽 아래 거북 할아버지 안내 상자와 안 겹치게

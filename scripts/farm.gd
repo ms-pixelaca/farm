@@ -166,8 +166,11 @@ func _start_drag() -> void:
 	if GameState.brush != "" and not GameState.edit_mode:
 		drag_obj = "brush"
 	elif tt != null and tt.ground == "soil" and tt.crop != "" and GameState.is_ready(tt) and not GameState.edit_mode \
-			and GameState.placing_deco == "" and not GameState.placing_field:
+			and GameState.placing_deco == "" and not GameState.placing_field and GameState.placing_building == "":
 		drag_obj = "harvest"  # 다 자란 작물에서 끌기 시작하면 지나가는 다 자란 작물을 모두 수확
+	elif GameState.placing_building != "":
+		drag_obj = GameState.placing_building  # 상점에서 산 건물: 끌어서 자리를 고르고 놓으면 지어요
+		_drag_off = Vector2i.ZERO
 	elif GameState.placing_deco != "":
 		drag_obj = GameState.placing_deco
 	elif GameState.placing_field:
@@ -235,6 +238,8 @@ func _end_drag() -> void:
 		return
 	if obj == "field":
 		GameState.place_field(drag_tile)
+	elif GameState.placing_building != "":
+		GameState.place_building(drag_tile)
 	elif GameState.placing_deco != "":
 		GameState.place_deco(drag_tile)
 	elif obj in GameData.BUILDINGS:
@@ -274,12 +279,12 @@ func _draw_ghost_at(p: Vector2i, ok: bool) -> void:
 
 func _tap(mouse: Vector2) -> void:
 	# 거북 할아버지를 누르면 다가가서 말을 걸어요 (몸통 근처를 누르면 돼요)
-	if not GameState.placing_field and GameState.placing_deco == "" and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
+	if not GameState.placing_field and GameState.placing_deco == "" and GameState.placing_building == "" and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
 		get_viewport().set_input_as_handled()
 		player.go_talk(turtle)
 		return
 	# 너구리 상인을 누르면 바로 사고파는 창
-	if not GameState.placing_field and GameState.placing_deco == "" and not GameState.edit_mode and GameState.raccoon_here() \
+	if not GameState.placing_field and GameState.placing_deco == "" and GameState.placing_building == "" and not GameState.edit_mode and GameState.raccoon_here() \
 			and mouse.distance_to(Iso.tile_center(GameState.raccoon_tile()) + Vector2(0, -50)) < 60.0:
 		get_viewport().set_input_as_handled()
 		Sfx.play("click")
@@ -288,7 +293,7 @@ func _tap(mouse: Vector2) -> void:
 	var tile := Iso.tile_of(Iso.to_grid(mouse))
 	# 다 자란 작물 위 말풍선을 눌러도 그 밭을 수확해요
 	var bt := _bubble_tile(mouse)
-	if bt.x > -999 and not GameState.edit_mode and GameState.placing_deco == "" and not GameState.placing_field:
+	if bt.x > -999 and not GameState.edit_mode and GameState.placing_deco == "" and not GameState.placing_field and GameState.placing_building == "":
 		get_viewport().set_input_as_handled()
 		if GameState.brush != "" and not GameState.brush_ok(bt, GameState.brush):
 			GameState.brush = ""
@@ -321,6 +326,9 @@ func _tap(mouse: Vector2) -> void:
 			GameState.move_building(GameState.moving_building, tile)
 		elif GameState.moving_deco.x >= 0:
 			GameState.move_deco(GameState.moving_deco, tile)
+		return
+	if GameState.placing_building != "":
+		GameState.place_building(tile)  # 상점에서 산 건물: 누른 풀밭에 지어요
 		return
 	if GameState.placing_deco != "":
 		GameState.place_deco(tile)  # 장식 놓는 중: 누른 풀밭에 바로 놓아요
@@ -419,6 +427,15 @@ func _draw() -> void:
 	elif not player.queue.is_empty():
 		for q in player.queue:
 			_draw_diamond(q[0], Color(1, 0.85, 0.3, 0.45), true)
+	if GameState.placing_building != "":
+		# 건물을 지을 수 있는 2x2 자리는 살짝 밝게, 추천 자리는 반짝반짝
+		var spot := GameState.building_spot(GameState.placing_building)
+		for p in GameState.tiles:
+			if _on_screen(p, view) and GameState.can_place_building(p):
+				_draw_diamond(p, Color(1, 1, 0.85, 0.14), true)
+		if spot.x >= 0:
+			for q in GameState.building_cells(spot):
+				_draw_diamond(q, Color(0.5, 1.0, 0.5, 0.3 + 0.15 * sin(_time * 5.0)), true)
 	if GameState.placing_field or GameState.placing_deco != "":
 		for p in GameState.tiles:
 			if GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 900.0:

@@ -44,6 +44,9 @@ var placing_deco := ""      # 가방의 꾸미기 물건을 풀밭에 놓는 중
 var moving_deco := Vector2i(-1, -1)  # 꾸미기에서 고른 장식이 있는 칸
 var edit_mode := false       # 꾸미기: 건물을 눌러서 옮기거나 방향을 바꿔요
 var moving_building := ""    # 꾸미기에서 고른 건물 ("kitchen", "market", "coop", "barn")
+var placing_building := ""   # 상점에서 고른 건물을 지을 풀밭을 고르는 중 (코인은 지을 때 내요)
+var build_by_shop := true    # 새 방식: 건물은 상점에서 사서 지어요. 옛 저장은 false (레벨이 되면 저절로 생기던 방식 그대로)
+var owl_met := false         # 연구소에서 부엉이 박사와 첫인사를 했는지
 var building_flip := {}      # 건물별 좌우 반전 (true 면 왼쪽을 봐요)
 var animals := []            # [{"kind": "chicken", "state": "hungry"|"growing"|"ready", "left": 초}]
 var _bpos := {}              # 건물 위치 (칸) 기억
@@ -247,6 +250,8 @@ func growth_speed(t: Dictionary) -> float:
 		speed *= GameData.TEMP_BAD_SPEED
 	if t.nutrient < GameData.NUTRIENT_LOW:
 		speed *= GameData.NUTRIENT_LOW_SPEED
+	if not tutorial_over:
+		speed *= GameData.TUTORIAL_GROW_SPEED  # 처음 안내 중: 요리를 배우는 동안 순무가 다 자라게
 	return speed
 
 
@@ -282,7 +287,8 @@ func add_xp(amount: int) -> void:
 		var unlock := "새로 열림: " + ", ".join(list)
 		if level >= EXPAND_LEVEL:
 			open_expansion()
-		_unlock_buildings()
+		if not build_by_shop:
+			_unlock_buildings()
 		leveled_up.emit(level, unlock)
 
 
@@ -762,6 +768,11 @@ func tutorial_step() -> Dictionary:
 	if tutorial_over:
 		return {}
 	for step in GameData.TUTORIAL:
+		if step.id == "build" and has_building("kitchen"):
+			continue  # 부엌이 이미 있으면 (옛 저장) 짓기는 건너뛰어요
+		if step.id == "water" and tutorial_done.get("plant", false) and not tutorial_done.get("water", false) \
+				and _find_tile(func(t): return t.crop != "" and t.moisture <= 0.0 and not is_ready(t)).x < 0:
+			continue  # 비가 와서 심은 밭이 다 젖었으면 물 주기는 건너뛰어요
 		if not tutorial_done.get(step.id, false):
 			return step
 	return {}
@@ -771,10 +782,10 @@ func tutorial_mark(id: String) -> void:
 	if tutorial_over or tutorial_done.get(id, false):
 		return
 	tutorial_done[id] = true
-	if id == "harvest":
-		# 첫 수확 선물: 요리하고도 공판장에 팔 순무가 남게 (안 그러면 또 2분을 기다려야 해요)
-		inventory["turnip"] = int(inventory.get("turnip", 0)) + GameData.TUTORIAL_GIFT_TURNIPS
-		message.emit("첫 수확 축하! 거북 할아버지가 순무 %d개를 덤으로 줬어요" % GameData.TUTORIAL_GIFT_TURNIPS)
+	if id == "build" and int(inventory.get("turnip", 0)) == 0:
+		# 첫 요리 선물: 밭의 순무가 아직 크는 중이니 할아버지가 하나 줘요
+		inventory["turnip"] = GameData.TUTORIAL_GIFT_TURNIPS
+		message.emit("거북 할아버지가 순무 %d개를 줬어요. 부엌에서 구워 봐요" % GameData.TUTORIAL_GIFT_TURNIPS)
 	if tutorial_step().is_empty():
 		finish_tutorial(true)
 
@@ -794,7 +805,10 @@ func current_tip() -> Dictionary:
 		return {}
 	for tip in GameData.FEATURE_TIPS:
 		if level >= tip.level and not tips_done.get(tip.id, false):
-			if tip.target in ["coop", "barn"] and not has_building(tip.target):
+			if tip.target in GameData.BUILDINGS and not has_building(tip.target):
+				continue  # 아직 안 지은 건물 안내는 지은 다음에
+			if tip.has("build") and has_building(tip.build):
+				tips_done[tip.id] = true  # 이미 지었으면 '지어 보게' 안내는 끝
 				continue
 			return tip
 	return {}
@@ -821,6 +835,8 @@ func tip_target() -> Vector2i:
 
 func tutorial_target() -> Vector2i:
 	## 안내 화살표가 가리킬 칸. 없으면 (-1, -1)
+	if placing_building != "":
+		return building_spot(placing_building)  # 지을 자리 추천
 	var step := tutorial_step()
 	if step.is_empty():
 		return tip_target()
@@ -833,11 +849,21 @@ func tutorial_target() -> Vector2i:
 			return _find_tile(func(t): return t.obstacle == "weed", true)
 		"harvest":
 			return _find_tile(func(t): return t.crop != "")
-		"cook", "eat":
-			return building_tile("kitchen")
+		"build":
+			return Vector2i(-1, -1)  # 상점 버튼이 반짝여요
+		"energy":
+			return Vector2i(-1, -1)
+		"cook", "eat", "cook_slow", "collect":
+			return building_tile("kitchen") if has_building("kitchen") else Vector2i(-1, -1)
 		"sell":
-			return building_tile("market")
+			return building_tile("market") if has_building("market") else Vector2i(-1, -1)
 	return Vector2i(-1, -1)
+
+
+func tutorial_ok(id: String) -> void:
+	## 말만 하는 단계에서 "알겠네" 를 눌렀어요
+	tutorial_mark(id)
+	save_game()
 
 
 func _find_tile(cond: Callable, nearest_home := false) -> Vector2i:
@@ -945,7 +971,7 @@ func refresh_daily() -> void:
 	quests = []
 	var pool := []
 	for q in GameData.DAILY_QUESTS:
-		if level >= q.level:
+		if level >= q.level and (not q.has("building") or has_building(q.building)):
 			pool.append(q)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(d)
@@ -1375,7 +1401,7 @@ func can_research(id: String) -> String:
 	if researched(id):
 		return "이미 배웠어요"
 	if not has_building("lab"):
-		return "연구소는 Lv.%d 에 생겨요" % GameData.LAB_LEVEL
+		return "상점에서 연구소를 먼저 지어요 (Lv.%d)" % GameData.BUILDING_INFO.lab.level
 	if level < int(r.level):
 		return "Lv.%d 부터 연구할 수 있어요" % r.level
 	if research_now.id != "":
@@ -1552,6 +1578,8 @@ func cook(recipe_id: String) -> bool:
 		inventory[item] -= r.needs[item]
 	Sfx.play("cook")
 	tutorial_mark("cook")
+	if r.seconds > 0.0:
+		tutorial_mark("cook_slow")
 	quest_event("cook")
 	quest_event("cook_" + recipe_id)
 	if r.seconds <= 0.0:
@@ -1573,6 +1601,7 @@ func collect_cooking() -> void:
 	cooking = {"recipe": "", "left": 0.0}
 	message.emit("%s 완성! 가방에 넣었어요" % r.name)
 	tile_event.emit(building_tile("kitchen"), "harvest", "+%d XP" % r.xp)
+	tutorial_mark("collect")
 	add_xp(r.xp)
 
 
@@ -1692,6 +1721,9 @@ func new_game() -> void:
 	attend_count = 0
 	attend_date = ""
 	tutorial_over = false
+	build_by_shop = true
+	owl_met = false
+	placing_building = ""
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026  # 항상 같은 지도가 나오도록 고정
 	for y in MAP_H:
@@ -1736,6 +1768,17 @@ func _place_buildings() -> void:
 			t.ground = "water"
 	_bpos = {}
 	_fix_building_sizes()
+	if build_by_shop:
+		# 새 방식: 건물은 상점에서 사서 지어요. 추천 자리(집 앞, 길 끝)만 깨끗이 치워 둬요
+		if tiles.has(TURTLE_HOME) and tiles[TURTLE_HOME].ground == "grass":
+			tiles[TURTLE_HOME].obstacle = ""
+		for kind in ["kitchen", "market"]:
+			if not _bpos.has(kind):
+				for q in building_cells(BUILDING_HOME[kind]):
+					var tq = tiles.get(q)
+					if tq != null and tq.ground == "grass" and not is_deco(tq):
+						tq.obstacle = ""
+		return
 	for pair in [[KITCHEN_TILE, "kitchen"], [MARKET_TILE, "market"]]:
 		if not _bpos.has(pair[1]):
 			if tiles.has(TURTLE_HOME) and tiles[TURTLE_HOME].ground == "grass":
@@ -1820,8 +1863,96 @@ func has_building(kind: String) -> bool:
 	return _bpos.has(kind)
 
 
+# 건물마다 추천하는 자리 (상점에서 사면 화살표가 여기를 가리켜요. 막혀 있으면 가장 가까운 빈 곳)
+const BUILDING_HOME := {
+	"kitchen": KITCHEN_TILE, "market": MARKET_TILE, "lab": HOUSE_RECT.position + Vector2i(4, 0),
+	"coop": FIELD_RECT.position + Vector2i(FIELD_RECT.size.x + 2, -3), "barn": FIELD_RECT.position + Vector2i(FIELD_RECT.size.x + 2, 0),
+}
+
+
+func building_spot(kind: String) -> Vector2i:
+	## 이 건물을 지을 추천 자리 (2x2 의 맨 위 칸). 없으면 (-1, -1)
+	var near: Vector2i = BUILDING_HOME[kind]
+	if can_place_building(near):
+		return near
+	var best := Vector2i(-1, -1)
+	var bd := 1e9
+	for p in tiles:
+		if p.x < FARM_W and can_place_building(p):
+			var d := Vector2(p).distance_to(Vector2(near))
+			if d < bd:
+				bd = d
+				best = p
+	return best
+
+
+func can_build(kind: String) -> String:
+	## 상점에서 이 건물을 지을 수 있으면 "", 아니면 이유
+	var info: Dictionary = GameData.BUILDING_INFO[kind]
+	if has_building(kind):
+		return "이미 지었어요"
+	if level < int(info.level):
+		return "Lv.%d 부터 지을 수 있어요" % info.level
+	if coins < int(info.price):
+		return "코인이 부족해요 (%d 필요)" % info.price
+	return ""
+
+
+func start_placing_building(kind: String) -> bool:
+	## 상점에서 건물을 골랐어요: 지을 풀밭을 고르게 해요 (코인은 지을 때 내요)
+	var why := can_build(kind)
+	if why != "":
+		Sfx.play("nope")
+		message.emit(why)
+		return false
+	placing_field = false
+	placing_deco = ""
+	brush = ""
+	edit_mode = false
+	placing_building = kind
+	message.emit("%s 을(를) 지을 풀밭을 눌러요 (화살표 자리를 추천해요)" % GameData.BUILDING_NAMES[kind])
+	return true
+
+
+func place_building(p: Vector2i) -> bool:
+	## 누른 칸 둘레에 2x2 풀밭이 비어 있으면 지어요
+	var kind := placing_building
+	if kind == "":
+		return false
+	var why := can_build(kind)
+	if why != "":
+		Sfx.play("nope")
+		message.emit(why)
+		placing_building = ""
+		return false
+	var at := Vector2i(-999, -999)
+	var spot := building_spot(kind)
+	if spot.x >= 0 and p in building_cells(spot):
+		at = spot  # 추천 자리(초록 칸) 어디를 눌러도 그 자리에
+	for off in ([] if at.x != -999 else [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1)]):
+		if can_place_building(p + off):
+			at = p + off
+			break
+	if at.x == -999:
+		Sfx.play("nope")
+		message.emit("건물은 빈 풀밭 2x2칸에 지어요 (다른 건물과는 한 칸 띄워요)")
+		return false
+	coins -= int(GameData.BUILDING_INFO[kind].price)
+	_set_building(kind, at)
+	placing_building = ""
+	Sfx.play("buy")
+	for q in building_cells(at):
+		tile_event.emit(q, "place", "")
+	message.emit("%s 을(를) 지었어요!" % GameData.BUILDING_NAMES[kind])
+	tip_mark("build_" + kind)
+	if kind == "kitchen":
+		tutorial_mark("build")
+	save_game()
+	return true
+
+
 func _unlock_buildings() -> void:
-	## 레벨이 되면 연구소, 닭장, 축사가 생겨요 (빈 풀밭에)
+	## (옛 저장만) 레벨이 되면 연구소, 닭장, 축사가 생겨요 (빈 풀밭에)
 	if level >= GameData.LAB_LEVEL and not has_building("lab"):
 		_add_building("lab", HOUSE_RECT.position + Vector2i(4, 0))
 	if level >= GameData.COOP_LEVEL and not has_building("coop"):
@@ -2001,6 +2132,8 @@ func save_game() -> void:
 		"intro_seen": intro_seen,
 		"tutorial_done": tutorial_done,
 		"tutorial_over": tutorial_over,
+		"build_by_shop": build_by_shop,
+		"owl_met": owl_met,
 		"tips_done": tips_done,
 		"story_chapter": story_chapter,
 		"story_seen": story_seen,
@@ -2055,6 +2188,8 @@ func load_game() -> bool:
 	for k in td:
 		tutorial_done[k] = bool(td[k])
 	tutorial_over = bool(data.get("tutorial_over", false))
+	build_by_shop = bool(data.get("build_by_shop", false))  # 이 값이 없는 옛 저장은 예전 방식 그대로
+	placing_building = ""
 	tips_done = {}
 	var tdn = data.get("tips_done", {})
 	for k in tdn:
@@ -2125,6 +2260,7 @@ func load_game() -> bool:
 		if GameData.ANIMALS.has(str(a.get("kind", ""))):
 			animals.append({"kind": str(a.kind), "state": str(a.get("state", "hungry")), "left": float(a.get("left", 0.0))})
 	_place_buildings()
+	owl_met = bool(data.get("owl_met", research_done.size() > 1 or research_now.id != ""))
 	turtle_met = bool(data.get("turtle_met", false))
 	turtle_request = int(data.get("turtle_request", 0))
 	var ck = data.get("cooking", {})

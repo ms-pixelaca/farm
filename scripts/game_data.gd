@@ -44,7 +44,7 @@ const CROPS := {
 		"temp": [0, 30], "nutrient_use": 20, "sell": 8,
 	},
 	"potato": {
-		"name": "감자", "grow_seconds": 300.0, "seasons": ["spring", "summer", "autumn", "winter"],
+		"name": "감자", "grow_seconds": 180.0, "seasons": ["spring", "summer", "autumn", "winter"],
 		"plant_cost": 3, "xp": 15, "unlock_level": 2,
 		"temp": [0, 30], "nutrient_use": 30, "sell": 20,
 	},
@@ -159,8 +159,9 @@ static func level_unlocks(lv: int) -> Array:
 	for id in CROP_ORDER:
 		if CROPS[id].unlock_level == lv:
 			out.append("%s 씨앗" % CROPS[id].name)
-	if lv == LAB_LEVEL:
-		out.append("연구소 (부엉이 박사)")
+	for kind in BUILDINGS:
+		if BUILDING_INFO[kind].level == lv:
+			out.append("상점에서 %s 짓기 (%d 코인)" % [BUILDING_NAMES[kind], BUILDING_INFO[kind].price])
 	for r in RESEARCH:
 		if r.level == lv and r.level > 1:
 			out.append("연구: %s" % r.name)
@@ -169,10 +170,6 @@ static func level_unlocks(lv: int) -> Array:
 			out.append("요리: %s" % RECIPES[id].name)
 	if lv == FERTILIZER_LEVEL:
 		out.append("상점에서 비료 사기")
-	if lv == COOP_LEVEL:
-		out.append("닭장과 닭 (달걀)")
-	if lv == BARN_LEVEL:
-		out.append("축사와 젖소 (우유)")
 	if lv == EXPAND_LEVEL:
 		out.append("동쪽 숲길 너머 새 땅")
 	if lv == REGULAR_LEVEL:
@@ -187,6 +184,8 @@ static func level_unlocks(lv: int) -> Array:
 # 다 된 요리는 가방에 들어가고, 부엌 창이나 가방에서 먹으면 에너지가 차요.
 const RECIPES := {
 	"roast_turnip": {"name": "구운 순무", "skill": "grill", "needs": {"turnip": 1}, "seconds": 0.0, "energy": 8, "xp": 1, "unlock_level": 1, "color": "#f0e0f0"},
+	# 순무 꼬치: 처음 안내에서 '오래 걸리는 요리'를 배우는 요리 (그림은 임시로 dish_grill 을 씀)
+	"turnip_skewer": {"name": "순무 꼬치", "skill": "grill", "needs": {"turnip": 2}, "seconds": 30.0, "energy": 25, "xp": 3, "unlock_level": 1, "color": "#f0c8a0"},
 	"turnip_soup": {"name": "순무 수프", "skill": "boil", "needs": {"turnip": 3}, "seconds": 60.0, "energy": 35, "xp": 5, "unlock_level": 2, "color": "#f4f0d8"},
 	"steamed_potato": {"name": "찐 감자", "skill": "steam", "needs": {"potato": 1}, "seconds": 0.0, "energy": 12, "xp": 2, "unlock_level": 3, "color": "#f0d890"},
 	"potato_stew": {"name": "감자 스튜", "skill": "boil", "needs": {"potato": 2, "turnip": 1}, "seconds": 180.0, "energy": 60, "xp": 10, "unlock_level": 2, "color": "#d89050"},
@@ -220,7 +219,7 @@ const RECIPES := {
 	"peach_pie": {"name": "복숭아 파이", "skill": "bake", "needs": {"peach": 1, "egg": 1, "milk": 1}, "seconds": 600.0, "energy": 320, "xp": 80, "unlock_level": 20, "color": "#ffb090"},
 	"ginseng_porridge": {"name": "인삼 보양죽", "skill": "boil", "needs": {"ginseng": 1, "pumpkin": 1, "egg": 1}, "seconds": 360.0, "energy": 180, "xp": 40, "unlock_level": 10, "color": "#f4ead0"},
 }
-const RECIPE_ORDER := ["roast_turnip", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "fried_egg", "potato_gratin", "pumpkin_pudding",
+const RECIPE_ORDER := ["roast_turnip", "turnip_skewer", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "fried_egg", "potato_gratin", "pumpkin_pudding",
 		"grilled_corn", "corn_soup", "strawberry_milk", "strawberry_cake", "watermelon_punch", "kimchi", "ginseng_porridge",
 		"tomato_soup", "veggie_stir_fry", "roast_sweet_potato", "spicy_stir_fry", "fried_rice", "yogurt", "gochujang",
 		"blueberry_jam", "melon_bingsu", "roasted_seeds", "grape_ade", "peach_pie",
@@ -318,9 +317,19 @@ const PRODUCTS := {"egg": {"name": "달걀", "sell": 15}, "milk": {"name": "우�
 const PRODUCT_ORDER := ["egg", "milk"]
 
 # ---------- 건물 ----------
-# 1칸 건물. 꾸미기(옮기기)로 자리와 좌우 방향을 바꿀 수 있어요.
+# 2x2칸 건물. 처음엔 집과 밭만 있고, 레벨이 되면 상점에서 사서 원하는 풀밭에 지어요. [임시] 레벨과 가격
+# 꾸미기(옮기기)로 자리와 좌우 방향을 바꿀 수 있어요.
+# (예전 저장 파일은 건물이 저절로 생기던 방식 그대로예요)
 const BUILDINGS := ["kitchen", "market", "coop", "barn", "lab"]
 const BUILDING_NAMES := {"kitchen": "야외 부엌", "market": "공판장", "coop": "닭장", "barn": "축사", "lab": "연구소"}
+const BUILDING_ORDER := ["kitchen", "lab", "market", "coop", "barn"]  # 상점에 나오는 순서
+const BUILDING_INFO := {
+	"kitchen": {"level": 1, "price": 20, "desc": "요리를 해요"},
+	"lab": {"level": 2, "price": 40, "desc": "부엉이 박사와 기술을 배워요"},
+	"market": {"level": 2, "price": 40, "desc": "작물을 팔아요"},
+	"coop": {"level": 3, "price": 120, "desc": "닭을 키워 달걀을 얻어요"},
+	"barn": {"level": 5, "price": 250, "desc": "젖소를 키워 우유를 얻어요"},
+}
 const COOP_LEVEL := 3
 const BARN_LEVEL := 5
 
@@ -331,7 +340,7 @@ const TURTLE_HELLO := [
 	"어서 오게, 해달이. 먼 바다에서 오느라 고생 많았구먼.",
 	"저기 빨간 지붕 집과 밭이 이제 자네 걸세. 오래 비어 있어서 잡초가 좀 났지만 말이야.",
 	"조개값은 오르기도 내리기도 하지만, 흙은 정성을 들인 만큼 꼭 돌려준다네. 서두르지 말게.",
-	"나는 저 공판장을 지키고 있네. 처음 일은 내가 옆에서 하나씩 알려 주지. 먼저 화면부터 같이 보세!",
+	"나는 이 근처 바닷가에 산다네. 처음 일은 내가 옆에서 하나씩 알려 주지. 먼저 화면부터 같이 보세!",
 ]
 # 차례대로 부탁해요. 끝까지 가면 처음부터 다시 (보상은 그대로). level 보다 낮으면 그 부탁은 건너뛰어요
 const TURTLE_REQUESTS := [
@@ -356,14 +365,19 @@ const TURTLE_REQUESTS := [
 
 # ---------- 처음 하는 사람 안내 (거북 할아버지가 알려 줘요) ----------
 # 순서대로 보여 주지만, 먼저 해 버린 단계는 건너뛰어요.
+# ok: true 인 단계는 말만 하고 "알겠네" 를 누르면 넘어가요. ui: 그동안 반짝일 화면 버튼 (energy, shop, bag...)
+# 흐름: 심기 → 물 → 에너지 이야기 → 상점에서 부엌 짓기 → 금방 하는 요리 → 먹기 → (그새 다 자란) 순무 수확
+#       → 거둔 순무로 오래 걸리는 요리 → 화덕에서 꺼내기
 const TUTORIAL := [
 	{"id": "plant", "text": "먼저 반짝이는 밭을 눌러 '씨 뿌리기'에서 순무를 고르게. 그다음엔 손가락을 떼지 말고 다른 밭들 위로 쓱 문질러 보게. 한 칸씩 누를 필요 없이 한꺼번에 심어진다네. 굳은 밭도 알아서 갈아 준다네."},
 	{"id": "water", "text": "씨앗은 물을 먹어야 자란다네. 심은 밭을 누르고 '물 주기'를 고른 뒤, 다른 밭도 쓱 문질러 주게."},
-	{"id": "clear", "text": "순무가 크는 동안 잡초를 하나 치워 보게. 누르기만 하면 된다네. 경험치도 준다네."},
-	{"id": "harvest", "text": "순무 위에 말풍선이 뜨면 다 자란 걸세. 눌러서 수확하게!"},
-	{"id": "cook", "text": "집 앞 화덕을 눌러 보게. 순무로 '구운 순무'를 만들어 보는 걸세."},
-	{"id": "eat", "text": "만든 요리를 먹으면 에너지가 찬다네. 부엌 창이나 가방에서 눌러 먹어 보게."},
-	{"id": "sell", "text": "남는 작물은 공판장에 팔아 코인을 버는 걸세. 코인으로 상점에서 밭과 비료를 살 수 있지."},
+	{"id": "energy", "ok": true, "ui": "energy", "text": "잘했네! 그런데 왼쪽 위 노란 번개를 보게. 일을 했더니 에너지가 좀 줄었지? 에너지는 가만히 있어도 {regen}초에 1씩 다시 차지만, 음식을 먹으면 훨씬 빨리 찬다네. 순무가 크는 동안 요리하는 법을 알려 주지."},
+	{"id": "build", "ui": "shop", "text": "요리를 하려면 부엌이 있어야겠지. 오른쪽 '상점'에서 '야외 부엌'을 사서, 화살표가 가리키는 풀밭에 지어 보게. 건물은 레벨이 오르면 이렇게 상점에서 사서 짓는다네."},
+	{"id": "cook", "text": "부엌이 생겼구먼! 내 순무 하나를 줄 테니, 부엌을 눌러 '구운 순무'를 만들어 보게. 굽기는 금방 된다네."},
+	{"id": "eat", "ui": "bag", "text": "만든 요리를 먹어 보게. 부엌 창이나 가방에서 누르면 된다네. 금방 되는 요리는 에너지를 조금 채워 주지."},
+	{"id": "harvest", "text": "그새 순무가 다 자랐구먼! 말풍선을 누르거나, 다 자란 순무 위를 쓱 문질러 한꺼번에 수확하게."},
+	{"id": "cook_slow", "text": "이번엔 거둔 순무 2개로 '순무 꼬치'를 만들어 보게. 오래 걸리는 요리는 화덕에 올려 두면 알아서 익는다네. 기다리는 만큼 에너지를 많이 채워 주지."},
+	{"id": "collect", "text": "꼬치가 다 익으면 화덕 위에 반짝이가 뜬다네. 부엌을 눌러 꺼내게. 그다음 먹어 두면 든든하지."},
 ]
 # 첫 인사 뒤 화면 안내: 거북 할아버지가 화면의 막대와 버튼을 하나씩 짚어 줘요.
 # target 은 hud.gd 가 아는 이름 (level, energy, coin, date, shop, edit, daily, settings, bag).
@@ -371,36 +385,50 @@ const TUTORIAL := [
 # 찾을 수 없는 target 단계는 건너뛰어요. target 이 "" 이면 강조 없이 말만.
 # {regen} 은 에너지가 1 차는 초로 바뀌어요.
 const UI_TOUR := [
-	{"target": "level", "text": "왼쪽 위 파란 막대는 레벨일세. 농사짓고 요리하고 부탁을 들어주면 경험치가 차고, 가득 차면 레벨이 오른다네. 레벨이 오르면 새 작물과 건물이 열리지. 막대를 누르면 무엇이 열리는지 볼 수 있네."},
+	{"target": "level", "text": "왼쪽 위 파란 막대는 레벨일세. 농사짓고 요리하고 부탁을 들어주면 경험치가 차고, 가득 차면 레벨이 오른다네. 레벨이 오르면 새 작물이 열리고, 새 건물을 지을 수 있지. 막대를 누르면 무엇이 열리는지 볼 수 있네."},
 	{"target": "energy", "text": "노란 번개는 에너지일세. 씨 뿌리기, 물 주기, 잡초 치우기처럼 일을 할 때마다 조금씩 줄어든다네. 다 떨어지면 일을 못 하니 잘 살피게."},
-	{"target": "energy", "text": "에너지는 가만히 있어도 {regen}초에 1씩 다시 찬다네. 급할 땐 요리를 먹게. 금방 하는 요리는 조금, 오래 끓이는 요리는 많이 채워 주지."},
-	{"target": "coin", "text": "그 아래 금화는 코인일세. 작물을 공판장에 팔면 생기고, 상점에서 밭이나 비료, 장식을 살 때 쓴다네. 공판장 값은 날마다 바뀌니 잘 보고 팔게."},
+	{"target": "coin", "text": "그 아래 금화는 코인일세. 작물을 공판장에 팔거나 부탁을 들어주면 생기고, 상점에서 건물이나 밭, 장식을 살 때 쓴다네. 공판장 값은 날마다 바뀌니 잘 보고 팔게."},
 	{"target": "date", "text": "가운데 위에는 날짜와 날씨가 나온다네. 여기선 1분이 하루, 30일이 한 달이지. 비가 오는 날엔 밭에 물을 안 줘도 된다네."},
 	{"target": "joystick", "text": "이 동그라미는 조이스틱일세. 손가락으로 밀면 해달이가 그쪽으로 걸어간다네."},
-	{"target": "shop", "text": "이제 오른쪽 버튼들을 보세. 상점에서는 밭과 비료, 장식을 산다네. 산 밭은 풀밭에 놓으면 되지."},
-	{"target": "edit", "text": "꾸미기를 누르면 집과 건물, 장식을 손가락으로 끌어서 옮길 수 있다네. 농장을 마음대로 꾸며 보게."},
+	{"target": "shop", "text": "이제 오른쪽 버튼들을 보세. 상점에서는 건물과 밭, 비료, 장식을 산다네. 산 건물과 밭은 풀밭에 놓으면 되지. 지금은 집과 밭뿐이지만, 하나씩 늘려 가세."},
+	{"target": "edit", "text": "꾸미기를 누르면 지은 건물과 장식을 손가락으로 끌어서 옮길 수 있다네. 농장을 마음대로 꾸며 보게."},
 	{"target": "daily", "text": "할 일에는 오늘의 할 일과 출석 보상, 이야기 목표가 있다네. 빨간 점이 뜨면 받을 보상이 있다는 뜻이지."},
 	{"target": "settings", "text": "설정에서는 음악과 효과음을 켜고 끌 수 있다네. 이 안내도 거기서 다시 볼 수 있지."},
 	{"target": "bag", "text": "오른쪽 아래 가방에는 거둔 작물과 요리, 장식이 들어간다네. 요리는 가방에서 눌러 바로 먹을 수도 있지."},
 	{"target": "", "text": "꿀팁 하나 알려 주지. 밭일은 한 칸씩 누르지 않아도 된다네. 밭을 눌러 '밭 갈기'나 '씨 뿌리기'를 한 번 고른 다음, 다른 밭들을 손가락으로 쓱 문지르게. 지나간 밭이 한꺼번에 갈리고 심어진다네. 물 주기와 수확도 똑같이 쓱 문지르면 되지."},
-	{"target": "", "text": "자, 이제 밭으로 가 보세! 무엇을 할지는 왼쪽 아래에서 내가 하나씩 알려 주겠네."},
+	{"target": "", "text": "자, 이제 밭으로 가 보세! 순무부터 심어 보자고. 무엇을 할지는 왼쪽 아래에서 내가 하나씩 알려 주겠네."},
 ]
 const UI_TOUR_REPLAY_END := "화면 안내는 여기까지일세. 궁금하면 언제든 설정에서 다시 보게."
 
-const TUTORIAL_DONE_TEXT := "허허, 이제 혼자서도 잘하겠구먼! 가끔 나를 찾아오게. 부탁할 일이 있을 걸세."
+const TUTORIAL_DONE_TEXT := "허허, 이제 혼자서도 잘하겠구먼! 레벨이 오르면 상점에서 연구소나 공판장 같은 건물을 더 지을 수 있다네. 가끔 나를 찾아오게. 부탁할 일이 있을 걸세."
 const TUTORIAL_REWARD := 30  # 안내를 다 마치면 주는 코인
-const TUTORIAL_GIFT_TURNIPS := 2  # 첫 수확 때 덤으로 주는 순무
+const TUTORIAL_GIFT_TURNIPS := 1  # 부엌을 지으면 첫 요리에 쓰라고 주는 순무
+const TUTORIAL_GROW_SPEED := 2.0  # 처음 안내 중에는 작물이 이만큼 빨리 자라요 (부엌 짓고 요리 배우는 동안 순무가 다 자라게)
+
+# ---------- 부엉이 박사 첫 만남 (연구소를 처음 누르면) ----------
+const OWL_HELLO := [
+	["owl", "부엉! 손님이구먼. 나는 이 연구소를 맡은 부엉이 박사일세. 새 연구소를 지어 줘서 고맙네."],
+	["otter", "안녕하세요! 해달이에요. 바다에서 막 올라왔어요. 연구소에서는 뭘 하는 거예요?"],
+	["owl", "농사와 요리를 더 잘하는 방법을 궁리하는 곳이지. 자네가 코인을 조금 내면, 내가 시간을 들여 새 기술을 알아낸다네."],
+	["owl", "예를 들어 '끓이기'를 배우면 냄비로 수프를 끓일 수 있고, 나중엔 소에게 쟁기를 채우거나 스프링클러도 만들 수 있지."],
+	["otter", "와, 투자 같은 거네요? 이번엔 진짜 돌려받는 투자요!"],
+	["owl", "허허, 연구는 배신하지 않는다네. 레벨이 오를수록 배울 게 늘어나지. 자, 먼저 '끓이기'부터 시작해 보겠나? 부엉."],
+]
 
 # ---------- 새 기능 안내 (처음 안내를 마친 뒤, 그 레벨이 되면 하나씩) ----------
 # target: 화살표가 가리킬 곳. 해 보면 저절로 끝나고, "알겠네" 를 눌러도 끝나요.
 const FEATURE_TIPS := [
 	{"id": "daily", "level": 1, "target": "", "text": "오른쪽 '할 일' 버튼을 눌러 보게. 날마다 할 일 3개와 출석 선물이 기다린다네."},
-	{"id": "edit", "level": 1, "target": "", "text": "'꾸미기' 버튼을 누르면 부엌이나 공판장을 원하는 자리로 옮기고 방향도 바꿀 수 있다네."},
-	{"id": "lab", "level": 2, "target": "lab", "text": "집 옆에 연구소가 생겼다네! 부엉이 박사에게 가서 '끓이기'를 배워 보게. 앞으로 레벨이 오르면 새 기술을 연구할 수 있지."},
+	{"id": "edit", "level": 1, "target": "", "text": "'꾸미기' 버튼을 누르면 지은 건물을 원하는 자리로 옮기고 방향도 바꿀 수 있다네."},
+	{"id": "build_lab", "level": 2, "target": "shop", "build": "lab", "text": "레벨 2가 됐구먼! 내 친구 부엉이 박사가 이 마을에서 연구를 하고 싶어 한다네. 상점에서 '연구소'를 지어 주게."},
+	{"id": "lab", "level": 2, "target": "lab", "text": "연구소가 생겼구먼! 연구소를 눌러 부엉이 박사를 만나 보게. 인사를 나누고 '끓이기'를 배워 두면 수프를 끓일 수 있다네."},
+	{"id": "build_market", "level": 2, "target": "shop", "build": "market", "text": "남는 작물이 쌓이면 팔아야지. 상점에서 '공판장'을 지으면 작물을 팔아 코인을 벌 수 있다네. 값은 날마다 바뀐다네."},
 	{"id": "fertilizer", "level": 2, "target": "", "text": "이제 상점에서 비료를 살 수 있네. 작물을 거둘수록 흙의 영양분이 줄어드니, 밭을 누르고 '비료 주기'를 해 보게."},
-	{"id": "coop", "level": 3, "target": "coop", "text": "밭 옆에 닭장이 생겼다네! 닭장을 눌러 닭을 데려오고 모이를 주면 달걀을 낳지."},
+	{"id": "build_coop", "level": 3, "target": "shop", "build": "coop", "text": "이제 상점에서 '닭장'을 지을 수 있다네. 닭을 키우면 달걀을 얻지."},
+	{"id": "coop", "level": 3, "target": "coop", "text": "닭장을 지었구먼! 닭장을 눌러 닭을 데려오고 모이를 주면 달걀을 낳지."},
 	{"id": "expand", "level": 4, "target": "gate", "text": "동쪽 숲길이 열렸다네. 길 너머 새 땅을 치우면 밭을 더 넓게 쓸 수 있지."},
-	{"id": "barn", "level": 5, "target": "barn", "text": "축사가 생겼다네! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
+	{"id": "build_barn", "level": 5, "target": "shop", "build": "barn", "text": "이제 상점에서 '축사'를 지을 수 있다네. 젖소를 키우면 우유를 얻지."},
+	{"id": "barn", "level": 5, "target": "barn", "text": "축사를 지었구먼! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
 	{"id": "ox", "level": 5, "target": "lab", "text": "연구소에서 '소 쟁기질'을 연구하면 소가 수확해서 굳은 밭을 알아서 갈아 준다네. 괭이질은 이제 안녕이지."},
 	{"id": "sprinkler", "level": 8, "target": "lab", "text": "연구소에서 '스프링클러'를 연구하면 밭 사이에 놓아 둘레 밭에 물을 알아서 줄 수 있다네."},
 	{"id": "regular", "level": 5, "target": "market", "text": "이제 공판장 단골일세. 작물을 팔면 값을 20% 더 쳐 준다네."},
@@ -468,13 +496,13 @@ const DAILY_QUESTS := [
 	{"id": "harvest", "text": "작물 %d개 수확하기", "counts": [5, 10, 15], "coins": 4, "xp": 2, "level": 1},
 	{"id": "water", "text": "밭에 물 %d번 주기", "counts": [4, 8, 12], "coins": 3, "xp": 1, "level": 1},
 	{"id": "clear", "text": "잡초나 돌 %d개 치우기", "counts": [3, 5, 6], "coins": 5, "xp": 2, "level": 1},
-	{"id": "cook", "text": "요리 %d번 하기", "counts": [2, 3, 4], "coins": 10, "xp": 4, "level": 1},
-	{"id": "sell", "text": "공판장에 %d개 팔기", "counts": [5, 10, 15], "coins": 3, "xp": 1, "level": 1},
-	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 8, "xp": 3, "level": 1},
+	{"id": "cook", "text": "요리 %d번 하기", "counts": [2, 3, 4], "coins": 10, "xp": 4, "level": 1, "building": "kitchen"},
+	{"id": "sell", "text": "공판장에 %d개 팔기", "counts": [5, 10, 15], "coins": 3, "xp": 1, "level": 1, "building": "market"},
+	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 8, "xp": 3, "level": 1, "building": "kitchen"},
 	{"id": "plant", "text": "씨앗 %d개 심기", "counts": [5, 10, 15], "coins": 3, "xp": 1, "level": 1},
 	{"id": "request", "text": "거북 할아버지 부탁 %d번 들어주기", "counts": [1, 1, 2], "coins": 25, "xp": 8, "level": 2},
-	{"id": "egg", "text": "달걀 %d개 거두기", "counts": [2, 4, 6], "coins": 6, "xp": 2, "level": 3},
-	{"id": "milk", "text": "우유 %d개 거두기", "counts": [1, 2, 3], "coins": 12, "xp": 4, "level": 5},
+	{"id": "egg", "text": "달걀 %d개 거두기", "counts": [2, 4, 6], "coins": 6, "xp": 2, "level": 3, "building": "coop"},
+	{"id": "milk", "text": "우유 %d개 거두기", "counts": [1, 2, 3], "coins": 12, "xp": 4, "level": 5, "building": "barn"},
 ]
 const DAILY_COUNT := 3
 const DAILY_BONUS := {"coins": 50, "fertilizer": 1}  # 3개를 다 하면 받는 상자

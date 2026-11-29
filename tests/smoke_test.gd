@@ -14,10 +14,17 @@ func check(cond: bool, what: String) -> void:
 		printerr("  FAIL ", what)
 
 
+func legacy_reset(gs) -> void:
+	## 새 게임을 만들되, 건물이 저절로 생기던 옛 저장처럼 (부엌, 공판장이 처음부터 있음)
+	gs.reset_game()
+	gs.build_by_shop = false
+	gs._place_buildings()
+
+
 func _ready() -> void:
 	var gs = GameState
 	gs.set_process(false)
-	gs.reset_game()
+	legacy_reset(gs)
 	gs.tutorial_over = true  # 안내 덤(첫 수확 순무)이 개수 확인을 흐리지 않게
 	check(gs.day_index() == int(gs.world_seconds() / 60.0) and gs.farm_start_day == gs.day_index(), "새 게임은 모두가 같은 세상 날짜에서 시작")
 	gs.total_seconds = 0.0  # 아래 확인은 세상 시계 0일째(1년 3월 1일)를 기준으로 해요
@@ -218,14 +225,14 @@ func _ready() -> void:
 	check(gs.load_game() and absf(gs.total_seconds - gs.world_seconds()) < 2.0 and gs.date_info().farm_year == 2, "옛 저장: 세상 시계로 이어지고 2년차 유지")
 
 	# 확장 땅: 처음엔 잠겨 있고, Lv.4 가 되면 열려요
-	gs.reset_game()
+	legacy_reset(gs)
 	var east := Vector2i(gs.FARM_W + 2, 8)
 	check(gs.tiles[east].ground == "locked" and gs.is_blocked(east), "확장 땅은 처음에 잠김")
 	gs.add_xp(gs.GameData.LEVEL_XP[3])
 	check(gs.level >= 4 and gs.tiles[east].ground != "locked" and not gs.is_blocked(gs.GATE_TILES[0]), "Lv.4 에 확장 땅과 숲길이 열림")
 
 	# 거북 할아버지 부탁
-	gs.reset_game()
+	legacy_reset(gs)
 	check(not gs.is_blocked(gs.TURTLE_HOME), "거북 할아버지 출발 자리는 비어 있음")
 	check(not gs.can_deliver(), "순무가 없으면 못 건네줌")
 	gs.inventory["turnip"] = 4
@@ -233,24 +240,61 @@ func _ready() -> void:
 	check(gs.deliver_request() and gs.coins == c0 + 30 and gs.inventory.turnip == 1 and gs.turtle_request == 1, "순무 3개 건네고 30 코인")
 	check(gs.current_request().needs.has("turnip") and gs.current_request().needs.turnip == 5, "다음 부탁은 순무 5개")
 
-	# 처음 하는 사람 안내
+	# 처음 하는 사람 안내 (새 흐름: 집과 밭만 → 심기 → 물 → 에너지 → 부엌 짓기 → 요리 → 먹기 → 수확 → 오래 걸리는 요리 → 꺼내기)
 	gs.reset_game()
+	gs.intro_seen = true
+	var none := true
+	for kind in gs.GameData.BUILDINGS:
+		none = none and not gs.has_building(kind)
+	check(none and gs.build_by_shop, "새 게임은 집과 밭뿐, 건물 없음")
 	check(gs.tutorial_step().id == "plant" and gs.tutorial_target() != Vector2i(-1, -1), "안내 1단계: 씨 뿌리기, 화살표 칸 있음")
 	var tf: Vector2i = gs.tutorial_target()
 	gs.do_action(tf, "plant:turnip")
 	check(gs.tutorial_step().id == "water" and gs.tutorial_target() == tf, "안내 2단계: 물 주기, 심은 칸을 가리킴")
-	gs.inventory["turnip"] = 1
-	gs.sell("turnip", 1)
-	check(gs.tutorial_done.get("sell", false) and gs.tutorial_step().id == "water", "먼저 한 단계(판매)는 미리 끝남")
+	gs.do_action(tf, "water")
+	check(gs.tutorial_step().id == "energy" and gs.tutorial_step().get("ok", false), "안내 3단계: 에너지 이야기 (알겠네)")
+	gs.tutorial_ok("energy")
+	check(gs.tutorial_step().id == "build", "안내 4단계: 상점에서 부엌 짓기")
+	check(gs.can_build("market") != "" and gs.can_build("lab") != "", "Lv1 에는 공판장, 연구소를 못 지음")
 	var c1: int = gs.coins
-	for id in ["water", "clear", "harvest", "cook", "eat"]:
-		gs.tutorial_mark(id)
-		if id == "harvest":
-			check(gs.inventory.get("turnip", 0) == 2, "첫 수확 덤: 순무 2개")
-	check(gs.tutorial_over and gs.tutorial_step().is_empty() and gs.coins == c1 + 30 and gs.turtle_met, "안내 완료: 30 코인")
+	check(gs.start_placing_building("kitchen") and gs.placing_building == "kitchen", "상점에서 부엌 고르기")
+	var kspot: Vector2i = gs.tutorial_target()
+	check(kspot == gs.KITCHEN_TILE, "추천 자리는 집 앞")
+	check(not gs.place_building(gs.FIELD_RECT.position), "밭 위에는 못 지음")
+	check(gs.place_building(kspot + Vector2i(1, 1)) and gs.building_tile("kitchen") == kspot, "누른 칸 둘레 2x2 에 지음")
+	check(gs.coins == c1 - gs.GameData.BUILDING_INFO.kitchen.price and gs.placing_building == "", "부엌 값 냄")
+	check(gs.tutorial_step().id == "cook" and gs.inventory.get("turnip", 0) == 1, "안내 5단계: 요리, 할아버지가 순무 1개")
+	gs.energy = 80
+	check(gs.cook("roast_turnip") and gs.tutorial_step().id == "eat", "구운 순무 → 안내 6단계: 먹기")
+	gs.eat("roast_turnip")
+	check(gs.tutorial_step().id == "harvest", "안내 7단계: 수확")
+	gs._advance(61.0)
+	check(gs.is_ready(gs.tiles[tf]), "안내 중엔 순무가 2배 빨리 (1분)")
+	gs.act_on_tile(tf)
+	gs.inventory["turnip"] = 2
+	check(gs.tutorial_step().id == "cook_slow", "안내 8단계: 오래 걸리는 요리")
+	check(gs.cook("turnip_skewer") and gs.cooking.recipe == "turnip_skewer" and gs.tutorial_step().id == "collect", "순무 꼬치를 화덕에 → 9단계: 꺼내기")
+	gs._advance(31.0)
+	var c2: int = gs.coins
+	gs.collect_cooking()
+	check(gs.tutorial_over and gs.coins == c2 + 30 and gs.inventory.get("turnip_skewer", 0) == 1, "꺼내면 안내 완료: 30 코인")
+	# 레벨 2: 연구소/공판장은 상점에서 짓기
+	gs.tips_done = {"daily": true, "edit": true}
+	gs.add_xp(gs.GameData.LEVEL_XP[1])
+	check(gs.level == 2 and not gs.has_building("lab"), "Lv2 가 돼도 연구소는 저절로 안 생김")
+	check(gs.current_tip().id == "build_lab" and gs.current_tip().target == "shop", "Lv2 안내: 상점에서 연구소 짓기")
+	gs.coins = 500
+	gs.start_placing_building("lab")
+	gs.place_building(gs.building_spot("lab"))
+	check(gs.has_building("lab") and gs.current_tip().id == "lab" and not gs.owl_met, "연구소를 지으면 부엉이 박사 만나기 안내")
+	gs.save_game()
+	gs.load_game()
+	check(gs.build_by_shop and gs.has_building("lab") and gs.has_building("kitchen") and not gs.has_building("market"), "새 방식과 지은 건물이 저장됨")
+	gs.add_xp(gs.GameData.LEVEL_XP[4])
+	check(not gs.has_building("coop") and not gs.has_building("barn"), "새 방식에선 닭장/축사도 상점에서")
 
 	# 날씨
-	gs.reset_game()
+	legacy_reset(gs)
 	var rain_day := -1
 	var snow_in_summer := false
 	var counts := {}
@@ -274,7 +318,7 @@ func _ready() -> void:
 	var u2: Array = gs.GameData.level_unlocks(2)
 	check("감자 씨앗" in u2 and "연구: 끓이기" in u2 and "요리: 순무 수프" in u2 and "상점에서 비료 사기" in u2 and "밭 9칸까지" in u2, "Lv2 해금표 %s" % str(u2))
 	check("동쪽 숲길 너머 새 땅" in gs.GameData.level_unlocks(4), "Lv4 에 새 땅")
-	gs.reset_game()
+	legacy_reset(gs)
 	gs.coins = 100
 	check(not gs.buy("fertilizer"), "Lv1 에는 비료를 못 삼")
 	for k in 6:
@@ -304,7 +348,7 @@ func _ready() -> void:
 	check(gs.buy("fertilizer"), "Lv5 에는 비료를 삼")
 
 	# 밭 가는 소: Lv.5 부터 굳은 밭을 갈아 줘요
-	gs.reset_game()
+	legacy_reset(gs)
 	var hf := Vector2i(7, 7)
 	gs.tiles[hf].tilled = false
 	check(gs.ox_job(Vector2(5, 5)).x == -999, "Lv1 에는 소가 없음")
@@ -324,7 +368,7 @@ func _ready() -> void:
 	check(gs.tiles[hf].tilled, "앱을 꺼 둔 사이에도 소가 밭을 갈아 둠")
 
 	# 건물 옮기기
-	gs.reset_game()
+	legacy_reset(gs)
 	var k0: Vector2i = gs.building_tile("kitchen")
 	var bspot := Vector2i(-999, -999)
 	for p in gs.tiles:
@@ -602,7 +646,7 @@ func _ready() -> void:
 	for id in GameData.RECIPE_ORDER:
 		check(ResourceLoader.exists("res://assets/art/item_%s.png" % id) and GameData.SKILLS.has(GameData.RECIPES[id].skill), "요리 %s" % id)
 
-	gs.reset_game()
+	legacy_reset(gs)
 	gs.set_process(true)
 	print("FAILS: ", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)
