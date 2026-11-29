@@ -497,7 +497,7 @@ func fertilize(p: Vector2i) -> void:
 		return
 	inventory.fertilizer -= 1
 	t.nutrient = min(100, t.nutrient + fertilizer_amount())
-	tile_event.emit(p, "plant", "영양분 +%d" % fertilizer_amount())
+	tile_event.emit(p, "fert", "영양분 +%d" % fertilizer_amount())
 	tip_mark("fertilizer")
 	Sfx.play("plant")
 

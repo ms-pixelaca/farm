@@ -16,6 +16,7 @@ const OUTER := 8
 const SWAY := {"weed_small": 0.09, "weed_flower": 0.09, "weed": 0.09, "bush": 0.04, "round_tree": 0.025, "pine": 0.02, "tree": 0.025,
 		"deco_flowers": 0.05, "deco_cherry": 0.025}  # 바람에 흔들리는 정도 (기울기)  # 농장 바깥으로 몇 칸까지 풍경을 그릴지
 
+var _fert_tex: Texture2D = preload("res://assets/art/item_fertilizer.png")
 var _fx := []    # 효과: {"kind", "pos", "t", "text"}
 var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
 var _move_icon: Texture2D = preload("res://assets/art/icon_move.png")  # 꾸미기 모드 표시
@@ -634,6 +635,30 @@ func _draw_fx(f: Dictionary) -> void:
 				var rr := 20.0 + t * 120.0
 				draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
 				draw_arc(Vector2.ZERO, rr, 0, TAU, 32, Color(1.0, 0.95, 0.6, 0.8 * (1.0 - t * 2.0)), 4.0, true)
+				draw_set_transform(Vector2.ZERO)
+		"fert":  # 비료: 포대를 기울여 알갱이를 솔솔 뿌리고, 흙이 초록빛으로 반짝여요
+			var bag_t := clampf(t / 0.7, 0.0, 1.0)
+			if t < 0.8:
+				var tilt := -0.9 * sin(minf(bag_t * 1.6, 1.0) * PI * 0.5)
+				var bag_pos := c + Vector2(26, -70 + 6.0 * sin(t * 30.0))
+				draw_set_transform(bag_pos, tilt, Vector2.ONE)
+				draw_texture_rect(_fert_tex, Rect2(Vector2(-26, -26), Vector2(52, 52)), false, Color(1, 1, 1, clampf((0.8 - t) * 6.0, 0.0, 1.0)))
+				draw_set_transform(Vector2.ZERO)
+			for i in 16:  # 알갱이가 포대 입구에서 흙으로 떨어져요
+				var start := rng.randf() * 0.55
+				var lt := t - start
+				if lt < 0.0 or lt > 0.5:
+					continue
+				var x0 := c.x + 4.0 + rng.randf_range(-6, 6)
+				var land_x := c.x + rng.randf_range(-44, 44)
+				var k := lt / 0.5
+				var pos := Vector2(lerpf(x0, land_x, k), c.y - 80.0 + k * k * 80.0 + rng.randf_range(-6, 10) * k)
+				var col := Color(0.55, 0.38, 0.2, a) if i % 3 else Color(0.5, 0.75, 0.3, a)
+				draw_circle(pos, 3.5, col)
+			if t > 0.4:  # 흙에 영양분이 스며드는 초록 고리
+				var k2 := (t - 0.4) / 0.8
+				draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
+				draw_arc(Vector2.ZERO, 18.0 + k2 * 60.0, 0, TAU, 32, Color(0.55, 0.9, 0.35, 0.8 * (1.0 - k2)), 5.0, true)
 				draw_set_transform(Vector2.ZERO)
 		"water":  # 물방울이 튀어요
 			for i in 7:

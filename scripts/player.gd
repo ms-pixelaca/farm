@@ -297,8 +297,8 @@ func _act(tile: Vector2i, action: String) -> void:
 	elif action == "water":
 		act_anim = "water_front"
 		water_target = Iso.tile_center(tile)
-	elif action.begins_with("plant:"):
-		act_anim = "plant_front"
+	elif action.begins_with("plant:") or action == "fertilize":
+		act_anim = "plant_front"  # 쪼그려 앉아 씨나 비료를 뿌려요
 	var harvesting: bool = t != null and t.ground == "soil" and (action == "" or action == "harvest") and GameState.is_ready(t)
 	if harvesting:
 		act_anim = "plant_front"  # 쪼그려 앉아 작물을 잡고 "영차!" 뽑아요
