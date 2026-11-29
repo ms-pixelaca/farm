@@ -161,10 +161,31 @@ func _ready() -> void:
 	gs._advance(10.0)
 	check(gs.temperature() == 28 and gs.temp_ok("potato") and absf(gs.tiles[f2].elapsed - el - 10.0) < 0.01, "여름 28도 감자는 괜찮음")
 	gs.total_seconds = 270 * 60.0
-	gs.tiles[f2].moisture = 100.0
-	el = gs.tiles[f2].elapsed
+	gs.tiles[f3].moisture = 100.0
+	el = gs.tiles[f3].elapsed
 	gs._advance(10.0)
-	check(not gs.temp_ok("potato") and absf(gs.tiles[f2].elapsed - el - 5.0) < 0.01, "겨울 2도: 절반 속도")
+	check(gs.temp_ok("potato") and not gs.temp_ok("pumpkin") and absf(gs.tiles[f3].elapsed - el - 5.0) < 0.01, "겨울 2도: 감자는 괜찮고 호박은 절반 속도")
+	# 저레벨 빈 시기 없음: 순무/감자는 사계절, 호박 4~11월, 배추 12~3월
+	for m in range(1, 13):
+		var lows := 0
+		for id in ["pumpkin", "cabbage"]:
+			if m in GameData.crop_months(id):
+				lows += 1
+		check(lows == 1 and m in GameData.crop_months("turnip") and m in GameData.crop_months("potato"), "%d월: 순무, 감자 + 호박/배추 중 하나" % m)
+	check(gs.date_info().month == 12 and gs.in_season("cabbage") and not gs.in_season("pumpkin") and gs.in_season("turnip"), "12월: 배추 O, 호박 X, 순무 O")
+	check(GameData.crop_months_text("pumpkin") == "4~11월" and GameData.crop_months_text("cabbage") == "12~3월" and GameData.crop_months_text("turnip") == "사계절", "심는 달 글")
+	var old_req: int = gs.turtle_request
+	var old_lv: int = gs.level
+	var old_pumpkin: int = gs.inventory.get("pumpkin", 0)
+	gs.level = 3
+	gs.inventory["pumpkin"] = 0
+	gs.turtle_request = 4  # 호박 2개 부탁
+	check(gs.current_request().needs.has("potato_stew"), "겨울엔 호박 부탁을 잠깐 건너뜀")
+	gs.inventory["pumpkin"] = 2
+	check(gs.current_request().needs.has("pumpkin"), "호박이 가방에 있으면 겨울에도 호박 부탁")
+	gs.turtle_request = old_req
+	gs.level = old_lv
+	gs.inventory["pumpkin"] = old_pumpkin
 	gs.total_seconds = 300 * 60.0
 	d = gs.date_info()
 	check(d.year == 2 and d.month == 1, "300일 뒤 2년차 1월")

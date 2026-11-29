@@ -60,7 +60,7 @@ func best_crop() -> String:
 	var best := ""
 	for id in GameData.CROP_ORDER:
 		var c: Dictionary = GameData.CROPS[id]
-		if gs.level >= c.unlock_level and gs.current_season() in c.seasons:
+		if gs.level >= c.unlock_level and gs.in_season(id):
 			best = id
 	return best
 

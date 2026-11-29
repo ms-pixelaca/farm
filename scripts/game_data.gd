@@ -27,21 +27,29 @@ const OBSTACLES := {
 
 # ---------- 작물 [임시: 종류, 시간, 에너지 모두 임시값] ----------
 # grow_seconds 는 현실 시간(초). 물을 한 번 주면 그때부터 자라요.
+# 심는 시기: "months" 가 있으면 그 달에만, 없으면 "seasons" 의 계절에만 심어요.
+# 저레벨에 빈 시기가 없게: 순무, 감자는 사계절. 호박은 4~11월, 배추는 12~3월.
 const CROPS := {
 	"turnip": {
-		"name": "순무", "grow_seconds": 120.0, "seasons": ["spring", "autumn"],
+		"name": "순무", "grow_seconds": 120.0, "seasons": ["spring", "summer", "autumn", "winter"],
 		"plant_cost": 1, "xp": 6, "unlock_level": 1,
-		"temp": [5, 20], "nutrient_use": 20, "sell": 8,
+		"temp": [0, 30], "nutrient_use": 20, "sell": 8,
 	},
 	"potato": {
-		"name": "감자", "grow_seconds": 300.0, "seasons": ["spring", "summer"],
+		"name": "감자", "grow_seconds": 300.0, "seasons": ["spring", "summer", "autumn", "winter"],
 		"plant_cost": 3, "xp": 15, "unlock_level": 2,
-		"temp": [10, 28], "nutrient_use": 30, "sell": 20,
+		"temp": [0, 30], "nutrient_use": 30, "sell": 20,
 	},
 	"pumpkin": {
-		"name": "호박", "grow_seconds": 900.0, "seasons": ["summer", "autumn"],
+		"name": "호박", "grow_seconds": 900.0, "months": [4, 5, 6, 7, 8, 9, 10, 11],
 		"plant_cost": 5, "xp": 40, "unlock_level": 3,
 		"temp": [15, 32], "nutrient_use": 40, "sell": 50,
+	},
+	# 배추: 호박과 짝이에요. 호박이 안 되는 12~3월에 심어요
+	"cabbage": {
+		"name": "배추", "grow_seconds": 900.0, "months": [12, 1, 2, 3],
+		"plant_cost": 5, "xp": 40, "unlock_level": 3,
+		"temp": [0, 22], "nutrient_use": 40, "sell": 50,
 	},
 	# Lv6~10 작물: 오래 자라는 대신 경험치와 코인을 많이 줘요. 심어 두고 딴 일을 하다 와도 돼요
 	"corn": {
@@ -58,11 +66,6 @@ const CROPS := {
 		"name": "수박", "grow_seconds": 1800.0, "seasons": ["spring", "summer", "autumn"],
 		"plant_cost": 2, "xp": 85, "unlock_level": 8,
 		"temp": [15, 35], "nutrient_use": 40, "sell": 120,
-	},
-	"cabbage": {
-		"name": "배추", "grow_seconds": 1800.0, "seasons": ["spring", "autumn", "winter"],
-		"plant_cost": 2, "xp": 100, "unlock_level": 9,
-		"temp": [0, 22], "nutrient_use": 40, "sell": 140,
 	},
 	"ginseng": {
 		"name": "인삼", "grow_seconds": 1800.0, "seasons": ["spring", "summer", "autumn", "winter"],
@@ -91,7 +94,7 @@ const CROPS := {
 	"peach": {"name": "복숭아", "grow_seconds": 3600.0, "seasons": ["spring", "summer", "autumn", "winter"],
 		"plant_cost": 5, "xp": 340, "unlock_level": 20, "temp": [0, 35], "nutrient_use": 50, "sell": 480},
 }
-const CROP_ORDER := ["turnip", "potato", "pumpkin", "corn", "strawberry", "watermelon", "cabbage", "ginseng",
+const CROP_ORDER := ["turnip", "potato", "pumpkin", "cabbage", "corn", "strawberry", "watermelon", "ginseng",
 		"tomato", "carrot", "sweet_potato", "pepper", "rice", "blueberry", "melon", "sunflower", "grape", "peach"]
 # temp: 잘 자라는 온도(°C). nutrient_use: 수확할 때 밭에서 빠지는 영양분. sell: 상점에 팔 때 코인
 
@@ -407,6 +410,37 @@ static func item_name(id: String) -> String:
 	if DECOS.has(id):
 		return DECOS[id].name
 	return id
+
+
+const SEASON_MONTHS := {"spring": [3, 4, 5], "summer": [6, 7, 8], "autumn": [9, 10, 11], "winter": [12, 1, 2]}
+
+
+static func crop_months(id: String) -> Array:
+	## 이 작물을 심을 수 있는 달 목록
+	var c: Dictionary = CROPS[id]
+	if c.has("months"):
+		return c.months
+	var out := []
+	for s in c.seasons:
+		out.append_array(SEASON_MONTHS[s])
+	return out
+
+
+static func crop_months_text(id: String) -> String:
+	## "사계절", "4~11월", "12~3월", "봄, 가을" 같은 글
+	var ms := crop_months(id)
+	if ms.size() >= 12:
+		return "사계절"
+	var c: Dictionary = CROPS[id]
+	if not c.has("months"):
+		var names := []
+		for s in c.seasons:
+			names.append(SEASON_NAMES[s])
+		return ", ".join(names)
+	# 이어진 달이면 "처음~끝월" (12월에서 1월로 넘어가도 이어진 걸로 봐요)
+	var first: int = ms[0]
+	var last: int = ms[ms.size() - 1]
+	return "%d~%d월" % [first, last]
 
 
 static func season_of_month(month: int) -> String:

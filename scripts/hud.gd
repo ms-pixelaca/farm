@@ -3008,7 +3008,6 @@ func _show_menu_mode(mode: String) -> void:
 			var info := "갈아 둔 밭" if t.tilled else "흙이 굳었어요. 먼저 갈아요"
 			_menu_caption("%s · 영양분 %d%%" % [info, t.nutrient], Vector2(0, -258))
 		"seeds":
-			var season := GameState.current_season()
 			var shown_locked := false
 			for id in GameData.CROP_ORDER:
 				var c: Dictionary = GameData.CROPS[id]
@@ -3016,8 +3015,11 @@ func _show_menu_mode(mode: String) -> void:
 					if shown_locked:
 						continue  # 잠긴 씨앗은 다음 것 하나만 보여 줘요
 					shown_locked = true
-				var ok: bool = GameState.level >= c.unlock_level and season in c.seasons
+				var fits: bool = GameState.in_season(id)
+				var ok: bool = GameState.level >= c.unlock_level and fits
 				var label: String = "%s · 에너지 %d" % [c.name, c.plant_cost]
+				if not fits:
+					label = "%s · %s" % [c.name, GameData.crop_months_text(id)]  # 제철이 아니면 심는 달을 보여 줘요
 				if GameState.level < c.unlock_level:
 					label = "Lv.%d 해금" % c.unlock_level
 				items.append(["item_" + id, label, not ok, "plant:" + id])
@@ -3304,8 +3306,8 @@ func _on_day_changed(day: int) -> void:
 	var d := GameState.date_info()
 	var w := GameState.current_weather()
 	if d.day == 1 and d.month in [3, 6, 9, 12]:
-		var hint := {"spring": "순무, 감자를 심을 때예요", "summer": "감자, 호박이 잘 자라요",
-				"autumn": "순무, 호박을 심어 봐요", "winter": "추워서 작물이 천천히 자라요"}
+		var hint := {"spring": "4월부터 호박을 심을 수 있어요", "summer": "옥수수, 수박이 잘 자라요",
+				"autumn": "11월이 지나면 호박 대신 배추를 심어요", "winter": "12~3월은 배추를 심을 때예요. 순무, 감자는 사계절 내내 돼요"}
 		show_message("%s이 왔어요! %s" % [GameData.SEASON_NAMES[d.season], hint[d.season]])
 	elif w == "rain" and GameState.weather_of_day(day - 1) != "rain":
 		show_message("비가 와요! 밭이 저절로 촉촉해져요")

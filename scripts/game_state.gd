@@ -186,6 +186,11 @@ func date_info() -> Dictionary:
 	}
 
 
+func in_season(crop_id: String) -> bool:
+	## 이번 달에 이 작물을 심을 수 있나요?
+	return date_info().month in GameData.crop_months(crop_id)
+
+
 func current_season() -> String:
 	return date_info().season
 
@@ -471,12 +476,9 @@ func plant(p: Vector2i, crop_id: String) -> void:
 		Sfx.play("nope")
 		message.emit("%s 씨앗은 Lv.%d 부터 심을 수 있어요" % [crop.name, crop.unlock_level])
 		return
-	if not (current_season() in crop.seasons):
-		var names := []
-		for s in crop.seasons:
-			names.append(GameData.SEASON_NAMES[s])
+	if not in_season(crop_id):
 		Sfx.play("nope")
-		message.emit("%s 는 %s 에만 심을 수 있어요" % [crop.name, ", ".join(names)])
+		message.emit("%s 는 %s 에만 심을 수 있어요" % [crop.name, GameData.crop_months_text(crop_id)])
 		return
 	if not t.tilled:
 		Sfx.play("nope")
@@ -852,9 +854,37 @@ func _request_index() -> int:
 	var n: int = GameData.TURTLE_REQUESTS.size()
 	for k in n:
 		var i := (turtle_request + k) % n
+		if GameData.TURTLE_REQUESTS[i].level <= level and _request_doable(GameData.TURTLE_REQUESTS[i]):
+			return i
+	# 모두 제철이 아니면 레벨만 보고 골라요
+	for k in n:
+		var i := (turtle_request + k) % n
 		if GameData.TURTLE_REQUESTS[i].level <= level:
 			return i
 	return 0
+
+
+func _request_doable(r: Dictionary) -> bool:
+	## 부탁에 필요한 작물이 지금 제철이 아니고 가방에도 없으면 그 부탁은 잠깐 건너뛰어요
+	## (예: 겨울에 호박 부탁). 요리는 재료 작물까지 봐요
+	for item in r.needs:
+		var have: int = inventory.get(item, 0)
+		if have >= r.needs[item]:
+			continue
+		if not _item_growable(item, r.needs[item] - have):
+			return false
+	return true
+
+
+func _item_growable(item: String, count: int) -> bool:
+	if GameData.CROPS.has(item):
+		return in_season(item)
+	if GameData.RECIPES.has(item):
+		var needs: Dictionary = GameData.RECIPES[item].needs
+		for ing in needs:
+			if GameData.CROPS.has(ing) and inventory.get(ing, 0) < needs[ing] * count and not in_season(ing):
+				return false
+	return true
 
 
 func can_deliver() -> bool:
