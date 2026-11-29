@@ -16,7 +16,7 @@ S = 4  # 슈퍼샘플링 배율
 OUTLINE = (74, 46, 34, 255)
 
 # Codex 가 만든 진짜 그림으로 바뀐 것들 (tools/import_codex_art.py 가 만들어요). 여기서는 덮어쓰지 않아요.
-FROM_CODEX = {"tile_grass", "tile_grass2", "house", "crop_turnip", "item_turnip", "otter_front", "otter_back",
+FROM_CODEX = {"icon_quest", "icon_settings", "tile_grass", "tile_grass2", "house", "crop_turnip", "item_turnip", "otter_front", "otter_back",
               "weed", "stump", "rock", "tree", "bush",
               "tile_soil", "tile_soil_wet", "tile_path", "kitchen", "market", "turtle_idle",
               "crop_potato", "crop_pumpkin", "item_potato", "item_pumpkin", "item_field", "item_fertilizer",
