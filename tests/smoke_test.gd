@@ -653,5 +653,31 @@ func _ready() -> void:
 
 	legacy_reset(gs)
 	gs.set_process(true)
+
+	# 흙길 깔기 / 없애기 (꾸미기 모드)
+	gs.reset_game()
+	gs.coins = 10
+	var start_path := Vector2i(6, 5)
+	check(gs.tiles[start_path].ground == "path", "처음부터 있는 길")
+	gs.start_path_mode("remove")
+	check(gs.edit_mode and gs.path_mode == "remove", "길 없애기 시작하면 꾸미기 모드")
+	check(gs.paint_path(start_path) and gs.tiles[start_path].ground == "grass" and gs.coins == 10, "처음 길도 없애면 풀밭 (무료)")
+	check(not gs.paint_path(Vector2i(7, 7)), "밭은 길 없애기로 안 바뀜")
+	for g in gs.GATE_TILES:
+		gs.tiles[g].ground = "path"
+		check(not gs.can_remove_path(g), "동쪽 숲길은 못 없앰")
+	gs.start_path_mode("lay")
+	check(gs.paint_path(start_path) and gs.tiles[start_path].ground == "path" and gs.coins == 10 - GameData.PATH_PRICE, "풀밭에 흙길 깔기 (코인 내기)")
+	check(not gs.paint_path(start_path), "이미 길인 칸엔 또 안 깔림")
+	check(not gs.paint_path(Vector2i(3, 3)), "집 자리엔 안 깔림")
+	gs.coins = 0
+	var g2 := Vector2i(6, 12)
+	gs.tiles[g2].obstacle = ""
+	gs.tiles[g2].ground = "grass"
+	check(not gs.paint_path(g2) and gs.tiles[g2].ground == "grass", "코인 없으면 못 깔기")
+	gs.start_path_mode("lay")
+	check(gs.path_mode == "", "같은 버튼 다시 누르면 꺼짐")
+	gs.edit_mode = false
+
 	print("FAILS: ", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

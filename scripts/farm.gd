@@ -163,7 +163,9 @@ func _start_drag() -> void:
 	if bt.x > -999:
 		t0 = bt  # 말풍선에서 끌기 시작해도 쭉 수확
 	var tt = GameState.get_tile(t0)
-	if GameState.brush != "" and not GameState.edit_mode:
+	if GameState.edit_mode and GameState.path_mode != "":
+		drag_obj = "path"  # 꾸미기: 쭉 끌어서 길을 깔거나 없애요
+	elif GameState.brush != "" and not GameState.edit_mode:
 		drag_obj = "brush"
 	elif tt != null and tt.ground == "soil" and tt.crop != "" and GameState.is_ready(tt) and not GameState.edit_mode \
 			and GameState.placing_deco == "" and not GameState.placing_field and GameState.placing_building == "":
@@ -189,7 +191,7 @@ func _start_drag() -> void:
 	if drag_obj != "":
 		Sfx.play("click")
 	_last_brush = _world(_press_pos)
-	if drag_obj == "brush" or drag_obj == "harvest":
+	if drag_obj == "brush" or drag_obj == "harvest" or drag_obj == "path":
 		_brush_at(_last_brush)
 
 
@@ -199,6 +201,9 @@ func _brush_action() -> String:
 
 func _brush_at(world: Vector2) -> void:
 	var t := Iso.tile_of(Iso.to_grid(world))
+	if drag_obj == "path":
+		GameState.paint_path(t)
+		return
 	if drag_obj == "harvest":
 		var bt := _bubble_tile(world)
 		if bt.x > -999:
@@ -208,7 +213,7 @@ func _brush_at(world: Vector2) -> void:
 
 
 func _update_drag(mouse: Vector2) -> void:
-	if drag_obj == "brush" or drag_obj == "harvest":
+	if drag_obj == "brush" or drag_obj == "harvest" or drag_obj == "path":
 		# 손가락이 빨리 지나가도 칸을 놓치지 않게 촘촘히 확인해요
 		var steps := int(ceil(_last_brush.distance_to(mouse) / 16.0))
 		for i in range(1, steps + 1):
@@ -234,7 +239,7 @@ func _end_drag() -> void:
 	player.drag_goal = Vector2.INF
 	var obj := drag_obj
 	drag_obj = ""
-	if obj == "" or obj == "brush" or obj == "harvest":
+	if obj == "" or obj == "brush" or obj == "harvest" or obj == "path":
 		return
 	if obj == "field":
 		GameState.place_field(drag_tile)
@@ -251,7 +256,7 @@ func _end_drag() -> void:
 
 func _draw_drag_ghost() -> void:
 	## 끄는 물건을 손가락 아래 칸에 반투명하게 그려요. 못 놓는 곳이면 빨갛게
-	if _dragging and drag_obj != "" and drag_obj != "brush" and drag_obj != "harvest":
+	if _dragging and drag_obj != "" and drag_obj != "brush" and drag_obj != "harvest" and drag_obj != "path":
 		_draw_ghost_at(drag_tile, drag_ok and GameState.get_tile(drag_tile) != null)
 
 
@@ -311,6 +316,10 @@ func _tap(mouse: Vector2) -> void:
 			Sfx.play("click", -10.0)
 			return
 		GameState.brush = ""  # 할 수 없는 칸을 누르면 끝내고 평소처럼
+	if GameState.edit_mode and GameState.path_mode != "":
+		if not GameState.paint_path(tile):
+			Sfx.play("nope")
+		return
 	if GameState.edit_mode:
 		# 꾸미기: 건물이나 장식을 누르면 고르고, 고른 상태에서 풀밭을 누르면 옮겨요
 		var g: String = GameState.tiles[tile].ground
@@ -412,6 +421,11 @@ func _draw() -> void:
 				var on2: bool = p == GameState.moving_deco
 				_draw_diamond(p, Color(1, 0.85, 0.3, 0.5 + 0.3 * sin(_time * 6.0)) if on2 else Color(1, 1, 1, 0.25), true)
 				_draw_diamond(p, Color(1.0, 0.6, 0.15, glow), false, 4.0)
+			elif GameState.path_mode != "" and GameState.path_ok(p) and _on_screen(p, view):
+				# 길 깔기/없애기: 할 수 있는 칸을 살짝 밝게 (없애기는 붉게)
+				var pc := Color(1, 1, 0.85, 0.2) if GameState.path_mode == "lay" else Color(1, 0.4, 0.3, 0.38)
+				pc.a += 0.08 * sin(_time * 4.0)
+				_draw_diamond(p, pc, true)
 			elif GameState.moving_building != "" and GameState.can_place_building(p, GameState.moving_building) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
 			elif GameState.moving_deco.x >= 0 and GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:

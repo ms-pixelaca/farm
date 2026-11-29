@@ -108,6 +108,8 @@ var _edit_frame: Panel          # 꾸미기 모드: 화면 가장자리 색 테�
 var _edit_hint: Label
 var _edit_flip: Button
 var _edit_store: Button
+var _edit_path_lay: Button
+var _edit_path_remove: Button
 var _levels_box: VBoxContainer
 var _levels_scroll: ScrollContainer
 var _levelup_title: Label
@@ -329,6 +331,7 @@ func _ready() -> void:
 		GameState.tip_mark("edit")
 		GameState.placing_deco = ""
 		GameState.placing_building = ""
+		GameState.path_mode = ""
 		GameState.moving_deco = Vector2i(-1, -1)
 		GameState.moving_building = "")
 	var daily := _round_button(side, "res://assets/art/icon_quest.png", "할 일")
@@ -470,14 +473,24 @@ func _process(delta: float) -> void:
 		_edit_banner.pivot_offset = _edit_banner.size * 0.5
 		var mb := GameState.moving_building
 		var md := GameState.moving_deco
-		if mb != "":
+		if GameState.path_mode == "lay":
+			_edit_hint.text = "흙길 깔기 · 풀밭을 누르거나 쭉 끌어요 (1칸 %d 코인, 가진 코인 %d)" % [GameData.PATH_PRICE, GameState.coins]
+		elif GameState.path_mode == "remove":
+			_edit_hint.text = "길 없애기 · 길을 누르거나 쭉 끌면 풀밭이 돼요"
+		elif mb != "":
 			_edit_hint.text = "%s 고름 · 끌어서 옮기거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
 		elif md.x >= 0 and GameState.is_deco(GameState.get_tile(md)):
 			_edit_hint.text = "%s 고름 · 끌어서 옮기거나 가방에 넣어요" % GameData.item_name(GameState.tiles[md].obstacle)
 		else:
 			_edit_hint.text = "반짝이는 건물이나 장식을 끌어서 옮겨요"
 		_edit_flip.visible = mb != ""
+		_edit_path_lay.text = "✓ 길 깔기" if GameState.path_mode == "lay" else "길 깔기"
+		_edit_path_remove.text = "✓ 길 없애기" if GameState.path_mode == "remove" else "길 없애기"
+		_edit_path_lay.modulate = Color(1.25, 1.15, 0.7) if GameState.path_mode == "lay" else Color.WHITE
+		_edit_path_remove.modulate = Color(1.25, 1.15, 0.7) if GameState.path_mode == "remove" else Color.WHITE
 		_edit_store.visible = mb == "" and md.x >= 0 and GameState.is_deco(GameState.get_tile(md))
+	else:
+		GameState.path_mode = ""
 	if _home_layer.visible:
 		_home_refresh -= delta
 		if _home_refresh <= 0.0:
@@ -1413,6 +1426,13 @@ func _build_shop_window(root: Control) -> void:
 		if GameState.buy("field"):
 			_set_shop_open(false)
 			GameState.start_placing_field())
+	var buy_path := _shop_row(box, "tile_path", "path")
+	buy_path.button.text = "깔기"
+	buy_path.button.pressed.connect(func():
+		_set_shop_open(false)
+		_close_tile_menu()
+		if GameState.path_mode != "lay":
+			GameState.start_path_mode("lay"))
 	var buy_fert := _shop_row(box, "item_fertilizer", "fertilizer")
 	buy_fert.button.text = "%d 코인" % GameData.FERTILIZER_PRICE
 	buy_fert.button.pressed.connect(func(): GameState.buy("fertilizer"))
@@ -1486,6 +1506,7 @@ func _shop_button(text: String) -> Button:
 func _update_shop() -> void:
 	_shop_rows.coins.text = "코인 %d  " % GameState.coins
 	_shop_rows.field.text = "밭 1칸 (무료)\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
+	_shop_rows.path.text = "흙길 (1칸 %d 코인)\n꾸미기에서 쭉 끌어서 깔고 없애요" % GameData.PATH_PRICE
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameState.fertilizer_amount(), GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
 		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]
@@ -3054,6 +3075,14 @@ func _build_edit_bar(root: Control) -> void:
 		if GameState.moving_building != "":
 			GameState.flip_building(GameState.moving_building))
 	row.add_child(_edit_flip)
+	_edit_path_lay = _shop_button("길 깔기")
+	_edit_path_lay.custom_minimum_size = Vector2(150, 64)
+	_edit_path_lay.pressed.connect(func(): GameState.start_path_mode("lay"))
+	row.add_child(_edit_path_lay)
+	_edit_path_remove = _shop_button("길 없애기")
+	_edit_path_remove.custom_minimum_size = Vector2(150, 64)
+	_edit_path_remove.pressed.connect(func(): GameState.start_path_mode("remove"))
+	row.add_child(_edit_path_remove)
 	_edit_store = _shop_button("가방에 넣기")
 	_edit_store.custom_minimum_size = Vector2(150, 64)
 	_edit_store.pressed.connect(func(): GameState.store_deco(GameState.moving_deco))

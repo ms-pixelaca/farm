@@ -42,6 +42,7 @@ var placing_field := false # 가방의 밭을 풀밭에 놓는 중
 var brush := ""             # 한 번에 여러 칸: 고른 행동 ("plant:turnip", "water", "till", "fertilize"). 밭을 누르거나 쭉 끌면 해달이 차례로 해요
 var placing_deco := ""      # 가방의 꾸미기 물건을 풀밭에 놓는 중 ("deco_fence" 등)
 var moving_deco := Vector2i(-1, -1)  # 꾸미기에서 고른 장식이 있는 칸
+var path_mode := ""         # 꾸미기: "lay" 흙길 깔기, "remove" 길 없애기 (누르거나 쭉 끌어요)
 var edit_mode := false       # 꾸미기: 건물을 눌러서 옮기거나 방향을 바꿔요
 var moving_building := ""    # 꾸미기에서 고른 건물 ("kitchen", "market", "coop", "barn")
 var placing_building := ""   # 상점에서 고른 건물을 지을 풀밭을 고르는 중 (코인은 지을 때 내요)
@@ -715,6 +716,64 @@ func store_deco(p: Vector2i) -> void:
 	t.obstacle = ""
 	moving_deco = Vector2i(-1, -1)
 	Sfx.play("click")
+
+
+# ---------------- 흙길 깔기 / 없애기 (꾸미기 모드) ----------------
+
+func start_path_mode(mode: String) -> void:
+	## 꾸미기 모드에서 길 깔기("lay") 또는 길 없애기("remove")를 시작해요. 같은 걸 다시 누르면 꺼져요
+	placing_field = false
+	placing_deco = ""
+	placing_building = ""
+	brush = ""
+	moving_deco = Vector2i(-1, -1)
+	moving_building = ""
+	edit_mode = true
+	path_mode = "" if path_mode == mode else mode
+
+
+func can_lay_path(p: Vector2i) -> bool:
+	## 장애물 없는 풀밭에만 길을 깔아요
+	var t = tiles.get(p)
+	return t != null and t.ground == "grass" and t.obstacle == ""
+
+
+func can_remove_path(p: Vector2i) -> bool:
+	## 길은 모두 없앨 수 있어요 (처음부터 있던 길도). 동쪽 땅으로 가는 숲길만 빼고
+	var t = tiles.get(p)
+	return t != null and t.ground == "path" and t.obstacle == "" and not p in GATE_TILES
+
+
+func path_ok(p: Vector2i) -> bool:
+	if path_mode == "lay":
+		return can_lay_path(p)
+	if path_mode == "remove":
+		return can_remove_path(p)
+	return false
+
+
+func paint_path(p: Vector2i) -> bool:
+	## 누르거나 끌고 지나간 칸에 길을 깔거나 없애요
+	if path_mode == "lay":
+		if not can_lay_path(p):
+			return false
+		if coins < GameData.PATH_PRICE:
+			Sfx.play("nope")
+			message.emit("코인이 부족해요 (흙길 1칸 %d 코인)" % GameData.PATH_PRICE)
+			return false
+		coins -= GameData.PATH_PRICE
+		tiles[p].ground = "path"
+		tile_event.emit(p, "place", "")
+		Sfx.play("click", -8.0)
+		return true
+	if path_mode == "remove":
+		if not can_remove_path(p):
+			return false
+		tiles[p].ground = "grass"
+		tile_event.emit(p, "place", "")
+		Sfx.play("click", -8.0)
+		return true
+	return false
 
 
 func start_placing_field() -> bool:
