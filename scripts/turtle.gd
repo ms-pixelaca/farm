@@ -92,6 +92,12 @@ func can_walk(p: Vector2i) -> bool:
 	var t = GameState.get_tile(p)
 	if t == null or GameState.is_blocked(p) or t.ground == "soil":
 		return false
+	# 밭 바로 옆 칸도 피해요: 몸이 밭을 가리면 밭을 누르려다 할아버지가 눌려요
+	for dx in [-1, 0, 1]:
+		for dy in [-1, 0, 1]:
+			var n = GameState.get_tile(p + Vector2i(dx, dy))
+			if n != null and n.ground == "soil":
+				return false
 	return p.x < GameState.FARM_W or t.ground != "locked"
 
 

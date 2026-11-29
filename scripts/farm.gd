@@ -30,7 +30,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle", "chef_idle", "chef_talk"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	for id in GameData.all_decos():
 		_tex[id] = load("res://assets/art/%s.png" % id)
@@ -282,18 +282,34 @@ func _draw_ghost_at(p: Vector2i, ok: bool) -> void:
 	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24), size), false, col)
 
 
+func _npc_hit(mouse: Vector2, body: Vector2) -> bool:
+	## 이웃을 눌렀나요? 몸통 가운데 작은 동그라미만 쳐요.
+	## 밭 위를 눌렀으면 더 가운데를 눌러야 해요 (밭 누르기가 먼저)
+	var t = GameState.get_tile(Iso.tile_of(Iso.to_grid(mouse)))
+	var r := 28.0 if t != null and t.ground == "soil" else 44.0
+	return mouse.distance_to(body) < r
+
+
 func _tap(mouse: Vector2) -> void:
-	# 거북 할아버지를 누르면 다가가서 말을 걸어요 (몸통 근처를 누르면 돼요)
-	if not GameState.placing_field and GameState.placing_deco == "" and GameState.placing_building == "" and mouse.distance_to(turtle.position + Vector2(0, -60)) < 70.0:
+	# 도구(씨 뿌리기, 물 주기...)를 고른 동안엔 이웃은 안 눌리고 밭만 눌려요
+	var npc_ok := not GameState.placing_field and GameState.placing_deco == "" and GameState.placing_building == "" \
+			and not GameState.edit_mode and GameState.brush == ""
+	# 거북 할아버지를 누르면 다가가서 말을 걸어요
+	if npc_ok and _npc_hit(mouse, turtle.position + Vector2(0, -55)):
 		get_viewport().set_input_as_handled()
 		player.go_talk(turtle)
 		return
 	# 너구리 상인을 누르면 바로 사고파는 창
-	if not GameState.placing_field and GameState.placing_deco == "" and GameState.placing_building == "" and not GameState.edit_mode and GameState.raccoon_here() \
-			and mouse.distance_to(Iso.tile_center(GameState.raccoon_tile()) + Vector2(0, -50)) < 60.0:
+	if npc_ok and GameState.raccoon_here() and _npc_hit(mouse, Iso.tile_center(GameState.raccoon_tile()) + Vector2(0, -55)):
 		get_viewport().set_input_as_handled()
 		Sfx.play("click")
 		GameState.open_place.emit("raccoon")
+		return
+	# 펠 셰프를 누르면 이야기
+	if npc_ok and GameState.chef_here() and _npc_hit(mouse, Iso.tile_center(GameState.chef_tile()) + Vector2(0, -60)):
+		get_viewport().set_input_as_handled()
+		Sfx.play("click")
+		GameState.open_place.emit("chef")
 		return
 	var tile := Iso.tile_of(Iso.to_grid(mouse))
 	# 다 자란 작물 위 말풍선을 눌러도 그 밭을 수확해요
@@ -476,6 +492,8 @@ func _draw() -> void:
 	items.append([turtle.position.y, "turtle"])
 	if GameState.raccoon_here():
 		items.append([Iso.tile_center(GameState.raccoon_tile()).y, "raccoon"])
+	if GameState.chef_here():
+		items.append([Iso.tile_center(GameState.chef_tile()).y, "chef"])
 	if ox.visible:
 		items.append([ox.position.y, "ox"])
 	for i in animals.walkers.size():
@@ -492,6 +510,8 @@ func _draw() -> void:
 				_draw_turtle()
 			"raccoon":
 				_draw_raccoon()
+			"chef":
+				_draw_chef()
 			"ox":
 				_draw_ox()
 			_:
@@ -887,6 +907,15 @@ func _draw_raccoon() -> void:
 	var b := c + Vector2(-30, -186 + bob)
 	draw_texture_rect(_tex.bubble, Rect2(b, Vector2(60, 70)), false)
 	draw_texture_rect(load("res://assets/art/icon_coin.png"), Rect2(b + Vector2(10, 6), Vector2(40, 40)), false)
+
+
+func _draw_chef() -> void:
+	## 펠 셰프: 부엌 옆에 서 있어요. 대화 중이면 부리를 벌리고 날개를 들어요
+	var c := Iso.tile_center(GameState.chef_tile())
+	var talking: bool = GameState.talking_npc == "chef"
+	var tex: Texture2D = _tex.chef_talk if talking else _tex.chef_idle
+	var frame := int(_time * (4.0 if talking else 1.5)) % int(tex.get_width() / 320)
+	draw_texture_rect_region(tex, Rect2(c + Vector2(-85, -160), Vector2(170, 170)), Rect2(frame * 320, 0, 320, 320))
 
 
 func _draw_turtle() -> void:

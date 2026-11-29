@@ -679,5 +679,41 @@ func _ready() -> void:
 	check(gs.path_mode == "", "같은 버튼 다시 누르면 꺼짐")
 	gs.edit_mode = false
 
+	# ----- 이웃과 친해지기 -----
+	var ND = preload("res://scripts/npc_data.gd")
+	gs.friends = {}
+	gs.recent = {}
+	check(gs.hearts("turtle") == 0 and gs.can_gift("turtle"), "처음엔 하트 0, 선물 가능")
+	var chat1: Array = gs.npc_chat("turtle")
+	check(chat1.size() > 0 and gs.friend("turtle").pts == ND.TALK_PTS, "그날 처음 말 걸면 하트 점수 +%d" % ND.TALK_PTS)
+	var chat2: Array = gs.npc_chat("turtle")
+	check(chat2.size() == 1 and gs.friend("turtle").pts == ND.TALK_PTS, "같은 날 또 말 걸면 짧은 말, 점수 그대로")
+	gs.inventory["turnip_soup"] = 1
+	var react: Array = gs.give_gift("turtle", "turnip_soup")
+	check(react.size() == 1 and str(react[0][1]).find("순무 수프") >= 0 and gs.friend("turtle").pts == ND.TALK_PTS + ND.GIFT_PTS.love, "좋아하는 선물: 이름이 든 반응, 점수 많이")
+	gs.inventory["turnip"] = 3
+	check(gs.give_gift("turtle", "turnip").is_empty() and gs.inventory.turnip == 3, "선물은 하루 한 번")
+	check(gs.gift_taste("raccoon", "turnip") == "dislike" and gs.gift_taste("owl", "blueberry_jam") == "love", "이웃마다 취향이 달라요")
+	gs.friend("turtle").pts = 19
+	check(gs.heart_event_pending("turtle").is_empty(), "하트 2개 전엔 하트 이야기 없음")
+	gs.friend("turtle").pts = 20
+	var soup0: int = gs.inventory.get("turnip_soup", 0)
+	check(not gs.heart_event_pending("turtle").is_empty(), "하트 2개: 하트 이야기")
+	check(gs.heart_event_done("turtle") != "" and gs.inventory.turnip_soup == soup0 + 1 and gs.heart_event_pending("turtle").is_empty(), "하트 이야기 선물 받고 끝")
+	gs.friend("owl").pts = 60
+	var rcost: int = int(gs.research_info("boil").cost)
+	check(gs.research_cost("boil") == int(round(rcost * 0.9)), "박사 하트 6: 연구비 10% 할인")
+	gs.friends = {}
+	gs.note_recent("harvest", "pumpkin")
+	var heard: Array = gs.npc_chat("chef")
+	check(str(heard[0][1]).find("호박") >= 0, "최근 처음 거둔 작물 이야기")
+	for npc in ND.NPC_ORDER:
+		check(ND.HEART_EVENTS[npc].size() == 5 and ND.CHATS[npc].size() >= 8 and ND.AGAIN.has(npc), "%s 대사 다 있음" % npc)
+		for k in ["love", "like", "dislike"]:
+			for id in ND.NPCS[npc][k + "s"]:
+				check(GameData.CROPS.has(id) or GameData.RECIPES.has(id) or GameData.PRODUCTS.has(id), "%s %s: %s 는 있는 물건" % [npc, k, id])
+	for r in GameData.TURTLE_REQUESTS:
+		check(r.has("after"), "부탁 뒷이야기: " + str(r.needs.keys()))
+
 	print("FAILS: ", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

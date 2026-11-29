@@ -12,6 +12,7 @@ signal free_cooked(result: Dictionary)  # 마음대로 요리가 끝났을 때 (
 signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
 const GameData = preload("res://scripts/game_data.gd")
+const NpcData = preload("res://scripts/npc_data.gd")
 const SAVE_PATH := "user://save.json"
 const SAVE_VERSION := 5  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
 const AUTOSAVE_SECONDS := 10.0
@@ -54,6 +55,12 @@ var _bpos := {}              # 건물 위치 (칸) 기억
 var turtle_tile := TURTLE_HOME  # 거북 할아버지가 지금 있는 칸 (turtle.gd 가 알려 줘요)
 var turtle_met := false    # 거북 할아버지와 처음 인사했는지
 var turtle_request := 0    # 몇 번째 부탁인지
+var friends := {}           # 이웃과 친한 정도 {"turtle": {"pts": 0, "talk": 날짜, "gift": 날짜, "scene": 본 하트 이야기 수, "heard": 들은 소식}}
+var tutorial_talked := {}   # 처음 안내에서 대화를 나눈 단계 {"plant": true}
+var chef_met := false       # 펠 셰프와 인사했는지
+var recent := {}            # 해달이 최근에 한 일 {"kind": "harvest", "item": "pumpkin", "day": 12} (이웃이 이야기해요)
+var firsts := {}            # 처음 거둔 작물 {"pumpkin": true}
+var request_after := {"idx": -1, "day": -1}  # 마지막으로 들어준 부탁 (다음 날 뒷이야기)
 var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0 이 되면 꺼낼 수 있어요
 var time_scale := 1.0      # 테스트용 배속 (설정의 1/2/4/8배, F9 는 60배). 저장하지 않아서 다시 켜면 1배
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
@@ -292,6 +299,7 @@ func add_xp(amount: int) -> void:
 			open_expansion()
 		if not build_by_shop:
 			_unlock_buildings()
+		note_recent("level", "")
 		leveled_up.emit(level, unlock)
 
 
@@ -421,6 +429,10 @@ func harvest(p: Vector2i) -> void:
 	var cid: String = t.crop
 	var before: int = inventory.get(cid, 0)
 	inventory[cid] = before + 1
+	if not firsts.get(cid, false):
+		firsts[cid] = true
+		if cid != "turnip":
+			note_recent("harvest", cid)
 	if researched("lucky_harvest") and randf() < 0.25:
 		inventory[cid] += 1
 		message.emit("풍년! %s 하나 더" % crop.name)
@@ -581,6 +593,8 @@ func base_sell_price(crop_id: String) -> float:
 	var price: float = GameData.CROPS[crop_id].sell if GameData.CROPS.has(crop_id) else GameData.PRODUCTS[crop_id].sell
 	if level >= GameData.REGULAR_LEVEL:
 		price *= 1.0 + GameData.REGULAR_BONUS
+	if hearts("turtle") >= 6:
+		price *= 1.05  # 거북 할아버지 하트 6
 	return price
 
 
@@ -1005,13 +1019,202 @@ func deliver_request() -> bool:
 	for item in r.needs:
 		inventory[item] -= r.needs[item]
 	coins += r.coins
+	request_after = {"idx": _request_index(), "day": day_index()}
 	turtle_request = _request_index() + 1
+	add_friend("turtle", NpcData.REQUEST_PTS)
 	Sfx.play("reward")
 	message.emit("거북 할아버지: 고맙네! (+%d 코인, +%d 경험치)" % [r.coins, r.xp])
 	tile_event.emit(turtle_tile, "harvest", "+%d XP" % r.xp)
 	add_xp(r.xp)
 	quest_event("request")
 	return true
+
+
+# ---------------- 이웃과 친해지기 ----------------
+
+func friend(npc: String) -> Dictionary:
+	if not friends.has(npc):
+		friends[npc] = {"pts": 0, "talk": -1, "gift": -1, "scene": 0, "heard": ""}
+	return friends[npc]
+
+
+func hearts(npc: String) -> int:
+	return mini(NpcData.MAX_HEARTS, int(friend(npc).pts) / NpcData.HEART_PTS)
+
+
+func add_friend(npc: String, pts: int) -> void:
+	var f := friend(npc)
+	f.pts = clampi(int(f.pts) + pts, 0, NpcData.MAX_HEARTS * NpcData.HEART_PTS)
+
+
+func npc_met(npc: String) -> bool:
+	match npc:
+		"turtle":
+			return turtle_met
+		"chef":
+			return chef_met
+		"owl":
+			return owl_met
+		"raccoon":
+			return raccoon_visit >= 0
+	return false
+
+
+func note_recent(kind: String, item: String) -> void:
+	recent = {"kind": kind, "item": item, "day": day_index()}
+
+
+func is_night() -> bool:
+	## 하늘이 어두운 때 (weather_fx.gd 의 12분 낮밤과 같아요: 8분 낮, 1분 노을, 2분 밤, 1분 새벽)
+	var t := fposmod(total_seconds, 720.0)
+	return t >= 540.0 and t < 660.0
+
+
+func is_evening() -> bool:
+	var t := fposmod(total_seconds, 720.0)
+	return t >= 480.0 and t < 540.0
+
+
+func _chat_ok(when: Dictionary, npc: String) -> bool:
+	for k in when:
+		match k:
+			"weather":
+				if current_weather() != when.weather:
+					return false
+			"season":
+				if current_season() != when.season:
+					return false
+			"night":
+				if is_night() != bool(when.night):
+					return false
+			"evening":
+				if is_evening() != bool(when.evening):
+					return false
+			"min_heart":
+				if hearts(npc) < int(when.min_heart):
+					return false
+			"min_level":
+				if level < int(when.min_level):
+					return false
+			"building":
+				if not has_building(str(when.building)):
+					return false
+	return true
+
+
+func _fill(lines: Array, item: String) -> Array:
+	## 대사 속 {item} 을 물건 이름으로 바꿔요
+	var out := []
+	for l in lines:
+		var c: Array = l.duplicate()
+		c[1] = str(c[1]).replace("{item}", GameData.item_name(item))
+		out.append(c)
+	return out
+
+
+func npc_chat(npc: String) -> Array:
+	## 말 걸기: 그날 처음이면 하트가 조금 오르고, 날씨/계절/낮밤/최근 일에 맞는 이야기를 해요
+	var f := friend(npc)
+	var d := day_index()
+	if int(f.talk) == d:
+		var again: Array = NpcData.AGAIN[npc]
+		return [again[randi() % again.size()]]
+	f.talk = d
+	add_friend(npc, NpcData.TALK_PTS)
+	# 1) 어제 들어준 부탁 뒷이야기 (거북 할아버지)
+	if npc == "turtle" and int(request_after.idx) >= 0 and d > int(request_after.day) and d - int(request_after.day) <= 5:
+		var r: Dictionary = GameData.TURTLE_REQUESTS[int(request_after.idx)]
+		request_after = {"idx": -1, "day": -1}
+		if r.has("after"):
+			return [["turtle", r.after]]
+	# 2) 최근에 해달이 한 일 (3일 안, 그 이웃이 아직 이야기하지 않은 것)
+	if not recent.is_empty() and d - int(recent.day) <= 3:
+		var key := "%s:%s:%d" % [recent.kind, recent.item, recent.day]
+		if f.heard != key and NpcData.RECENT.has(recent.kind):
+			f.heard = key
+			return _fill(NpcData.RECENT[recent.kind][npc], str(recent.item))
+	# 3) 조건에 맞는 수다. 조건이 붙은 이야기를 더 자주 골라요
+	var special := []
+	var plain := []
+	for c in NpcData.CHATS[npc]:
+		var when: Dictionary = c.get("when", {})
+		if not _chat_ok(when, npc):
+			continue
+		if when.is_empty():
+			plain.append(c.lines)
+		else:
+			special.append(c.lines)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = d * 131 + npc.hash()
+	if not special.is_empty() and (plain.is_empty() or rng.randf() < 0.65):
+		return special[rng.randi() % special.size()]
+	return plain[rng.randi() % plain.size()]
+
+
+func can_gift(npc: String) -> bool:
+	return int(friend(npc).gift) != day_index()
+
+
+func gift_taste(npc: String, item: String) -> String:
+	var n: Dictionary = NpcData.NPCS[npc]
+	if item in n.loves:
+		return "love"
+	if item in n.likes:
+		return "like"
+	if item in n.dislikes:
+		return "dislike"
+	return "neutral"
+
+
+func give_gift(npc: String, item: String) -> Array:
+	## 선물하기 (하루 한 번). 반응 대사를 돌려줘요
+	if not can_gift(npc) or int(inventory.get(item, 0)) <= 0:
+		return []
+	inventory[item] -= 1
+	friend(npc).gift = day_index()
+	var taste := gift_taste(npc, item)
+	add_friend(npc, int(NpcData.GIFT_PTS[taste]))
+	Sfx.play("reward" if taste in ["love", "like"] else "click")
+	var pool: Array = NpcData.NPCS[npc].react[taste]
+	var line: String = pool[randi() % pool.size()]
+	quest_event("gift")
+	save_game()
+	return _fill([[npc, line]], item)
+
+
+func heart_event_pending(npc: String) -> Dictionary:
+	## 아직 안 본 하트 이야기 중 하트가 된 것
+	var evs: Array = NpcData.HEART_EVENTS[npc]
+	var i := int(friend(npc).scene)
+	if i < evs.size() and hearts(npc) >= int(evs[i].hearts):
+		return evs[i]
+	return {}
+
+
+func heart_event_done(npc: String) -> String:
+	## 하트 이야기를 다 봤어요: 선물을 주고 알림 문장을 돌려줘요
+	var ev := heart_event_pending(npc)
+	if ev.is_empty():
+		return ""
+	friend(npc).scene = int(friend(npc).scene) + 1
+	var got := ""
+	if ev.has("reward"):
+		var r: Dictionary = ev.reward
+		if r.has("item"):
+			inventory[r.item] = int(inventory.get(r.item, 0)) + int(r.get("count", 1))
+			got = "%s %d개를 받았어요" % [GameData.item_name(r.item), int(r.get("count", 1))]
+		else:
+			_give(r)
+			if r.has("coins"):
+				got = "%d 코인을 받았어요" % int(r.coins)
+			elif r.has("energy"):
+				got = "에너지 +%d" % int(r.energy)
+		Sfx.play("reward")
+	elif ev.has("perk"):
+		got = "이제부터: " + str(ev.perk)
+		Sfx.play("reward")
+	save_game()
+	return got
 
 
 # ---------------- 하루 퀘스트와 출석 ----------------
@@ -1280,6 +1483,25 @@ func raccoon_left() -> float:
 	return maxf(0.0, GameData.RACCOON_STAY - fmod(total_seconds, GameData.RACCOON_CYCLE))
 
 
+var talking_npc := ""       # 지금 대화 창이 열린 이웃 (그림이 말하는 모습이 돼요)
+
+
+func chef_here() -> bool:
+	## 펠 셰프는 부엌을 짓고 인사한 뒤부터 부엌 옆에 있어요
+	return chef_met and has_building("kitchen")
+
+
+func chef_tile() -> Vector2i:
+	## 부엌 오른쪽 아래 빈 풀밭이나 길 (밭이 아닌 곳)
+	var k := building_tile("kitchen")
+	for off in [Vector2i(2, 1), Vector2i(2, 0), Vector2i(1, 2), Vector2i(0, 2), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(2, 2), Vector2i(1, -1)]:
+		var p: Vector2i = k + off
+		var t = tiles.get(p)
+		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and p != turtle_tile:
+			return p
+	return k + Vector2i(2, 1)
+
+
 func raccoon_tile() -> Vector2i:
 	## 공판장 옆 빈 풀밭이나 길 (거북 할아버지 자리는 피해요)
 	var m := building_tile("market")
@@ -1313,7 +1535,8 @@ func raccoon_wants() -> String:
 
 
 func raccoon_price(item: String) -> int:
-	return int(round(sell_price(item) * GameData.RACCOON_BUY_RATE))
+	var rate: float = GameData.RACCOON_BUY_RATE * (1.1 if hearts("raccoon") >= 6 else 1.0)  # 너구리 하트 6
+	return int(round(sell_price(item) * rate))
 
 
 func raccoon_sold_count(id: String) -> int:
@@ -1450,8 +1673,17 @@ func animal_max(kind: String) -> int:
 
 
 func dish_energy(recipe_id: String) -> int:
-	var e := int(GameData.RECIPES[recipe_id].energy)
-	return int(round(e * 1.25)) if researched("master_chef") else e
+	var e := float(GameData.RECIPES[recipe_id].energy)
+	if researched("master_chef"):
+		e *= 1.25
+	if hearts("chef") >= 6:
+		e *= 1.1  # 펠 셰프 하트 6
+	return int(round(e))
+
+
+func research_cost(id: String) -> int:
+	var c := int(research_info(id).get("cost", 0))
+	return int(round(c * 0.9)) if hearts("owl") >= 6 else c  # 부엉이 박사 하트 6
 
 
 func can_research(id: String) -> String:
@@ -1467,8 +1699,8 @@ func can_research(id: String) -> String:
 		return "Lv.%d 부터 연구할 수 있어요" % r.level
 	if research_now.id != "":
 		return "지금은 %s 를 연구하고 있어요" % research_info(research_now.id).name
-	if coins < int(r.cost):
-		return "코인이 부족해요 (%d 필요)" % r.cost
+	if coins < research_cost(id):
+		return "코인이 부족해요 (%d 필요)" % research_cost(id)
 	return ""
 
 
@@ -1479,7 +1711,7 @@ func start_research(id: String) -> bool:
 		message.emit(why)
 		return false
 	var r := research_info(id)
-	coins -= int(r.cost)
+	coins -= research_cost(id)
 	research_now = {"id": id, "left": float(r.seconds)}
 	Sfx.play("coin")
 	message.emit("부엉이 박사가 %s 를 연구하기 시작했어요" % r.name)
@@ -1641,6 +1873,8 @@ func cook(recipe_id: String) -> bool:
 	var secs := cook_seconds(recipe_id)
 	var first: bool = not cooked.get(recipe_id, false)
 	cooked[recipe_id] = true
+	if first and recipe_id != "roast_turnip":
+		note_recent("cook", recipe_id)
 	Sfx.play("cook")
 	tutorial_mark("cook")
 	if recipe_id == "turnip_skewer":
@@ -1774,6 +2008,12 @@ func new_game() -> void:
 	moving_building = ""
 	turtle_met = false
 	turtle_request = 0
+	friends = {}
+	tutorial_talked = {}
+	chef_met = false
+	recent = {}
+	firsts = {}
+	request_after = {"idx": -1, "day": -1}
 	tiles = {}
 	intro_seen = false
 	tutorial_done = {}
@@ -2206,6 +2446,12 @@ func save_game() -> void:
 		"building_flip": building_flip,
 		"turtle_met": turtle_met,
 		"turtle_request": turtle_request,
+		"friends": friends,
+		"tutorial_talked": tutorial_talked,
+		"chef_met": chef_met,
+		"recent": recent,
+		"firsts": firsts,
+		"request_after": request_after,
 		"intro_seen": intro_seen,
 		"tutorial_done": tutorial_done,
 		"tutorial_over": tutorial_over,
@@ -2351,6 +2597,27 @@ func load_game() -> bool:
 	owl_met = bool(data.get("owl_met", research_done.size() > 1 or research_now.id != ""))
 	turtle_met = bool(data.get("turtle_met", false))
 	turtle_request = int(data.get("turtle_request", 0))
+	friends = {}
+	var fr = data.get("friends", {})
+	for k in fr:
+		if NpcData.NPCS.has(k):
+			var v: Dictionary = fr[k]
+			friends[k] = {"pts": int(v.get("pts", 0)), "talk": int(v.get("talk", -1)), "gift": int(v.get("gift", -1)),
+					"scene": int(v.get("scene", 0)), "heard": str(v.get("heard", ""))}
+	tutorial_talked = {}
+	for k in data.get("tutorial_talked", {}):
+		tutorial_talked[k] = true
+	# 옛 저장: 이미 부엌이 있으면 셰프는 부엌을 처음 열 때 인사해요
+	chef_met = bool(data.get("chef_met", false))
+	var rc = data.get("recent", {})
+	recent = {} if rc.is_empty() else {"kind": str(rc.get("kind", "")), "item": str(rc.get("item", "")), "day": int(rc.get("day", 0))}
+	firsts = {}
+	for k in data.get("firsts", {}):
+		firsts[k] = true
+	var ra = data.get("request_after", {})
+	request_after = {"idx": int(ra.get("idx", -1)), "day": int(ra.get("day", -1))}
+	if int(request_after.idx) >= GameData.TURTLE_REQUESTS.size():
+		request_after = {"idx": -1, "day": -1}
 	var ck = data.get("cooking", {})
 	cooking = {"recipe": str(ck.get("recipe", "")), "left": float(ck.get("left", 0.0))}
 	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.

@@ -4,6 +4,7 @@ extends CanvasLayer
 ## 처음 배우기 쉽게 코드로 만들었어요. 나중에 에디터에서 다시 꾸며도 돼요.
 
 const GameData = preload("res://scripts/game_data.gd")
+const NpcData = preload("res://scripts/npc_data.gd")
 const Iso = preload("res://scripts/iso.gd")
 const FONT_PATH := "res://assets/fonts/Jua-Regular.ttf"
 const INK := Color(0.29, 0.18, 0.13)
@@ -72,7 +73,12 @@ var _mk_sig := ""         # 목록을 다시 만들지 정하는 표시
 var _talk_layer: Control
 var _talk_text: Label
 var _talk_buttons: HBoxContainer
-var _talk_page := 0
+var _talk_npc := "turtle"     # 지금 대화하는 이웃
+var _talk_face: TextureRect
+var _talk_name: Label
+var _talk_hearts: HeartRow
+var _talk_gifts: ScrollContainer
+var _talk_gift_box: HFlowContainer
 var _guide: Control
 var _guide_text: Label
 var _guide_done_time := 0.0
@@ -134,6 +140,9 @@ var _story_text: Label
 var _story_button: Button
 var _story_page := 0
 var _story_lines: Array = []
+var _guide_face: TextureRect
+var _story_cb := Callable()    # 대화(play_talk)가 끝나면 부를 함수
+var _story_choices: HBoxContainer  # 해달 대답 고르기 버튼들
 var _reset_key_time := -10000
 var _settings_layer: Control # 설정 창 (소리 켜고 끄기)
 var _speed_btns: Array = []  # 설정의 테스트용 배속 버튼들
@@ -386,13 +395,22 @@ func _ready() -> void:
 		_close_tile_menu()
 		Sfx.play("click")
 		if kind == "kitchen":
-			_kitchen_layer.visible = true
+			if not GameState.chef_met and GameState.tutorial_over:
+				# 처음 안내를 건너뛰었거나 옛 저장: 부엌을 처음 열면 펠 셰프가 인사해요
+				play_talk(NpcData.CHEF_HELLO, "", func():
+					GameState.chef_met = true
+					GameState.save_game()
+					_kitchen_layer.visible = true)
+			else:
+				_kitchen_layer.visible = true
 		elif kind == "turtle":
 			_open_turtle()
 		elif kind in ["coop", "barn"]:
 			_open_home(kind)
 		elif kind == "raccoon":
 			_open_raccoon()
+		elif kind == "chef":
+			open_npc("chef")
 		elif kind == "lab":
 			_open_lab()
 		else:
@@ -1036,7 +1054,7 @@ func _end_intro() -> void:
 		if not GameState.turtle_met:
 			# 마지막 사진(할아버지가 열쇠를 건네는 장면)에서 바로 이어서 첫 인사
 			tw.tween_interval(0.4)
-			tw.tween_callback(_open_turtle)
+			tw.tween_callback(_open_turtle)  # 첫 인사 대화
 
 
 # ---------- 계절 축제 ----------
@@ -1185,7 +1203,16 @@ func _fill_raccoon() -> void:
 	talk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(talk)
 	var left := int(GameState.raccoon_left())
-	col.add_child(_ink_label("코인 %d · 떠나기까지 %d분 %02d초" % [GameState.coins, left / 60, left % 60], 18))
+	var rrow := HBoxContainer.new()
+	rrow.add_theme_constant_override("separation", 14)
+	col.add_child(rrow)
+	rrow.add_child(_ink_label("코인 %d · 떠나기까지 %d분 %02d초" % [GameState.coins, left / 60, left % 60], 18))
+	var rac_b := _shop_button("너구리와 이야기")
+	rac_b.custom_minimum_size.x = 200
+	rac_b.pressed.connect(func():
+		_raccoon_layer.visible = false
+		open_npc("raccoon"))
+	rrow.add_child(rac_b)
 	# ----- 사기 -----
 	_shop_section(_raccoon_box, "너구리의 특별한 물건 (이번 방문에 살 수 있는 개수가 정해져 있어요)")
 	for i in GameData.RACCOON_SELLS.size():
@@ -1260,12 +1287,18 @@ func _build_story(root: Control) -> void:
 	_story_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_story_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(_story_text)
+	var brow := HBoxContainer.new()
+	brow.alignment = BoxContainer.ALIGNMENT_END
+	brow.add_theme_constant_override("separation", 12)
+	col.add_child(brow)
+	_story_choices = HBoxContainer.new()
+	_story_choices.add_theme_constant_override("separation", 12)
+	brow.add_child(_story_choices)
 	_story_button = _shop_button("다음")
-	_story_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_story_button.pressed.connect(_next_story_page)
-	col.add_child(_story_button)
+	brow.add_child(_story_button)
 	_story.gui_input.connect(func(e):
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and not _story_choices.visible:
 			_next_story_page())
 	_story.visible = false
 
@@ -1279,6 +1312,23 @@ func _story_face_texture(who: String) -> Texture2D:
 	if who == "turtle":
 		return load("res://assets/art/turtle_portrait.png")
 	return load("res://assets/art/portrait_%s.png" % who)
+
+
+func play_talk(lines: Array, title: String, on_done := Callable()) -> void:
+	## 여러 줄 대화를 보여 줘요. 줄의 세 번째 칸에 대답 고르기가 있으면 버튼이 나와요. 끝나면 on_done
+	_story_skill = "@talk"
+	_story_cb = on_done
+	_story_lines = lines.duplicate()
+	_story_page = 0
+	_story_title.text = title
+	_show_story_page()
+	_story.visible = true
+
+
+func _pick_choice(more: Array) -> void:
+	## 고른 대답에 이어지는 대사를 끼워 넣고 넘어가요
+	_story_lines = _story_lines.slice(0, _story_page + 1) + more + _story_lines.slice(_story_page + 1)
+	_next_story_page()
 
 
 func _maybe_show_story() -> void:
@@ -1331,7 +1381,22 @@ func _show_story_page() -> void:
 	_story_name.text = GameData.SPEAKER_NAMES.get(line[0], "")
 	_story_text.text = line[1]
 	Sfx.play("page", -8.0)
+	for c in _story_choices.get_children():
+		_story_choices.remove_child(c)
+		c.queue_free()
+	var asks: Array = line[2] if line.size() > 2 else []
+	_story_choices.visible = not asks.is_empty()
+	_story_button.visible = asks.is_empty()
+	for a in asks:
+		var b := _shop_button(str(a[0]))
+		b.custom_minimum_size.x = 200
+		var more: Array = a[1]
+		b.pressed.connect(func(): _pick_choice(more))
+		_story_choices.add_child(b)
 	var last := _story_page == _story_lines.size() - 1
+	if _story_skill == "@talk":
+		_story_button.text = "좋아요" if last else "다음"
+		return
 	_story_button.text = ("연구소 들어가기" if _story_skill == "@owl" else ("좋아요!" if _story_skill != "" else "목표 확인!")) if last else "다음"
 
 
@@ -1340,6 +1405,13 @@ func _next_story_page() -> void:
 	_story_page += 1
 	if _story_page >= _story_lines.size():
 		_story.visible = false
+		if _story_skill == "@talk":
+			_story_skill = ""
+			var cb := _story_cb
+			_story_cb = Callable()
+			if cb.is_valid():
+				cb.call()
+			return
 		if _story_skill == "@owl":
 			_story_skill = ""
 			GameState.owl_met = true
@@ -2338,6 +2410,7 @@ func _build_guide(root: Control) -> void:
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	face.custom_minimum_size = Vector2(76, 76)
 	row.add_child(face)
+	_guide_face = face
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 4)
 	row.add_child(col)
@@ -2375,10 +2448,14 @@ func _update_guide(delta: float) -> void:
 	var step := GameState.tutorial_step()
 	if step.is_empty():
 		if _tutorial_running:
-			# 방금 다 끝냈어요: 마지막 인사를 잠깐 보여 줘요
+			# 방금 다 끝냈어요: 할아버지와 셰프가 마지막 인사를 해요 (건너뛰었으면 짧게)
 			_tutorial_running = false
-			_guide_text.text = GameData.TUTORIAL_DONE_TEXT
-			_guide_done_time = 6.0
+			_guide_face.texture = _story_face_texture("turtle")
+			if GameState.tutorial_done.get("collect", false) and not _story.visible:
+				play_talk(NpcData.TUTORIAL_END, "")
+			else:
+				_guide_text.text = GameData.TUTORIAL_DONE_TEXT
+				_guide_done_time = 6.0
 		if _guide_done_time > 0.0:
 			_guide_done_time -= delta
 			_guide_tip = ""
@@ -2397,6 +2474,17 @@ func _update_guide(delta: float) -> void:
 		_pulse_ui("" if tip.is_empty() or not _guide.visible else str(tip.target))
 		return
 	_tutorial_running = true
+	var tt_talk: Dictionary = NpcData.TUTORIAL_TALK.get(step.id, {})
+	_guide_face.texture = _story_face_texture(str(tt_talk.get("who", "turtle")))
+	if not busy and not tt_talk.is_empty() and not GameState.tutorial_talked.get(step.id, false) and GameState.placing_building == "":
+		# 이 단계를 시작하기 전에 대화부터 나눠요 (한 번만)
+		GameState.tutorial_talked[step.id] = true
+		if step.id == "cook":
+			GameState.chef_met = true  # 부엌을 짓자마자 펠 셰프가 날아와요
+		GameState.save_game()
+		_guide.visible = false
+		play_talk(tt_talk.lines, "")
+		return
 	_guide_tip = ""
 	_guide_ok = step.id if step.get("ok", false) else ""
 	_guide_skip.text = "알겠네" if _guide_ok != "" else "안내 건너뛰기"
@@ -2433,10 +2521,28 @@ func _pulse_ui(target: String) -> void:
 		c.modulate = Color(1.0, 1.0, 1.0).lerp(Color(1.6, 1.4, 0.6), k)
 
 
-# ---------- 거북 할아버지 대화 ----------
+# ---------- 이웃과 대화 (거북 할아버지, 펠 셰프, 부엉이 박사, 너구리 상인) ----------
+
+class HeartRow extends Control:
+	## 하트 10개 줄 (찬 하트는 분홍)
+	var filled := 0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(300, 28)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		for i in 10:
+			var c := Vector2(14 + i * 29, 15)
+			var r := 11.0
+			var col := Color("#f0587a") if i < filled else Color("#e6d3bd")
+			draw_circle(c + Vector2(-r * 0.48, -r * 0.2), r * 0.56, col)
+			draw_circle(c + Vector2(r * 0.48, -r * 0.2), r * 0.56, col)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 1.02, 0), c + Vector2(r * 1.02, 0), c + Vector2(0, r * 0.98)]), col)
+
 
 func _build_talk_window(root: Control) -> void:
-	## 화면 아래 대화 상자: 왼쪽 거북이 얼굴, 이름, 대사, 버튼들
+	## 화면 아래 대화 상자: 왼쪽 얼굴, 이름과 하트, 대사(또는 선물 고르기), 버튼들
 	_talk_layer = Control.new()
 	root.add_child(_talk_layer)
 	_talk_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -2445,6 +2551,10 @@ func _build_talk_window(root: Control) -> void:
 	dim.color = Color(0, 0, 0, 0.2)
 	_talk_layer.add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(e):
+		# 창 바깥 아무 데나 누르면 닫혀요
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_close_talk())
 	var win := PanelContainer.new()
 	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 5, 28)
 	sb.set_content_margin_all(18)
@@ -2453,31 +2563,46 @@ func _build_talk_window(root: Control) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	win.add_child(row)
-	var face := TextureRect.new()
-	face.texture = load("res://assets/art/turtle_portrait.png")
-	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	face.custom_minimum_size = Vector2(150, 130)
-	row.add_child(face)
+	_talk_face = TextureRect.new()
+	_talk_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_talk_face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_talk_face.custom_minimum_size = Vector2(150, 130)
+	row.add_child(_talk_face)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(col)
-	var name_l := Label.new()
-	name_l.text = GameData.TURTLE_NAME
-	name_l.add_theme_font_size_override("font_size", 26)
-	name_l.add_theme_color_override("font_color", Color("#5a9a48"))
-	name_l.add_theme_constant_override("outline_size", 0)
-	col.add_child(name_l)
-	_talk_text = _ink_label("", 24)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	col.add_child(head)
+	_talk_name = Label.new()
+	_talk_name.add_theme_font_size_override("font_size", 26)
+	_talk_name.add_theme_color_override("font_color", Color("#5a9a48"))
+	_talk_name.add_theme_constant_override("outline_size", 0)
+	head.add_child(_talk_name)
+	_talk_hearts = HeartRow.new()
+	_talk_hearts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_talk_hearts)
+	_talk_text = _ink_label("", 22)
 	_talk_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_talk_text.custom_minimum_size = Vector2(600, 64)
+	_talk_text.custom_minimum_size = Vector2(700, 64)
 	col.add_child(_talk_text)
+	# 선물 고르기: 가방의 작물, 달걀/우유, 요리
+	_talk_gifts = ScrollContainer.new()
+	_talk_gifts.custom_minimum_size = Vector2(700, 200)
+	_talk_gifts.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_talk_gifts.visible = false
+	col.add_child(_talk_gifts)
+	_talk_gift_box = HFlowContainer.new()
+	_talk_gift_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_talk_gift_box.add_theme_constant_override("h_separation", 8)
+	_talk_gift_box.add_theme_constant_override("v_separation", 8)
+	_talk_gifts.add_child(_talk_gift_box)
 	_talk_buttons = HBoxContainer.new()
 	_talk_buttons.add_theme_constant_override("separation", 10)
 	_talk_buttons.alignment = BoxContainer.ALIGNMENT_END
 	col.add_child(_talk_buttons)
-	win.custom_minimum_size.x = 860
+	win.custom_minimum_size.x = 980
 	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	win.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
@@ -2485,59 +2610,176 @@ func _build_talk_window(root: Control) -> void:
 
 func _talk_button(text: String, on_press: Callable, dimmed := false) -> void:
 	var b := _shop_button(text)
-	b.custom_minimum_size.x = 160
+	b.custom_minimum_size.x = 132
 	if dimmed:
 		b.modulate.a = 0.5
 	b.pressed.connect(on_press)
 	_talk_buttons.add_child(b)
 
 
-func _open_turtle() -> void:
-	_talk_page = 0
-	_talk_layer.visible = true
-	_show_turtle_talk()
-
-
-func _show_turtle_talk() -> void:
+func _clear_talk_buttons() -> void:
 	for c in _talk_buttons.get_children():
+		_talk_buttons.remove_child(c)
 		c.queue_free()
-	if not GameState.turtle_met:
-		# 처음 만났을 때 인사 (여러 장)
-		_talk_text.text = GameData.TURTLE_HELLO[_talk_page]
-		var last := _talk_page == GameData.TURTLE_HELLO.size() - 1
-		_talk_button("화면 보기" if last and not GameState.tutorial_over else "다음", _next_hello)
+
+
+func _open_turtle() -> void:
+	open_npc("turtle")
+
+
+func open_npc(npc: String) -> void:
+	## 이웃에게 말 걸기. 처음이면 인사, 하트 이야기가 있으면 그것부터, 아니면 대화 메뉴
+	_talk_npc = npc
+	GameState.talking_npc = npc
+	_talk_layer.visible = false
+	if npc == "turtle" and not GameState.turtle_met:
+		play_talk(NpcData.TURTLE_HELLO, "", func():
+			GameState.turtle_met = true
+			GameState.save_game()
+			if not GameState.tutorial_over:
+				get_node("../Turtle").end_talk()
+				start_tour()  # 첫 인사가 끝나면 화면 안내, 그다음 밭 안내로
+			else:
+				_show_npc_menu())
 		return
+	if npc == "chef" and not GameState.chef_met:
+		play_talk(NpcData.CHEF_HELLO, "", func():
+			GameState.chef_met = true
+			GameState.save_game()
+			_show_npc_menu())
+		return
+	var ev := GameState.heart_event_pending(npc)
+	if not ev.is_empty():
+		play_talk(ev.lines, "%s와 더 친해졌어요 · 하트 %d" % [NpcData.NPCS[npc].name, int(ev.hearts)], func():
+			var got := GameState.heart_event_done(npc)
+			if got != "":
+				show_message(got)
+			_show_npc_menu())
+		return
+	_show_npc_menu()
+
+
+func _show_npc_menu() -> void:
+	var npc := _talk_npc
+	var n: Dictionary = NpcData.NPCS[npc]
+	_talk_layer.visible = true
+	_talk_face.texture = _story_face_texture(npc)
+	_talk_name.text = n.name
+	_talk_hearts.filled = GameState.hearts(npc)
+	_talk_hearts.queue_redraw()
+	_talk_gifts.visible = false
+	_talk_text.visible = true
+	var gift_note := "오늘 선물을 줄 수 있어요." if GameState.can_gift(npc) else "오늘은 선물을 줬어요. 내일 또 줄 수 있어요."
+	var next := ""
+	var evs: Array = NpcData.HEART_EVENTS[npc]
+	var si := int(GameState.friend(npc).scene)
+	if si < evs.size():
+		next = " 하트 %d개가 되면 이야기가 있어요." % int(evs[si].hearts)
+	_talk_text.text = "%s\n%s%s" % [n.about, gift_note, next]
+	_clear_talk_buttons()
+	_talk_button("이야기하기", _npc_chat)
+	_talk_button("선물하기", _npc_gift_pick, not GameState.can_gift(npc))
+	match npc:
+		"turtle":
+			_talk_button("부탁 듣기", _show_request)
+			_talk_button("공판장", _turtle_to_market)
+		"owl":
+			_talk_button("연구소", func():
+				_close_talk()
+				_open_lab())
+		"raccoon":
+			if GameState.raccoon_here():
+				_talk_button("물건 보기", func():
+					_close_talk()
+					_open_raccoon())
+		"chef":
+			_talk_button("부엌", func():
+				_close_talk()
+				_kitchen_layer.visible = true)
+	_talk_button("닫기", _close_talk)
+
+
+func _npc_chat() -> void:
+	var npc := _talk_npc
+	var lines := GameState.npc_chat(npc)
+	GameState.save_game()
+	_talk_layer.visible = false
+	play_talk(lines, "", func(): open_npc(npc))
+
+
+func _npc_gift_pick() -> void:
+	var npc := _talk_npc
+	if not GameState.can_gift(npc):
+		show_message("선물은 하루에 한 번만 줄 수 있어요")
+		return
+	for c in _talk_gift_box.get_children():
+		c.queue_free()
+	var count := 0
+	for id in GameData.CROP_ORDER + GameData.PRODUCT_ORDER + GameData.RECIPE_ORDER:
+		var have := int(GameState.inventory.get(id, 0))
+		if have <= 0:
+			continue
+		count += 1
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.icon = load("res://assets/art/item_%s.png" % id)
+		b.expand_icon = true
+		b.custom_minimum_size = Vector2(160, 64)
+		b.text = "%s %d" % [GameData.item_name(id), have]
+		b.add_theme_font_size_override("font_size", 18)
+		b.add_theme_constant_override("icon_max_width", 48)
+		var st := _round_style(Color("#f3dfb8"), Color("#c49a68"), 3, 16)
+		b.add_theme_stylebox_override("normal", st)
+		b.add_theme_stylebox_override("hover", _round_style(Color("#ffe9bf"), Color("#c49a68"), 3, 16))
+		b.add_theme_stylebox_override("pressed", st)
+		b.add_theme_color_override("font_color", INK)
+		b.add_theme_color_override("font_hover_color", INK)
+		b.add_theme_color_override("font_pressed_color", INK)
+		b.add_theme_constant_override("outline_size", 0)
+		var item: String = id
+		b.pressed.connect(func(): _give_gift(item))
+		_talk_gift_box.add_child(b)
+	_talk_text.text = "무엇을 줄까요? (하루에 한 번. 좋아하는 걸 주면 하트가 많이 올라요)" if count > 0 else "가방에 줄 만한 작물이나 요리가 없어요. 밭에서 거두거나 요리해 와요."
+	_talk_gifts.visible = count > 0
+	_clear_talk_buttons()
+	_talk_button("뒤로", _show_npc_menu)
+
+
+func _give_gift(item: String) -> void:
+	var npc := _talk_npc
+	var lines := GameState.give_gift(npc, item)
+	if lines.is_empty():
+		return
+	_talk_layer.visible = false
+	play_talk(lines, "", func(): open_npc(npc))
+
+
+func _show_request() -> void:
+	## 거북 할아버지 부탁: 사연을 듣고, 물건이 있으면 건네요
 	var r: Dictionary = GameState.current_request()
+	_talk_layer.visible = false
+	var reply: String = NpcData.REQUEST_REPLY[randi() % NpcData.REQUEST_REPLY.size()]
+	play_talk([["turtle", r.talk], ["otter", reply]], "", _show_request_box)
+
+
+func _show_request_box() -> void:
+	var r: Dictionary = GameState.current_request()
+	_show_npc_menu()
 	var parts := []
 	for item in r.needs:
 		parts.append("%s %d개 (가진 것 %d)" % [GameData.item_name(item), r.needs[item], GameState.inventory.get(item, 0)])
-	_talk_text.text = "%s\n부탁: %s · 보상: %d 코인, 경험치 %d" % [r.talk, ", ".join(parts), r.coins, r.xp]
-	var ok := GameState.can_deliver()
-	_talk_button("건네주기", _on_deliver, not ok)
-	_talk_button("공판장 열기", _turtle_to_market)
-	_talk_button("다음에요", _close_talk)
+	_talk_text.text = "부탁: %s\n보상: %d 코인, 경험치 %d, 하트 조금" % [", ".join(parts), r.coins, r.xp]
+	_clear_talk_buttons()
+	_talk_button("건네주기", _on_deliver, not GameState.can_deliver())
+	_talk_button("뒤로", _show_npc_menu)
 
 
 func _on_deliver() -> void:
 	if not GameState.deliver_request():
 		return
-	for c in _talk_buttons.get_children():
-		c.queue_free()
-	_talk_text.text = "고맙네, 고마워! 역시 믿음직하구먼."
-	_talk_button("다음 부탁 듣기", _show_turtle_talk)
-	_talk_button("닫기", _close_talk)
-
-
-func _next_hello() -> void:
-	_talk_page += 1
-	if _talk_page >= GameData.TURTLE_HELLO.size():
-		GameState.turtle_met = true
-		GameState.save_game()
-		if not GameState.tutorial_over:
-			_close_talk()  # 첫 인사가 끝나면 화면 안내, 그다음 밭 안내로
-			start_tour()
-			return
-	_show_turtle_talk()
+	_talk_layer.visible = false
+	var thanks: Array = NpcData.REQUEST_THANKS[randi() % NpcData.REQUEST_THANKS.size()]
+	play_talk([thanks], "", func(): open_npc("turtle"))
 
 
 func _turtle_to_market() -> void:
@@ -2547,6 +2789,7 @@ func _turtle_to_market() -> void:
 
 func _close_talk() -> void:
 	_talk_layer.visible = false
+	GameState.talking_npc = ""
 	get_node("../Turtle").end_talk()
 
 
@@ -2555,6 +2798,16 @@ func _build_kitchen_window(root: Control) -> void:
 	var p := _popup(root, "야외 부엌", 1000)
 	_kitchen_layer = p[0]
 	var box: VBoxContainer = p[1]
+	var chef_b := _shop_button("펠 셰프와 이야기")
+	chef_b.icon = _story_face_texture("chef")
+	chef_b.expand_icon = true
+	chef_b.add_theme_constant_override("icon_max_width", 40)
+	chef_b.custom_minimum_size.x = 230
+	chef_b.pressed.connect(func():
+		_kitchen_layer.visible = false
+		open_npc("chef"))
+	p[2].add_child(chef_b)
+	p[2].move_child(chef_b, 1)
 	var pot := _ink_label("", 20)
 	box.add_child(pot)
 	_kitchen_rows["pot"] = pot
@@ -2737,7 +2990,16 @@ func _fill_lab() -> void:
 	var tl := _ink_label(talk, 20)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(tl)
-	col.add_child(_ink_label("코인 %d" % GameState.coins, 18))
+	var owl_row := HBoxContainer.new()
+	owl_row.add_theme_constant_override("separation", 14)
+	col.add_child(owl_row)
+	owl_row.add_child(_ink_label("코인 %d" % GameState.coins, 18))
+	var owl_b := _shop_button("박사님과 이야기")
+	owl_b.custom_minimum_size.x = 200
+	owl_b.pressed.connect(func():
+		_lab_layer.visible = false
+		open_npc("owl"))
+	owl_row.add_child(owl_b)
 	# 농사 / 요리 탭 (공판장 탭과 같은 모양)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
