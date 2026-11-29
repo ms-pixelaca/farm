@@ -112,7 +112,6 @@ var _levels_box: VBoxContainer
 var _levels_scroll: ScrollContainer
 var _levelup_title: Label
 var _levelup_text: Label
-var _levelup_time := 0.0
 var _intro: Control
 var _intro_text: Label
 var _intro_hint: Label
@@ -521,11 +520,6 @@ func _process(delta: float) -> void:
 		_fill_daily()  # 진행이 바뀌었을 때만 다시 그려요
 
 
-	if _levelup_time > 0.0:
-		_levelup_time -= delta
-		if _levelup_time <= 0.0:
-			_levelup.visible = false
-
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast.modulate.a = clamp(_toast_time, 0.0, 1.0)
@@ -665,7 +659,7 @@ func _on_slot_tap(slot: Control, fn: Callable) -> void:
 
 
 func _build_levelup(root: Control) -> void:
-	## 레벨업 축하 창: 가운데에 크게 떴다가 2.5초 뒤 사라져요. 누르면 바로 닫혀요.
+	## 레벨업 축하 창: 가운데에 크게 떠요. 무엇이 열렸는지 천천히 읽도록 '확인' 버튼을 눌러야 닫혀요.
 	_levelup = PanelContainer.new()
 	var sb := _round_style(Color("#fff4dc"), Color("#ffc83c"), 8, 36)
 	sb.set_content_margin_all(28)
@@ -694,9 +688,14 @@ func _build_levelup(root: Control) -> void:
 	_levelup_text.custom_minimum_size.x = 440
 	_levelup_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_levelup_text)
-	_levelup.gui_input.connect(func(e):
-		if e is InputEventMouseButton and e.pressed:
-			_levelup.visible = false)
+	var ok := _shop_button("확인")
+	ok.custom_minimum_size = Vector2(220, 60)
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok.pressed.connect(func(): _levelup.visible = false)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 10
+	box.add_child(gap)
+	box.add_child(ok)
 	_levelup.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_levelup.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_levelup.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
@@ -821,7 +820,6 @@ func _on_leveled_up(level: int, unlock_text: String) -> void:
 	var max_e := GameState.max_energy()
 	_levelup_text.text = "%s\n최대 에너지 %d, 에너지 가득!" % [unlock_text, max_e]
 	_levelup.visible = true
-	_levelup_time = 2.8
 	_levelup.pivot_offset = _levelup.size * 0.5
 	_levelup.scale = Vector2(0.6, 0.6)
 	var tw := create_tween()
@@ -2292,7 +2290,7 @@ func _fill_market_chart() -> void:
 func _update_stick() -> void:
 	## 창이 열려 있으면 조이스틱을 숨기고, 안내 상자가 있으면 그 위로 올려요
 	var vp := _root.size
-	_stick.visible = not (_intro.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
+	_stick.visible = not (_intro.visible or _levelup.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
 			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
 			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible)
 	var bottom := vp.y - 10.0
@@ -2351,7 +2349,7 @@ func _build_guide(root: Control) -> void:
 
 
 func _update_guide(delta: float) -> void:
-	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():
