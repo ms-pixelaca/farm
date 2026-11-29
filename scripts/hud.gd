@@ -43,6 +43,30 @@ var _lab_layer: Control      # 연구소 창
 var _lab_box: VBoxContainer
 var _story_skill := ""        # 지금 보여 주는 장면이 요리 기술 장면이면 그 기술
 var _market_layer: Control
+# 공판장 창 (팔기 / 시세보기 탭)
+var _mk_chart_tab := false
+var _mk_tab_sell: Button
+var _mk_tab_chart: Button
+var _mk_sell_page: Control
+var _mk_chart_page: Control
+var _mk_grid: GridContainer
+var _mk_empty: Label
+var _mk_detail: VBoxContainer
+var _mk_icon: TextureRect
+var _mk_name: Label
+var _mk_have: Label
+var _mk_price: RichTextLabel
+var _mk_count: Label
+var _mk_total: Label
+var _mk_list: VBoxContainer
+var _mk_chart: Control
+var _mk_chart_head: RichTextLabel
+var _mk_chart_info: Label
+var _mk_go_sell: Button
+var _mk_item := ""        # 팔기 탭에서 고른 품목
+var _mk_qty := 1          # 팔 개수
+var _mk_chart_item := ""  # 시세보기에서 고른 품목
+var _mk_sig := ""         # 목록을 다시 만들지 정하는 표시
 var _talk_layer: Control
 var _talk_text: Label
 var _talk_buttons: HBoxContainer
@@ -312,7 +336,7 @@ func _ready() -> void:
 		elif kind == "lab":
 			_open_lab()
 		else:
-			_market_layer.visible = true)
+			_open_market())
 	_build_place_bar(root)
 	_build_edit_bar(root)
 	_build_home_window(root)
@@ -1354,8 +1378,8 @@ func _update_shop() -> void:
 		_shop_rows[id].text = "%s\n%s" % [d.name, state]
 		_shop_rows["btn_" + id].modulate.a = 1.0 if GameState.level >= d.level and not need_r else 0.5
 	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
-	for id in GameData.CROP_ORDER + GameData.PRODUCT_ORDER:
-		_shop_rows[id].text = "%s  개당 %d 코인\n가방에 %d개" % [GameData.item_name(id), GameState.sell_price(id), GameState.inventory.get(id, 0)]
+	if _market_layer.visible:
+		_update_market()
 
 
 func _popup(root: Control, title_text: String, width: float) -> Array:
@@ -1696,8 +1720,8 @@ func _on_cook(id: String) -> void:
 
 
 func _build_market_window(root: Control) -> void:
-	## 공판장: 작물을 팔아서 코인을 벌어요
-	var p := _popup(root, "공판장", 1060)
+	## 공판장: '팔기' 탭(가방에 있는 것만, 개수 골라 팔기)과 '시세보기' 탭(일봉 차트)
+	var p := _popup(root, "공판장", 1080)
 	_market_layer = p[0]
 	var coins := Label.new()
 	coins.add_theme_font_size_override("font_size", 24)
@@ -1705,20 +1729,380 @@ func _build_market_window(root: Control) -> void:
 	p[2].add_child(coins)
 	p[2].move_child(coins, 1)
 	_shop_rows["market_coins"] = coins
-	_shop_section(p[1], "작물 팔기")
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 28)
-	grid.add_theme_constant_override("v_separation", 6)
-	p[1].add_child(grid)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 10)
+	p[1].add_child(tabs)
+	_mk_tab_sell = _shop_button("팔기")
+	_mk_tab_sell.custom_minimum_size.x = 160
+	_mk_tab_sell.pressed.connect(func(): _set_market_tab(false))
+	tabs.add_child(_mk_tab_sell)
+	_mk_tab_chart = _shop_button("시세보기")
+	_mk_tab_chart.custom_minimum_size.x = 160
+	_mk_tab_chart.pressed.connect(func(): _set_market_tab(true))
+	tabs.add_child(_mk_tab_chart)
+	var hint := _ink_label("  값은 하루(1분)마다 바뀌어요", 18)
+	hint.modulate.a = 0.6
+	tabs.add_child(hint)
+
+	# ----- 팔기 탭 -----
+	_mk_sell_page = HBoxContainer.new()
+	_mk_sell_page.add_theme_constant_override("separation", 18)
+	p[1].add_child(_mk_sell_page)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(600, 470)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_mk_sell_page.add_child(sc)
+	_mk_grid = GridContainer.new()
+	_mk_grid.columns = 3
+	_mk_grid.add_theme_constant_override("h_separation", 10)
+	_mk_grid.add_theme_constant_override("v_separation", 10)
+	sc.add_child(_mk_grid)
+	_mk_empty = _ink_label("가방에 팔 물건이 없어요.\n작물을 키워 수확하거나\n닭장, 축사에서 달걀과 우유를 모아 와요", 24)
+	_mk_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mk_empty.custom_minimum_size = Vector2(1036, 470)
+	_mk_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_mk_sell_page.add_child(_mk_empty)
+
+	var panel := PanelContainer.new()
+	var psb := _round_style(Color("#fbe9c4"), Color("#e0c08a"), 3, 22)
+	psb.set_content_margin_all(16)
+	panel.add_theme_stylebox_override("panel", psb)
+	panel.custom_minimum_size = Vector2(410, 470)
+	_mk_sell_page.add_child(panel)
+	_mk_detail = VBoxContainer.new()
+	_mk_detail.add_theme_constant_override("separation", 10)
+	panel.add_child(_mk_detail)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	_mk_detail.add_child(top)
+	_mk_icon = TextureRect.new()
+	_mk_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_mk_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_mk_icon.custom_minimum_size = Vector2(88, 88)
+	top.add_child(_mk_icon)
+	var tv := VBoxContainer.new()
+	top.add_child(tv)
+	_mk_name = _ink_label("", 30)
+	tv.add_child(_mk_name)
+	_mk_have = _ink_label("", 20)
+	tv.add_child(_mk_have)
+	_mk_price = RichTextLabel.new()
+	_mk_price.bbcode_enabled = true
+	_mk_price.fit_content = true
+	_mk_price.scroll_active = false
+	_mk_price.add_theme_font_size_override("normal_font_size", 22)
+	_mk_price.add_theme_color_override("default_color", INK)
+	_mk_detail.add_child(_mk_price)
+	_shop_section(_mk_detail, "몇 개 팔까요?")
+	var qrow := HBoxContainer.new()
+	qrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	qrow.add_theme_constant_override("separation", 12)
+	_mk_detail.add_child(qrow)
+	var minus := _shop_button("-")
+	minus.custom_minimum_size = Vector2(64, 60)
+	minus.add_theme_font_size_override("font_size", 32)
+	minus.pressed.connect(func(): _market_add(-1))
+	qrow.add_child(minus)
+	var qbox := PanelContainer.new()
+	var qsb := _round_style(Color.WHITE, Color("#e0c08a"), 3, 18)
+	qbox.add_theme_stylebox_override("panel", qsb)
+	qbox.custom_minimum_size = Vector2(130, 60)
+	qrow.add_child(qbox)
+	_mk_count = _ink_label("1", 34)
+	_mk_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mk_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	qbox.add_child(_mk_count)
+	var plus := _shop_button("+")
+	plus.custom_minimum_size = Vector2(64, 60)
+	plus.add_theme_font_size_override("font_size", 32)
+	plus.pressed.connect(func(): _market_add(1))
+	qrow.add_child(plus)
+	var quick := HBoxContainer.new()
+	quick.alignment = BoxContainer.ALIGNMENT_CENTER
+	quick.add_theme_constant_override("separation", 8)
+	_mk_detail.add_child(quick)
+	for q in [["+10", 10], ["절반", -2], ["전부", -1]]:
+		var qb := _shop_button(q[0])
+		qb.custom_minimum_size = Vector2(96, 46)
+		var st := _round_style(Color("#c8b89a"), Color.WHITE, 3, 23)
+		qb.add_theme_stylebox_override("normal", st)
+		qb.add_theme_stylebox_override("hover", st)
+		var v: int = q[1]
+		qb.pressed.connect(func(): _market_quick(v))
+		quick.add_child(qb)
+	_mk_total = _ink_label("", 26)
+	_mk_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mk_detail.add_child(_mk_total)
+	var sell := _shop_button("팔기")
+	sell.custom_minimum_size = Vector2(0, 64)
+	sell.add_theme_font_size_override("font_size", 30)
+	var ss := _round_style(Color("#ff9a3c"), Color.WHITE, 4, 32)
+	var ss2 := _round_style(Color("#e57e20"), Color.WHITE, 4, 32)
+	sell.add_theme_stylebox_override("normal", ss)
+	sell.add_theme_stylebox_override("hover", ss)
+	sell.add_theme_stylebox_override("pressed", ss2)
+	sell.pressed.connect(_market_sell)
+	_mk_detail.add_child(sell)
+
+	# ----- 시세보기 탭 -----
+	_mk_chart_page = HBoxContainer.new()
+	_mk_chart_page.add_theme_constant_override("separation", 14)
+	p[1].add_child(_mk_chart_page)
+	var lsc := ScrollContainer.new()
+	lsc.custom_minimum_size = Vector2(290, 470)
+	lsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_mk_chart_page.add_child(lsc)
+	_mk_list = VBoxContainer.new()
+	_mk_list.add_theme_constant_override("separation", 6)
+	_mk_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lsc.add_child(_mk_list)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 8)
+	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mk_chart_page.add_child(rv)
+	_mk_chart_head = RichTextLabel.new()
+	_mk_chart_head.bbcode_enabled = true
+	_mk_chart_head.fit_content = true
+	_mk_chart_head.scroll_active = false
+	_mk_chart_head.add_theme_font_size_override("normal_font_size", 24)
+	_mk_chart_head.add_theme_color_override("default_color", INK)
+	rv.add_child(_mk_chart_head)
+	_mk_chart = Control.new()
+	_mk_chart.set_script(load("res://scripts/price_chart.gd"))
+	_mk_chart.custom_minimum_size = Vector2(740, 340)
+	rv.add_child(_mk_chart)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	rv.add_child(foot)
+	_mk_chart_info = _ink_label("", 18)
+	_mk_chart_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(_mk_chart_info)
+	_mk_go_sell = _shop_button("팔러 가기")
+	_mk_go_sell.custom_minimum_size.x = 140
+	_mk_go_sell.pressed.connect(func():
+		_mk_item = _mk_chart_item
+		_mk_qty = 1
+		_set_market_tab(false))
+	foot.add_child(_mk_go_sell)
+	_set_market_tab(false)
+
+
+func _open_market() -> void:
+	_market_layer.visible = true
+	_set_market_tab(false)
+
+
+func _set_market_tab(chart: bool) -> void:
+	_mk_chart_tab = chart
+	_mk_sell_page.visible = not chart
+	_mk_chart_page.visible = chart
+	for b in [_mk_tab_sell, _mk_tab_chart]:
+		var sel: bool = (b == _mk_tab_chart) == chart
+		var st := _round_style(Color("#7cc650") if sel else Color("#c8b89a"), Color.WHITE, 3, 26)
+		b.add_theme_stylebox_override("normal", st)
+		b.add_theme_stylebox_override("hover", st)
+	_mk_sig = ""
+	if chart:
+		var items: Array = GameState.market_items()
+		if not items.has(_mk_chart_item) and not items.is_empty():
+			_mk_chart_item = items[0]
+	_update_market()
+
+
+func _change_bb(ch: float) -> String:
+	## 어제보다: 빨강 ▲ 오름, 파랑 ▼ 내림
+	if absf(ch) < 0.005:
+		return "[color=#8a7a6a]- 0%[/color]"
+	if ch > 0.0:
+		return "[color=#e8483c]▲ %.1f%%[/color]" % (ch * 100.0)
+	return "[color=#3a78d8]▼ %.1f%%[/color]" % (-ch * 100.0)
+
+
+func _sellable_items() -> Array:
+	var out := []
 	for id in GameData.CROP_ORDER + GameData.PRODUCT_ORDER:
-		var row := _shop_row(grid, "item_" + id, id)
-		row.line.custom_minimum_size.x = 500
-		row.button.text = "1개"
-		row.button.pressed.connect(func(): GameState.sell(id, 1))
-		var all := _shop_button("모두")
-		all.pressed.connect(func(): GameState.sell(id, 999))
-		row.line.add_child(all)
+		if GameState.inventory.get(id, 0) > 0:
+			out.append(id)
+	return out
+
+
+func _update_market() -> void:
+	## 열려 있는 동안 매 프레임: 목록은 바뀔 때만 다시 만들고, 글자는 그때그때
+	var day: int = GameState.day_index()
+	if _mk_chart_tab:
+		var sig := "c%d|%d|%s" % [day, GameState.level, _mk_chart_item]
+		if sig != _mk_sig:
+			_mk_sig = sig
+			_fill_market_chart()
+		return
+	var items := _sellable_items()
+	var parts := []
+	for id in items:
+		parts.append("%s:%d" % [id, GameState.inventory[id]])
+	var sig2 := "s%d|%d|%s|%s" % [day, GameState.level, _mk_item, ",".join(parts)]
+	if sig2 == _mk_sig:
+		return
+	_mk_sig = sig2
+	if not items.has(_mk_item):
+		_mk_item = items[0] if not items.is_empty() else ""
+		_mk_qty = 1
+	_mk_empty.visible = items.is_empty()
+	_mk_grid.get_parent().visible = not items.is_empty()
+	_mk_detail.get_parent().visible = not items.is_empty()
+	for c in _mk_grid.get_children():
+		c.queue_free()
+	for id in items:
+		_mk_grid.add_child(_market_card(id))
+	_refresh_market_detail()
+
+
+func _market_card(id: String) -> Button:
+	## 팔기 탭의 품목 칸: 그림, 이름, 가진 개수, 오늘 값과 어제보다 몇 %
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(190, 104)
+	var sel: bool = id == _mk_item
+	var st := _round_style(Color("#fff0c8") if sel else Color.WHITE, Color("#ffb020") if sel else Color("#e8d8b8"), 4 if sel else 2, 18)
+	for k in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(k, st)
+	b.pressed.connect(func():
+		Sfx.play("click")
+		_mk_item = id
+		_mk_qty = 1
+		_mk_sig = "")
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_theme_constant_override("separation", 6)
+	b.add_child(h)
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 8
+	var icon := TextureRect.new()
+	icon.texture = load("res://assets/art/item_%s.png" % id)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(64, 64)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(icon)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 0)
+	h.add_child(v)
+	var nm := _ink_label("%s x%d" % [GameData.item_name(id), GameState.inventory.get(id, 0)], 20)
+	v.add_child(nm)
+	var pr := RichTextLabel.new()
+	pr.bbcode_enabled = true
+	pr.fit_content = true
+	pr.scroll_active = false
+	pr.autowrap_mode = TextServer.AUTOWRAP_OFF
+	pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pr.custom_minimum_size.x = 110
+	pr.add_theme_font_size_override("normal_font_size", 17)
+	pr.add_theme_color_override("default_color", INK)
+	pr.text = "%d코인\n%s" % [GameState.sell_price(id), _change_bb(GameState.market_change(id))]
+	v.add_child(pr)
+	return b
+
+
+func _refresh_market_detail() -> void:
+	if _mk_item == "":
+		return
+	var have: int = GameState.inventory.get(_mk_item, 0)
+	_mk_qty = clampi(_mk_qty, 1, maxi(1, have))
+	var price: int = GameState.sell_price(_mk_item)
+	_mk_icon.texture = load("res://assets/art/item_%s.png" % _mk_item)
+	_mk_name.text = GameData.item_name(_mk_item)
+	_mk_have.text = "가방에 %d개" % have
+	_mk_price.text = "오늘 시세  개당 [b]%d[/b] 코인\n어제보다 %s" % [price, _change_bb(GameState.market_change(_mk_item))]
+	_mk_count.text = "%d" % _mk_qty
+	_mk_total.text = "받을 코인  %d" % (_mk_qty * price)
+
+
+func _market_add(d: int) -> void:
+	_mk_qty += d
+	_refresh_market_detail()
+
+
+func _market_quick(v: int) -> void:
+	var have: int = GameState.inventory.get(_mk_item, 0)
+	if v == -1:
+		_mk_qty = have
+	elif v == -2:
+		_mk_qty = maxi(1, have / 2)
+	else:
+		_mk_qty = v if _mk_qty == 1 else _mk_qty + v
+	_refresh_market_detail()
+
+
+func _market_sell() -> void:
+	if _mk_item == "":
+		return
+	GameState.sell(_mk_item, _mk_qty)
+	_mk_qty = 1
+	_mk_sig = ""
+
+
+func _fill_market_chart() -> void:
+	for c in _mk_list.get_children():
+		c.queue_free()
+	for id in GameState.market_items():
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(270, 58)
+		var sel: bool = id == _mk_chart_item
+		var st := _round_style(Color("#fff0c8") if sel else Color.WHITE, Color("#ffb020") if sel else Color("#e8d8b8"), 3 if sel else 2, 14)
+		for k in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(k, st)
+		b.pressed.connect(func():
+			Sfx.play("click")
+			_mk_chart_item = id
+			_mk_sig = "")
+		var h := HBoxContainer.new()
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_theme_constant_override("separation", 6)
+		b.add_child(h)
+		h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		h.offset_left = 6
+		var icon := TextureRect.new()
+		icon.texture = load("res://assets/art/item_%s.png" % id)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(46, 46)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(icon)
+		var nm := _ink_label(GameData.item_name(id), 19)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(nm)
+		var pr := RichTextLabel.new()
+		pr.bbcode_enabled = true
+		pr.fit_content = true
+		pr.scroll_active = false
+		pr.autowrap_mode = TextServer.AUTOWRAP_OFF
+		pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pr.custom_minimum_size.x = 104
+		pr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pr.add_theme_font_size_override("normal_font_size", 16)
+		pr.add_theme_color_override("default_color", INK)
+		pr.text = "%d코인\n%s" % [GameState.sell_price(id), _change_bb(GameState.market_change(id))]
+		h.add_child(pr)
+		_mk_list.add_child(b)
+	var id := _mk_chart_item
+	_mk_chart.set_item(id)
+	if id == "":
+		return
+	_mk_chart_head.text = "%s   오늘 [b]%d[/b] 코인   %s" % [GameData.item_name(id), GameState.sell_price(id), _change_bb(GameState.market_change(id))]
+	var today: int = GameState.day_index()
+	var c: Dictionary = GameState.market_candle(id, today)
+	var hi := 0.0
+	var lo := 1e9
+	for d in range(maxi(0, today - GameData.MARKET_CHART_DAYS + 1), today + 1):
+		var cl: float = GameState.market_close(id, d)
+		hi = maxf(hi, cl)
+		lo = minf(lo, cl)
+	_mk_chart_info.text = "오늘  시가 %d · 고가 %d · 저가 %d · 종가 %d\n30일  최고 %d · 최저 %d   (빨강 오름, 파랑 내림, 노란 선 5일 평균)" % [
+		roundi(c.o), roundi(c.h), roundi(c.l), roundi(c.c), roundi(hi), roundi(lo)]
+	var have: int = GameState.inventory.get(id, 0)
+	_mk_go_sell.visible = have > 0
 
 
 # ---------- 처음 하는 사람 안내 ----------
@@ -1918,7 +2302,7 @@ func _next_hello() -> void:
 
 func _turtle_to_market() -> void:
 	_close_talk()
-	_market_layer.visible = true
+	_open_market()
 
 
 func _close_talk() -> void:

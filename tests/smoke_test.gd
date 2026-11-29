@@ -218,9 +218,27 @@ func _ready() -> void:
 	for k in 6:
 		gs.turtle_request = k
 		check(gs.current_request().level <= 1, "Lv1 에는 Lv1 부탁만 (%d)" % k)
-	var base_price: int = gs.sell_price("pumpkin")
+	var base_price: float = gs.base_sell_price("pumpkin")
 	gs.add_xp(gs.GameData.LEVEL_XP[4])
-	check(gs.level == 5 and gs.sell_price("pumpkin") == 60 and base_price == 50, "Lv5 단골: 호박 60 코인")
+	check(gs.level == 5 and is_equal_approx(gs.base_sell_price("pumpkin"), 60.0) and is_equal_approx(base_price, 50.0), "Lv5 단골: 호박 기본 60 코인")
+	check(gs.sell_price("pumpkin") == int(round(60.0 * gs.market_mult("pumpkin", gs.day_index()))), "판매가 = 기본 값 x 오늘 시세")
+
+	# 공판장 시세: 하루마다 바뀌고, 같은 날은 같은 값, 정해진 범위 안
+	var mults := {}
+	var mlo := 9.0
+	var mhi := 0.0
+	var msum := 0.0
+	for dd in range(1, 361):
+		var m: float = gs.market_mult("pumpkin", dd)
+		mults[snappedf(m, 0.001)] = true
+		mlo = minf(mlo, m)
+		mhi = maxf(mhi, m)
+		msum += m
+	check(mults.size() > 200 and mlo >= gs.GameData.MARKET_MIN and mhi <= gs.GameData.MARKET_MAX, "시세가 날마다 다르고 범위 안 (%.2f~%.2f)" % [mlo, mhi])
+	check(absf(msum / 360.0 - 1.0) < 0.08, "1년 평균 시세는 기본 값 근처 (%.3f)" % (msum / 360.0))
+	check(gs.market_mult("pumpkin", 37) == gs.market_mult("pumpkin", 37) and gs.market_mult("pumpkin", 37) != gs.market_mult("corn", 37), "같은 날은 같은 값, 품목마다 다름")
+	var cd: Dictionary = gs.market_candle("pumpkin", 40)
+	check(cd.h >= maxf(cd.o, cd.c) and cd.l <= minf(cd.o, cd.c) and is_equal_approx(cd.o, gs.market_close("pumpkin", 39)), "일봉: 시가 = 어제 종가, 고가/저가 범위")
 	check(gs.buy("fertilizer"), "Lv5 에는 비료를 삼")
 
 	# 밭 가는 소: Lv.5 부터 굳은 밭을 갈아 줘요
@@ -271,8 +289,9 @@ func _ready() -> void:
 	check(gs.collect_animals("coop") == 1 and gs.inventory.get("egg", 0) == 1, "달걀 거두기")
 	check(gs.cook("fried_egg") and gs.inventory.get("fried_egg", 0) == 1, "달걀 프라이")
 	gs.inventory["egg"] = 2
+	var egg_price: int = gs.sell_price("egg")
 	gs.sell("egg", 2)
-	check(gs.coins == 950 + 30, "달걀 팔기")
+	check(gs.coins == 950 + 2 * egg_price, "달걀 팔기 (오늘 시세 %d 코인)" % egg_price)
 	gs.add_xp(gs.GameData.LEVEL_XP[4])
 	check(gs.has_building("barn") and gs.buy_animal("cow"), "Lv5 축사, 젖소 사기")
 	gs.save_game()

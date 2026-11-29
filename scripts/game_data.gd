@@ -133,6 +133,13 @@ const LAB_LEVEL := 2               # 연구소가 생겨요
 const OX_TILL_SECONDS := 1.5       # 소가 밭 한 칸을 가는 시간
 const REGULAR_LEVEL := 5           # 공판장 단골: 작물을 더 비싸게 팔아요
 const REGULAR_BONUS := 0.2         # +20%
+# [임시] 공판장 시세: 게임 하루마다 값이 바뀌어요 (평균은 기본 값 그대로)
+const MARKET_SWING := [0.15, 0.15, 0.05]   # 느린 물결, 며칠짜리 흐름, 그날 흔들림의 크기
+const MARKET_WAVE_DAYS := 23               # 느린 물결 한 바퀴 (품목마다 조금씩 달라요)
+const MARKET_TREND_DAYS := 5               # 흐름이 바뀌는 간격
+const MARKET_MIN := 0.65
+const MARKET_MAX := 1.4
+const MARKET_CHART_DAYS := 30              # 시세 차트에 보이는 날 수
 
 
 static func level_unlocks(lv: int) -> Array:

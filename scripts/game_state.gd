@@ -547,11 +547,73 @@ func sell(crop_id: String, count: int) -> void:
 
 
 func sell_price(crop_id: String) -> int:
-	## 공판장에서 1개 팔 때 받는 코인 (단골 레벨이면 더 비싸게)
+	## 공판장에서 1개 팔 때 받는 코인: 기본 값 x 오늘 시세 (단골 레벨이면 더 비싸게)
+	return maxi(1, int(round(market_close(crop_id, day_index()))))
+
+
+func base_sell_price(crop_id: String) -> float:
+	## 시세가 1.0 일 때 값 (단골 보너스 포함)
 	var price: float = GameData.CROPS[crop_id].sell if GameData.CROPS.has(crop_id) else GameData.PRODUCTS[crop_id].sell
 	if level >= GameData.REGULAR_LEVEL:
 		price *= 1.0 + GameData.REGULAR_BONUS
-	return int(round(price))
+	return price
+
+
+# ---------------- 공판장 시세 ----------------
+# 게임 하루(현실 1분)마다 품목마다 값이 오르내려요. 날짜와 품목으로 정해지니
+# 같은 날은 언제 봐도 같은 값이고, 저장할 것도 없어요.
+
+func _mkt_rand(id: String, k: int) -> float:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(id + ":" + str(k))
+	return rng.randf()
+
+
+func market_mult(id: String, d: int) -> float:
+	## 그날 시세 배율 (1.0 = 기본 값). 느린 물결 + 며칠짜리 흐름 + 그날 흔들림
+	if d <= 0:
+		return 1.0  # 첫날은 기본 값
+	var s: int = absi(hash(id))
+	var slow: float = sin((d + s % 97) * TAU / float(GameData.MARKET_WAVE_DAYS + s % 11)) * GameData.MARKET_SWING[0]
+	var k: int = floori(d / float(GameData.MARKET_TREND_DAYS))
+	var f: float = (d - k * GameData.MARKET_TREND_DAYS) / float(GameData.MARKET_TREND_DAYS)
+	f = f * f * (3.0 - 2.0 * f)
+	var trend: float = (lerpf(_mkt_rand(id, k), _mkt_rand(id, k + 1), f) - 0.5) * 2.0 * GameData.MARKET_SWING[1]
+	var jitter: float = (_mkt_rand(id, 100000 + d) - 0.5) * 2.0 * GameData.MARKET_SWING[2]
+	return clampf(1.0 + slow + trend + jitter, GameData.MARKET_MIN, GameData.MARKET_MAX)
+
+
+func market_close(id: String, d: int) -> float:
+	return base_sell_price(id) * market_mult(id, d)
+
+
+func market_candle(id: String, d: int) -> Dictionary:
+	## 일봉 하나: 시가(어제 종가), 고가, 저가, 종가(그날 파는 값)
+	var c: float = market_close(id, d)
+	var o: float = market_close(id, d - 1) if d > 0 else c
+	var hi: float = maxf(o, c) * (1.0 + _mkt_rand(id, 200000 + d) * 0.05)
+	var lo: float = minf(o, c) * (1.0 - _mkt_rand(id, 300000 + d) * 0.05)
+	return {"o": o, "h": hi, "l": lo, "c": c}
+
+
+func market_change(id: String) -> float:
+	## 어제보다 몇 % 올랐는지 (-0.1 = 10% 내림)
+	var d := day_index()
+	if d <= 0:
+		return 0.0
+	return market_mult(id, d) / market_mult(id, d - 1) - 1.0
+
+
+func market_items() -> Array:
+	## 시세를 볼 수 있는 품목: 풀린 작물과 풀린 동물 생산품
+	var out := []
+	for id in GameData.CROP_ORDER:
+		if level >= GameData.CROPS[id].unlock_level:
+			out.append(id)
+	for a in GameData.ANIMALS.values():
+		if level >= a.unlock_level and not out.has(a.product):
+			out.append(a.product)
+	return out
 
 
 # ---------------- 꾸미기 물건 ----------------
