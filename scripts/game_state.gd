@@ -282,7 +282,8 @@ func add_xp(amount: int) -> void:
 	xp += amount
 	while level < GameData.MAX_LEVEL and xp >= GameData.LEVEL_XP[level]:
 		level += 1
-		energy = max_energy()  # 레벨업 보상: 에너지 가득 + 최대치 증가
+		energy = max_energy()  # 레벨업 보상: 에너지 가득 + 최대치 증가 + 코인
+		coins += level * GameData.LEVELUP_COINS
 		var list: Array = GameData.level_unlocks(level)
 		list.pop_back()  # 최대 에너지는 레벨업 창이 따로 보여 줘요
 		var unlock := "새로 열림: " + ", ".join(list)
@@ -543,7 +544,7 @@ func buy(item: String) -> bool:
 		Sfx.play("nope")
 		message.emit("비료는 Lv.%d 부터 살 수 있어요" % GameData.FERTILIZER_LEVEL)
 		return false
-	if coins < price:
+	if price > 0 and coins < price:
 		Sfx.play("nope")
 		message.emit("코인이 부족해요 (%d 필요). 작물을 팔아 봐요" % price)
 		return false

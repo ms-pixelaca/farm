@@ -123,7 +123,8 @@ const WEATHER_NAMES := {"sunny": "맑음", "cloudy": "흐림", "rain": "비", "s
 
 # ---------- 코인과 상점 [임시] ----------
 const START_COINS := 50
-const FIELD_PRICE := 20            # 밭 1칸
+const FIELD_PRICE := 0             # 밭 1칸: 무료 (사용자 요청 2026-11-29). 레벨별 칸 수 한도(FIELD_LIMIT)만 있어요
+const LEVELUP_COINS := 20          # [임시] 레벨이 오르면 (새 레벨 x 20) 코인 선물. Lv2 40, Lv3 60, Lv5 100...
 const FERTILIZER_PRICE := 10
 const FIELD_LIMIT := [6, 9, 12, 16, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 41, 42, 43, 44, 45]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
 
@@ -350,12 +351,12 @@ const TURTLE_HELLO := [
 ]
 # 차례대로 부탁해요. 끝까지 가면 처음부터 다시 (보상은 그대로). level 보다 낮으면 그 부탁은 건너뛰어요
 const TURTLE_REQUESTS := [
-	{"level": 1, "needs": {"turnip": 3}, "coins": 30, "xp": 10, "talk": "순무 3개만 가져다주겠나? 국 끓일 때 넣으면 그만이거든."},
-	{"level": 1, "needs": {"turnip": 5}, "coins": 50, "xp": 15, "talk": "손주들이 놀러 온다네. 순무 5개면 넉넉하겠어."},
-	{"level": 2, "needs": {"turnip_soup": 1}, "coins": 60, "xp": 20, "talk": "요즘 입맛이 없구먼. 따끈한 순무 수프 한 그릇이 생각나네."},
-	{"level": 2, "needs": {"potato": 3}, "coins": 80, "xp": 20, "talk": "감자 3개 부탁하네. 찐 감자는 등딱지까지 따뜻해지거든."},
-	{"level": 3, "needs": {"pumpkin": 2}, "coins": 150, "xp": 30, "talk": "가을 잔치에 쓸 호박 2개가 필요하다네."},
-	{"level": 2, "needs": {"potato_stew": 1}, "coins": 120, "xp": 30, "talk": "감자 스튜를 먹어 본 지가 오래야. 한 그릇 끓여 주겠나?"},
+	{"level": 1, "needs": {"turnip": 3}, "coins": 60, "xp": 10, "talk": "순무 3개만 가져다주겠나? 국 끓일 때 넣으면 그만이거든."},
+	{"level": 1, "needs": {"turnip": 5}, "coins": 90, "xp": 15, "talk": "손주들이 놀러 온다네. 순무 5개면 넉넉하겠어."},
+	{"level": 2, "needs": {"turnip_soup": 1}, "coins": 110, "xp": 20, "talk": "요즘 입맛이 없구먼. 따끈한 순무 수프 한 그릇이 생각나네."},
+	{"level": 2, "needs": {"potato": 3}, "coins": 130, "xp": 20, "talk": "감자 3개 부탁하네. 찐 감자는 등딱지까지 따뜻해지거든."},
+	{"level": 3, "needs": {"pumpkin": 2}, "coins": 220, "xp": 30, "talk": "가을 잔치에 쓸 호박 2개가 필요하다네."},
+	{"level": 2, "needs": {"potato_stew": 1}, "coins": 180, "xp": 30, "talk": "감자 스튜를 먹어 본 지가 오래야. 한 그릇 끓여 주겠나?"},
 	{"level": 6, "needs": {"corn_soup": 1}, "coins": 250, "xp": 40, "talk": "옥수수 수프가 그렇게 달고 고소하다던데. 한 그릇 맛보고 싶구먼."},
 	{"level": 7, "needs": {"strawberry_cake": 1}, "coins": 350, "xp": 50, "talk": "손녀 생일이라네. 딸기 케이크를 하나 부탁해도 되겠나?"},
 	{"level": 9, "needs": {"kimchi": 1}, "coins": 450, "xp": 70, "talk": "김장철이 왔구먼. 자네 배추로 담근 김치 맛 좀 보세."},
@@ -407,7 +408,7 @@ const UI_TOUR := [
 const UI_TOUR_REPLAY_END := "화면 안내는 여기까지일세. 궁금하면 언제든 설정에서 다시 보게."
 
 const TUTORIAL_DONE_TEXT := "허허, 이제 혼자서도 잘하겠구먼! 레벨이 오르면 상점에서 연구소나 공판장 같은 건물을 더 지을 수 있다네. 가끔 나를 찾아오게. 부탁할 일이 있을 걸세."
-const TUTORIAL_REWARD := 30  # 안내를 다 마치면 주는 코인
+const TUTORIAL_REWARD := 80  # 안내를 다 마치면 주는 코인
 const TUTORIAL_GIFT_TURNIPS := 1  # 부엌을 지으면 첫 요리에 쓰라고 주는 순무
 const TUTORIAL_GROW_SPEED := 2.0  # 처음 안내 중에는 작물이 이만큼 빨리 자라요 (부엌 짓고 요리 배우는 동안 순무가 다 자라게)
 
@@ -499,19 +500,19 @@ static func season_of_month(month: int) -> String:
 # 현실 날짜가 바뀌면 (자정) 새 퀘스트 3개가 나와요. 같은 날에는 모두 같은 퀘스트예요.
 # counts: 레벨 1, 4, 7 부터 쓰는 목표 수. coins/xp 는 목표 1개당 보상
 const DAILY_QUESTS := [
-	{"id": "harvest", "text": "작물 %d개 수확하기", "counts": [5, 10, 15], "coins": 4, "xp": 2, "level": 1},
-	{"id": "water", "text": "밭에 물 %d번 주기", "counts": [4, 8, 12], "coins": 3, "xp": 1, "level": 1},
-	{"id": "clear", "text": "잡초나 돌 %d개 치우기", "counts": [3, 5, 6], "coins": 5, "xp": 2, "level": 1},
-	{"id": "cook", "text": "요리 %d번 하기", "counts": [2, 3, 4], "coins": 10, "xp": 4, "level": 1, "building": "kitchen"},
-	{"id": "sell", "text": "공판장에 %d개 팔기", "counts": [5, 10, 15], "coins": 3, "xp": 1, "level": 1, "building": "market"},
-	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 8, "xp": 3, "level": 1, "building": "kitchen"},
-	{"id": "plant", "text": "씨앗 %d개 심기", "counts": [5, 10, 15], "coins": 3, "xp": 1, "level": 1},
-	{"id": "request", "text": "거북 할아버지 부탁 %d번 들어주기", "counts": [1, 1, 2], "coins": 25, "xp": 8, "level": 2},
-	{"id": "egg", "text": "달걀 %d개 거두기", "counts": [2, 4, 6], "coins": 6, "xp": 2, "level": 3, "building": "coop"},
-	{"id": "milk", "text": "우유 %d개 거두기", "counts": [1, 2, 3], "coins": 12, "xp": 4, "level": 5, "building": "barn"},
+	{"id": "harvest", "text": "작물 %d개 수확하기", "counts": [5, 10, 15], "coins": 8, "xp": 2, "level": 1},
+	{"id": "water", "text": "밭에 물 %d번 주기", "counts": [4, 8, 12], "coins": 6, "xp": 1, "level": 1},
+	{"id": "clear", "text": "잡초나 돌 %d개 치우기", "counts": [3, 5, 6], "coins": 10, "xp": 2, "level": 1},
+	{"id": "cook", "text": "요리 %d번 하기", "counts": [2, 3, 4], "coins": 20, "xp": 4, "level": 1, "building": "kitchen"},
+	{"id": "sell", "text": "공판장에 %d개 팔기", "counts": [5, 10, 15], "coins": 6, "xp": 1, "level": 1, "building": "market"},
+	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 16, "xp": 3, "level": 1, "building": "kitchen"},
+	{"id": "plant", "text": "씨앗 %d개 심기", "counts": [5, 10, 15], "coins": 6, "xp": 1, "level": 1},
+	{"id": "request", "text": "거북 할아버지 부탁 %d번 들어주기", "counts": [1, 1, 2], "coins": 50, "xp": 8, "level": 2},
+	{"id": "egg", "text": "달걀 %d개 거두기", "counts": [2, 4, 6], "coins": 12, "xp": 2, "level": 3, "building": "coop"},
+	{"id": "milk", "text": "우유 %d개 거두기", "counts": [1, 2, 3], "coins": 24, "xp": 4, "level": 5, "building": "barn"},
 ]
 const DAILY_COUNT := 3
-const DAILY_BONUS := {"coins": 50, "fertilizer": 1}  # 3개를 다 하면 받는 상자
+const DAILY_BONUS := {"coins": 80, "fertilizer": 1}  # 3개를 다 하면 받는 상자
 
 # 출석: 하루에 한 번 받아요. 7일을 다 받으면 다시 1일째부터. 빠진 날이 있어도 이어서 받아요.
 const ATTEND_REWARDS := [
@@ -532,20 +533,20 @@ const ATTEND_REWARDS := [
 # scene: [말하는 이, 대사]. 말하는 이: otter(해달), turtle(거북 할아버지), seagull(갈매기 편지), raccoon(너구리)
 const STORY := [
 	{"level": 1, "title": "빈손의 시작", "goal": "harvest_turnip", "need": 5, "goal_text": "순무 %d개 수확하기",
-		"reward": {"coins": 30}, "scene": [
+		"reward": {"coins": 80}, "scene": [
 		["otter", "통장 잔고 0원... 그래도 흙냄새는 생각보다 좋네."],
 		["turtle", "허허, 처음엔 다 그렇다네. 순무부터 키워 보게. 순무는 거짓말을 안 하거든."],
 		["otter", "주식은 거짓말을 했지만... 좋아요, 순무를 믿어 볼게요!"]]},
 	{"level": 2, "title": "첫 장부", "goal": "sell", "need": 10, "goal_text": "공판장에 작물 %d개 팔기",
-		"reward": {"coins": 40, "fertilizer": 2}, "scene": [
+		"reward": {"coins": 100, "fertilizer": 2}, "scene": [
 		["otter", "투자자 시절 버릇이 남았나 봐요. 수입, 지출... 장부를 쓰고 있어요."],
 		["turtle", "좋은 버릇일세. 공판장에 내다 팔면서 장부를 채워 보게."]]},
 	{"level": 3, "title": "달걀 한 바구니", "goal": "egg", "need": 3, "goal_text": "달걀 %d개 거두기",
-		"reward": {"coins": 60}, "scene": [
+		"reward": {"coins": 120}, "scene": [
 		["turtle", "닭을 들여 보는 건 어떤가? 매일 조금씩 쌓이는 게 진짜 수익이라네."],
 		["otter", "배당주 같은 거네요! ...아, 닭한테 그런 말 하면 안 되나."]]},
 	{"level": 4, "title": "숲 너머", "goal": "clear", "need": 10, "goal_text": "잡초, 돌, 그루터기 %d개 치우기",
-		"reward": {"coins": 80}, "scene": [
+		"reward": {"coins": 150}, "scene": [
 		["otter", "동쪽 숲길이 열렸어요! 땅이 넓어지니 마음도 넓어지는 것 같아요."],
 		["turtle", "새 땅은 손이 많이 간다네. 하나씩 치우다 보면 금방이지."]]},
 	{"level": 5, "title": "든든한 동료", "goal": "cook", "need": 5, "goal_text": "요리 %d번 하기",

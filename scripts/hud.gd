@@ -818,7 +818,7 @@ func _on_leveled_up(level: int, unlock_text: String) -> void:
 	_confetti()
 	_levelup_title.text = "레벨 업! Lv.%d" % level
 	var max_e := GameState.max_energy()
-	_levelup_text.text = "%s\n최대 에너지 %d, 에너지 가득!" % [unlock_text, max_e]
+	_levelup_text.text = "%s\n최대 에너지 %d, 에너지 가득! 코인 +%d" % [unlock_text, max_e, level * GameData.LEVELUP_COINS]
 	_levelup.visible = true
 	_levelup.pivot_offset = _levelup.size * 0.5
 	_levelup.scale = Vector2(0.6, 0.6)
@@ -1408,7 +1408,7 @@ func _build_shop_window(root: Control) -> void:
 			_tour_targets["shop_kitchen"] = brow.line
 	_shop_section(box, "사기")
 	var buy_field := _shop_row(box, "item_field", "field")
-	buy_field.button.text = "%d 코인" % GameData.FIELD_PRICE
+	buy_field.button.text = "받기" if GameData.FIELD_PRICE <= 0 else "%d 코인" % GameData.FIELD_PRICE
 	buy_field.button.pressed.connect(func():
 		if GameState.buy("field"):
 			_set_shop_open(false)
@@ -1485,7 +1485,7 @@ func _shop_button(text: String) -> Button:
 
 func _update_shop() -> void:
 	_shop_rows.coins.text = "코인 %d  " % GameState.coins
-	_shop_rows.field.text = "밭 1칸\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
+	_shop_rows.field.text = "밭 1칸 (무료)\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameState.fertilizer_amount(), GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
 		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]

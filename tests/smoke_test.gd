@@ -91,9 +91,11 @@ func _ready() -> void:
 	gs.do_action(f2, "plant:potato")
 	check(gs.tiles[f2].crop == "", "Lv1 에서는 감자 못 심음")
 	gs.add_xp(100)
+	check(gs.coins == 48 + 40 + 60, "레벨업 코인 선물 (Lv2 40 + Lv3 60)")
+	gs.coins = 48
 	check(gs.level == 3 and gs.max_energy() == 120 and gs.energy == 120, "레벨업: 최대 에너지 증가, 가득 채움")
 	check(gs.field_limit() == 12, "Lv3 밭 한도 12칸")
-	check(gs.buy("field") and gs.coins == 28 and gs.start_placing_field(), "밭 사기 -20 코인")
+	check(gs.buy("field") and gs.coins == 48 and gs.start_placing_field(), "밭은 무료로 받기")
 	check(not gs.place_field(Vector2i(6, 5)), "길에는 밭을 못 놓음")
 	var spot := Vector2i(12, 4)
 	if gs.tiles[spot].ground != "grass":
@@ -239,7 +241,7 @@ func _ready() -> void:
 	check(not gs.can_deliver(), "순무가 없으면 못 건네줌")
 	gs.inventory["turnip"] = 4
 	var c0: int = gs.coins
-	check(gs.deliver_request() and gs.coins == c0 + 30 and gs.inventory.turnip == 1 and gs.turtle_request == 1, "순무 3개 건네고 30 코인")
+	check(gs.deliver_request() and gs.coins == c0 + 60 and gs.inventory.turnip == 1 and gs.turtle_request == 1, "순무 3개 건네고 60 코인")
 	check(gs.current_request().needs.has("turnip") and gs.current_request().needs.turnip == 5, "다음 부탁은 순무 5개")
 
 	# 처음 하는 사람 안내 (새 흐름: 집과 밭만 → 심기 → 물 → 에너지 → 부엌 짓기 → 요리 → 먹기 → 수확 → 오래 걸리는 요리 → 꺼내기)
@@ -279,7 +281,7 @@ func _ready() -> void:
 	gs._advance(31.0)
 	var c2: int = gs.coins
 	gs.collect_cooking()
-	check(gs.tutorial_over and gs.coins == c2 + 30 and gs.inventory.get("turnip_skewer", 0) == 1, "꺼내면 안내 완료: 30 코인")
+	check(gs.tutorial_over and gs.coins == c2 + 80 and gs.inventory.get("turnip_skewer", 0) == 1, "꺼내면 안내 완료: 80 코인")
 	# 레벨 2: 연구소/공판장은 상점에서 짓기
 	gs.tips_done = {"daily": true, "edit": true}
 	gs.add_xp(gs.GameData.LEVEL_XP[1])
@@ -387,8 +389,8 @@ func _ready() -> void:
 
 	# 닭과 젖소
 	check(not gs.has_building("coop") and not gs.buy_animal("chicken"), "Lv1 에는 닭장이 없음")
-	gs.coins = 1000
 	gs.add_xp(gs.GameData.LEVEL_XP[2])
+	gs.coins = 1000
 	check(gs.has_building("coop") and gs.buy_animal("chicken") and gs.coins == 950, "Lv3 닭장, 닭 사기 -50")
 	var e_feed: int = gs.energy
 	check(gs.feed_animals("coop") == 1 and gs.energy == e_feed - 1, "닭 먹이 주기 (에너지 1)")
@@ -506,7 +508,7 @@ func _ready() -> void:
 	check(gs.story_progress() == 3 and not gs.story_ready(), "다른 작물은 세지 않음")
 	gs.quest_event("harvest_turnip", 9)
 	var sc: int = gs.coins
-	check(gs.story_ready() and gs.daily_alert() and gs.claim_story() and gs.coins == sc + 30, "1장 보상")
+	check(gs.story_ready() and gs.daily_alert() and gs.claim_story() and gs.coins == sc + 80, "1장 보상")
 	check(gs.story_chapter == 1 and not gs.story_seen, "2장으로 넘어감")
 	gs.story_chapter = 9
 	gs.level = 10
