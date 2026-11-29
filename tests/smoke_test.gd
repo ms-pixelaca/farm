@@ -363,6 +363,9 @@ func _ready() -> void:
 	check(not gs.start_research("bake"), "연구는 한 번에 하나")
 	gs._advance(130.0)
 	gs.tiles[hf].tilled = false
+	check(gs.researched("ox") and not gs.has_ox(), "연구만 끝나면 소는 아직 안 와요 (상점에서 사요)")
+	var c_ox: int = gs.coins
+	check(gs.buy_ox() and gs.coins == c_ox - GameData.OX_PRICE and not gs.buy_ox(), "상점에서 쟁기 소 사기 (한 번만)")
 	check(gs.has_ox() and gs.ox_job(Vector2(7.5, 7.5)) == hf, "소가 굳은 밭을 찾음")
 	var e_ox: int = gs.energy
 	gs.ox_till(hf)

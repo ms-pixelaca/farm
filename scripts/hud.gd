@@ -1508,6 +1508,11 @@ func _build_shop_window(root: Control) -> void:
 	var buy_fert := _shop_row(box, "item_fertilizer", "fertilizer")
 	buy_fert.button.text = "%d 코인" % GameData.FERTILIZER_PRICE
 	buy_fert.button.pressed.connect(func(): GameState.buy("fertilizer"))
+	var buy_ox := _shop_row(box, "item_ox", "ox")
+	buy_ox.button.pressed.connect(func():
+		if GameState.buy_ox():
+			_set_shop_open(false))
+	_shop_rows["btn_ox"] = buy_ox.button
 	_shop_section(box, "꾸미기 물건 (사면 바로 놓아요. 옮기기는 '꾸미기' 버튼)")
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -1582,6 +1587,22 @@ func _update_shop() -> void:
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameState.fertilizer_amount(), GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
 		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]
+	var ox_b: Button = _shop_rows.btn_ox
+	var ox_lv: int = int(GameState.research_info("ox").level)
+	if GameState.ox_owned:
+		_shop_rows.ox.text = "쟁기 소\n농장에서 밭을 갈고 있어요"
+	elif GameState.researched("ox"):
+		_shop_rows.ox.text = "쟁기 소\n수확한 밭을 알아서 갈아 줘요"
+	elif GameState.level < ox_lv:
+		_shop_rows.ox.text = "쟁기 소\nLv.%d 해금 · 연구소에서 연구" % ox_lv
+	else:
+		_shop_rows.ox.text = "쟁기 소\n연구소에서 '소 쟁기질'을 먼저 연구해요"
+	ox_b.text = "데려옴" if GameState.ox_owned else "%d 코인" % GameData.OX_PRICE
+	ox_b.disabled = GameState.ox_owned
+	ox_b.modulate.a = 1.0 if GameState.researched("ox") and not GameState.ox_owned else 0.5
+	# 소 쟁기질 연구를 마치고 아직 안 샀으면 반짝여요
+	var ox_hot: bool = GameState.researched("ox") and not GameState.ox_owned
+	ox_b.modulate = Color(1, 1, 1, ox_b.modulate.a).lerp(Color(1.5, 1.35, 0.6, 1), (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)) if ox_hot else 0.0)
 	for kind in GameData.BUILDING_ORDER:
 		var bi: Dictionary = GameData.BUILDING_INFO[kind]
 		var b: Button = _shop_rows["btn_bld_" + kind]

@@ -677,6 +677,8 @@ func buy_deco(id: String) -> bool:
 		return false
 	coins -= d.price
 	inventory[id] = inventory.get(id, 0) + 1
+	if d.has("research"):
+		tips_done["buy_" + str(d.research)] = true  # '사 보게' 안내는 끝
 	Sfx.play("buy")
 	return true
 
@@ -882,6 +884,11 @@ func current_tip() -> Dictionary:
 		if level >= tip.level and not tips_done.get(tip.id, false):
 			if tip.target in GameData.BUILDINGS and not has_building(tip.target):
 				continue  # 아직 안 지은 건물 안내는 지은 다음에
+			if tip.has("research") and not researched(tip.research):
+				continue  # 연구를 마친 뒤에 '사 보게' 안내
+			if tip.id == "buy_ox" and ox_owned:
+				tips_done[tip.id] = true
+				continue
 			if tip.has("build") and has_building(tip.build):
 				tips_done[tip.id] = true  # 이미 지었으면 '지어 보게' 안내는 끝
 				continue
@@ -1483,6 +1490,7 @@ func raccoon_left() -> float:
 	return maxf(0.0, GameData.RACCOON_STAY - fmod(total_seconds, GameData.RACCOON_CYCLE))
 
 
+var ox_owned := false        # 상점에서 쟁기 소를 샀는지 (연구만 해서는 안 와요)
 var talking_npc := ""       # 지금 대화 창이 열린 이웃 (그림이 말하는 모습이 돼요)
 
 
@@ -1950,7 +1958,29 @@ func open_expansion() -> void:
 # ---------------- 밭 가는 소 ----------------
 
 func has_ox() -> bool:
-	return researched("ox")
+	return researched("ox") and ox_owned
+
+
+func buy_ox() -> bool:
+	## 상점에서 쟁기 소 데려오기 (연구소에서 '소 쟁기질'을 먼저 배워요)
+	if ox_owned:
+		message.emit("쟁기 소는 이미 농장에 있어요")
+		return false
+	if not researched("ox"):
+		Sfx.play("nope")
+		message.emit("연구소에서 '소 쟁기질'을 먼저 연구해요")
+		return false
+	if coins < GameData.OX_PRICE:
+		Sfx.play("nope")
+		message.emit("코인이 부족해요 (%d 필요)" % GameData.OX_PRICE)
+		return false
+	coins -= GameData.OX_PRICE
+	ox_owned = true
+	tips_done["buy_ox"] = true
+	Sfx.play("reward")
+	message.emit("쟁기 소가 농장에 왔어요! 수확해서 굳은 밭을 알아서 갈아 줘요")
+	save_game()
+	return true
 
 
 func ox_job(from: Vector2) -> Vector2i:
@@ -2009,6 +2039,7 @@ func new_game() -> void:
 	turtle_met = false
 	turtle_request = 0
 	friends = {}
+	ox_owned = false
 	tutorial_talked = {}
 	chef_met = false
 	recent = {}
@@ -2447,6 +2478,7 @@ func save_game() -> void:
 		"turtle_met": turtle_met,
 		"turtle_request": turtle_request,
 		"friends": friends,
+		"ox_owned": ox_owned,
 		"tutorial_talked": tutorial_talked,
 		"chef_met": chef_met,
 		"recent": recent,
@@ -2604,6 +2636,12 @@ func load_game() -> bool:
 			var v: Dictionary = fr[k]
 			friends[k] = {"pts": int(v.get("pts", 0)), "talk": int(v.get("talk", -1)), "gift": int(v.get("gift", -1)),
 					"scene": int(v.get("scene", 0)), "heard": str(v.get("heard", ""))}
+	# 옛 저장: 이미 소 쟁기질을 배웠으면 소는 그대로 있어요
+	ox_owned = bool(data.get("ox_owned", research_done.get("ox", false)))
+	if ox_owned:
+		tips_done["buy_ox"] = true
+	if not data.has("ox_owned") and research_done.get("sprinkler", false):
+		tips_done["buy_sprinkler"] = true  # 옛 저장은 이미 써 봤을 거예요
 	tutorial_talked = {}
 	for k in data.get("tutorial_talked", {}):
 		tutorial_talked[k] = true
