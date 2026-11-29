@@ -129,6 +129,16 @@ var _sfx_btn: Button
 var _daily_layer: Control    # 하루 할 일 + 출석 창
 var _daily_box: VBoxContainer
 var _daily_dot: Control      # 받을 보상이 있으면 버튼에 빨간 점
+var _tour_layer: Control     # 화면 안내 (거북 할아버지가 버튼을 하나씩 짚어 줘요)
+var _tour_dim: TourDim
+var _tour_box: PanelContainer
+var _tour_text: Label
+var _tour_count: Label
+var _tour_next: Button
+var _tour_skip: Button
+var _tour_steps: Array = []   # 이번에 보여 줄 단계 (찾을 수 없는 버튼은 빼고)
+var _tour_page := 0
+var _tour_targets := {}       # 이름 -> 강조할 Control
 
 const INTRO_SCENES := [  # 프롤로그 《해달의 첫 밭》. 사진 n 장 = assets/art/intro/intro_n.png, "photo": 0 이면 사진은 그대로 두고 글만
 	{"photo": 1, "text": "바닷속 평범한 직장인 해달이.\n여자친구 해순이와의 미래를 꿈꾸며 열심히 살았어요.", "sfx": "page"},
@@ -166,6 +176,7 @@ func _ready() -> void:
 	var lv := _stat_row(stats, "res://assets/art/icon_level.png", Color("#5fb4f5"))
 	_level_label = lv[0]
 	_xp_bar = lv[1]
+	_tour_targets["level"] = _xp_bar.get_parent()
 	# 레벨 막대를 누르면 해금표 창
 	var lv_btn := Button.new()
 	lv_btn.flat = true
@@ -182,6 +193,7 @@ func _ready() -> void:
 	var en := _stat_row(stats, "res://assets/art/icon_energy.png", Color("#ffc93c"))
 	_energy_label = en[0]
 	_energy_bar = en[1]
+	_tour_targets["energy"] = _energy_bar.get_parent()
 	var coin_row := HBoxContainer.new()
 	coin_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	coin_row.add_theme_constant_override("separation", 6)
@@ -195,6 +207,7 @@ func _ready() -> void:
 	_coin_label.add_theme_font_size_override("font_size", 26)
 	coin_row.add_child(_coin_label)
 	_coin_row = coin_row
+	_tour_targets["coin"] = coin_row
 
 	# ----- 왼쪽: 지금 목표 (이야기 목표와 진행). 누르면 할 일 창 -----
 	_goal_btn = Button.new()
@@ -248,6 +261,7 @@ func _ready() -> void:
 	date_pill.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	date_pill.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	date_pill.position.y = 14
+	_tour_targets["date"] = date_pill
 	var date_row := HBoxContainer.new()
 	date_row.add_theme_constant_override("separation", 6)
 	date_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -298,6 +312,10 @@ func _ready() -> void:
 	daily.add_child(_daily_dot)
 	var settings := _round_button(side, "res://assets/art/icon_settings.png", "설정")
 	settings.pressed.connect(_open_settings)
+	_tour_targets["shop"] = shop
+	_tour_targets["edit"] = edit
+	_tour_targets["daily"] = daily
+	_tour_targets["settings"] = settings
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
 	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -305,6 +323,7 @@ func _ready() -> void:
 	# ----- 오른쪽 아래: 가방 버튼 -----
 	var bag_btn := _round_button(root, "res://assets/art/icon_bag.png", "가방")
 	_bag_btn = bag_btn
+	_tour_targets["bag"] = bag_btn
 	bag_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bag_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bag_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -347,6 +366,7 @@ func _ready() -> void:
 	_build_levelup(root)
 	_build_story(root)
 	_build_intro(root)
+	_build_tour(root)
 	GameState.leveled_up.connect(_on_leveled_up)
 	GameState.item_gained.connect(_on_item_gained)
 	GameState.message.connect(show_message)
@@ -419,6 +439,8 @@ func _process(delta: float) -> void:
 		_place_label.text = "밭: 끌거나 눌러서 놓아요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
 	_update_tile_menu()
 	_update_guide(delta)
+	if _tour_layer.visible:
+		_place_tour()
 	_maybe_show_story()
 	_update_festival()
 	if _lab_layer.visible and _lab_sig() != _lab_layer.get_meta("sig", ""):
@@ -1177,7 +1199,7 @@ func _maybe_show_story() -> void:
 		return
 	if _guide_done_time > 0.0:
 		return  # 안내를 막 마쳤으면 할아버지 마지막 인사를 먼저 읽게 해요
-	if _intro.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	if _intro.visible or _tour_layer.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
 			or _home_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
 			or GameState.placing_deco != "" or _result_layer.visible or _lab_layer.visible:
@@ -1511,6 +1533,11 @@ func _build_settings_window(root: Control) -> void:
 		_settings_layer.visible = false
 		show_intro())
 	box.add_child(replay)
+	var tour := _shop_button("화면 안내 다시 보기")
+	tour.pressed.connect(func():
+		_settings_layer.visible = false
+		start_tour())
+	box.add_child(tour)
 	var ver := _ink_label("해달 농장 %s" % ProjectSettings.get_setting("application/config/version", ""), 18)
 	ver.add_theme_color_override("font_color", Color("#a08a70"))
 	box.add_child(ver)
@@ -2153,7 +2180,7 @@ func _build_guide(root: Control) -> void:
 
 
 func _update_guide(delta: float) -> void:
-	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():
@@ -2267,7 +2294,7 @@ func _show_turtle_talk() -> void:
 		# 처음 만났을 때 인사 (여러 장)
 		_talk_text.text = GameData.TURTLE_HELLO[_talk_page]
 		var last := _talk_page == GameData.TURTLE_HELLO.size() - 1
-		_talk_button("밭으로 가기" if last and not GameState.tutorial_over else "다음", _next_hello)
+		_talk_button("화면 보기" if last and not GameState.tutorial_over else "다음", _next_hello)
 		return
 	var r: Dictionary = GameState.current_request()
 	var parts := []
@@ -2296,7 +2323,8 @@ func _next_hello() -> void:
 		GameState.turtle_met = true
 		GameState.save_game()
 		if not GameState.tutorial_over:
-			_close_talk()  # 첫 인사가 끝나면 바로 밭 안내로
+			_close_talk()  # 첫 인사가 끝나면 화면 안내, 그다음 밭 안내로
+			start_tour()
 			return
 	_show_turtle_talk()
 
@@ -3361,3 +3389,206 @@ func _round_button(parent: Control, icon_path: String, text: String) -> Button:
 		b.add_theme_stylebox_override(st, empty)
 	parent.add_child(b)
 	return b
+
+
+# ---------- 화면 안내 ----------
+# 거북 할아버지가 레벨, 에너지, 코인, 오른쪽 버튼, 가방을 하나씩 짚어 줘요.
+# 화면을 어둡게 덮고, 설명하는 곳만 구멍을 뚫어 노란 테두리와 화살표로 보여 줘요.
+
+class TourDim extends Control:
+	## 화면을 어둡게 덮고 hole 자리만 밝게 남겨요. 테두리는 깜빡, 화살표는 콩콩
+	var hole := Rect2()
+	var t := 0.0
+
+	func _process(delta: float) -> void:
+		t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var dim := Color(0.08, 0.05, 0.03, 0.66)
+		if hole.size == Vector2.ZERO:
+			draw_rect(Rect2(Vector2.ZERO, size), dim)
+			return
+		var h := hole
+		draw_rect(Rect2(0, 0, size.x, h.position.y), dim)
+		draw_rect(Rect2(0, h.end.y, size.x, size.y - h.end.y), dim)
+		draw_rect(Rect2(0, h.position.y, h.position.x, h.size.y), dim)
+		draw_rect(Rect2(h.end.x, h.position.y, size.x - h.end.x, h.size.y), dim)
+		var pulse := 0.5 + 0.5 * sin(t * 5.0)
+		var sb := StyleBoxFlat.new()
+		sb.draw_center = false
+		sb.bg_color = Color(0, 0, 0, 0)
+		sb.border_color = Color(1.0, 0.86, 0.25, 0.7 + 0.3 * pulse)
+		sb.set_border_width_all(6)
+		sb.set_corner_radius_all(14)
+		sb.set_expand_margin_all(2.0 + 4.0 * pulse)
+		draw_style_box(sb, h)
+		# 화살표: 구멍이 왼쪽에 있으면 오른쪽에서, 오른쪽에 있으면 왼쪽에서, 가운데면 아래에서 가리켜요
+		var c := h.get_center()
+		var dir := Vector2.UP  # 화살표 끝이 향하는 쪽
+		var tip := Vector2(c.x, h.end.y + 14)
+		if c.x < size.x * 0.3:
+			dir = Vector2.LEFT
+			tip = Vector2(h.end.x + 14, c.y)
+		elif c.x > size.x * 0.7:
+			dir = Vector2.RIGHT
+			tip = Vector2(h.position.x - 14, c.y)
+		elif c.y > size.y * 0.5:
+			dir = Vector2.DOWN
+			tip = Vector2(c.x, h.position.y - 14)
+		tip -= dir * (8.0 + 8.0 * sin(t * 6.0))
+		var back := -dir
+		var side := Vector2(-dir.y, dir.x)
+		var head := PackedVector2Array([tip, tip + back * 34 + side * 26, tip + back * 34 - side * 26])
+		var base := tip + back * 30
+		var tail := tip + back * 72
+		var ink := Color(0.29, 0.18, 0.13)
+		var gold := Color(1.0, 0.86, 0.25)
+		draw_line(base, tail, ink, 30.0)
+		draw_colored_polygon(PackedVector2Array([tip + dir * 7, tip + back * 38 + side * 33, tip + back * 38 - side * 33]), ink)
+		draw_line(base, tail, gold, 20.0)
+		draw_colored_polygon(head, gold)
+
+
+func _build_tour(root: Control) -> void:
+	_tour_layer = Control.new()
+	_tour_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tour_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_tour_layer)
+	_tour_dim = TourDim.new()
+	_tour_dim.mouse_filter = Control.MOUSE_FILTER_STOP  # 안내 중에는 농장을 못 눌러요
+	_tour_layer.add_child(_tour_dim)
+	_tour_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tour_dim.gui_input.connect(func(ev: InputEvent):
+		# 빈 곳을 눌러도 다음으로 넘어가요 (휴대폰에서 편하게)
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_tour_next_page())
+	_tour_box = PanelContainer.new()
+	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 5, 28)
+	sb.set_content_margin_all(16)
+	_tour_box.add_theme_stylebox_override("panel", sb)
+	_tour_layer.add_child(_tour_box)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	_tour_box.add_child(row)
+	var face := TextureRect.new()
+	face.texture = load("res://assets/art/turtle_portrait.png")
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(110, 100)
+	row.add_child(face)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+	var head := HBoxContainer.new()
+	col.add_child(head)
+	var name_l := Label.new()
+	name_l.text = GameData.TURTLE_NAME
+	name_l.add_theme_font_size_override("font_size", 22)
+	name_l.add_theme_color_override("font_color", Color("#5a9a48"))
+	name_l.add_theme_constant_override("outline_size", 0)
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_l)
+	_tour_count = _ink_label("", 16)
+	_tour_count.add_theme_color_override("font_color", Color("#a08a70"))
+	head.add_child(_tour_count)
+	_tour_text = _ink_label("", 20)
+	_tour_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tour_text.custom_minimum_size = Vector2(560, 84)
+	col.add_child(_tour_text)
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 10)
+	btns.alignment = BoxContainer.ALIGNMENT_END
+	col.add_child(btns)
+	_tour_skip = Button.new()
+	_tour_skip.text = "건너뛰기"
+	_tour_skip.flat = true
+	_tour_skip.focus_mode = Control.FOCUS_NONE
+	_tour_skip.add_theme_font_size_override("font_size", 16)
+	_tour_skip.add_theme_color_override("font_color", Color("#a07050"))
+	_tour_skip.add_theme_color_override("font_hover_color", Color("#7a4c30"))
+	_tour_skip.add_theme_constant_override("outline_size", 0)
+	_tour_skip.pressed.connect(_end_tour)
+	btns.add_child(_tour_skip)
+	_tour_next = _shop_button("다음")
+	_tour_next.custom_minimum_size.x = 150
+	_tour_next.pressed.connect(_tour_next_page)
+	btns.add_child(_tour_next)
+	_tour_box.custom_minimum_size.x = 740
+	_tour_layer.visible = false
+
+
+func _tour_target(id: String) -> Control:
+	## 단계가 가리키는 Control. 없거나 안 보이면 null
+	if id == "":
+		return null
+	var c: Control = _tour_targets.get(id, null)
+	if c == null:
+		c = get_tree().get_first_node_in_group("tour_" + id) as Control
+	if c == null or not c.is_visible_in_tree():
+		return null
+	return c
+
+
+func start_tour() -> void:
+	## 화면 안내 시작. 첫 인사 뒤, 또는 설정에서 다시 보기
+	_tour_steps = []
+	for step in GameData.UI_TOUR:
+		if step.target == "" or _tour_target(step.target) != null:
+			_tour_steps.append(step)
+	_tour_page = 0
+	_close_tile_menu()
+	GameState.brush = ""
+	_tour_layer.visible = true
+	_show_tour_page()
+
+
+func _show_tour_page() -> void:
+	var step: Dictionary = _tour_steps[_tour_page]
+	var last := _tour_page == _tour_steps.size() - 1
+	var text: String = step.text.replace("{regen}", str(int(GameData.ENERGY_REGEN_SECONDS)))
+	if last and GameState.tutorial_over:
+		text = GameData.UI_TOUR_REPLAY_END  # 설정에서 다시 볼 때는 밭으로 가자는 말 대신
+	_tour_text.text = text
+	_tour_count.text = "%d / %d" % [_tour_page + 1, _tour_steps.size()]
+	_tour_next.text = ("닫기" if GameState.tutorial_over else "밭으로 가기") if last else "다음"
+	_tour_skip.visible = not last
+	Sfx.play("page", -6.0)
+	_place_tour()
+
+
+func _place_tour() -> void:
+	## 구멍 위치를 맞추고, 말상자는 가리키는 곳과 겹치지 않게 위나 아래에 둬요
+	var step: Dictionary = _tour_steps[_tour_page]
+	var target := _tour_target(step.target)
+	var hole := Rect2()
+	if target != null:
+		var r := target.get_global_rect()
+		hole = Rect2(r.position - _tour_dim.global_position, r.size).grow(6)
+	if _tour_dim.hole != hole:
+		_tour_dim.hole = hole
+	var vs := _tour_layer.size
+	var bs := _tour_box.get_combined_minimum_size()
+	var x := (vs.x - bs.x) * 0.5
+	var y := vs.y - bs.y - 20
+	if hole.size != Vector2.ZERO and hole.get_center().y > vs.y * 0.55:
+		y = 90  # 가방처럼 아래쪽을 가리킬 때는 말상자를 위로
+	elif hole.size == Vector2.ZERO:
+		y = (vs.y - bs.y) * 0.5
+	_tour_box.size = bs
+	_tour_box.position = Vector2(x, y)
+
+
+func _tour_next_page() -> void:
+	if not _tour_layer.visible:
+		return
+	_tour_page += 1
+	if _tour_page >= _tour_steps.size():
+		_end_tour()
+		return
+	_show_tour_page()
+
+
+func _end_tour() -> void:
+	_tour_layer.visible = false
