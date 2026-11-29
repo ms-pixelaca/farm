@@ -88,6 +88,12 @@ var _guide_pulse: Control    # 안내 중 반짝이는 화면 버튼
 var _guide_skip: Button
 var _tutorial_running := false  # 처음 안내가 화면에 나오는 중이었는지 (끝나면 마지막 인사)
 var _guide_tip := ""          # 지금 보여 주는 새 기능 안내 id
+# 상점 탭 [id, 이름]. 새 탭은 여기에 더하고 _build_shop_window 에 쪽을 채워요
+const SHOP_TABS := [["building", "건물"], ["field", "밭"], ["animal", "동물"], ["deco", "꾸미기"]]
+var _shop_tab := "building"
+var _shop_tab_buttons := {}
+var _shop_pages := {}
+var _shop_scroll: ScrollContainer
 var _shop_rows := {}       # 상점 글자들 (열려 있을 때 매 프레임 갱신)
 var _place_bar: Control
 var _place_label: Label
@@ -1476,63 +1482,146 @@ func _build_shop_window(root: Control) -> void:
 	close.pressed.connect(func(): _set_shop_open(false))
 	head.add_child(close)
 
-	_shop_section(box, "건물 (레벨이 되면 사서 원하는 풀밭에 지어요)")
+	# ----- 탭: 건물 / 밭 / 동물 / 꾸미기 (공판장, 연구소와 같은 탭 모양) -----
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 10)
+	box.add_child(tabs)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(816, 440)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	_shop_scroll = scroll
+	var pages_box := VBoxContainer.new()
+	pages_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(pages_box)
+	for t in SHOP_TABS:
+		var tb := _shop_button(t[1])
+		tb.custom_minimum_size.x = 150
+		var tid: String = t[0]
+		tb.pressed.connect(func(): _set_shop_tab(tid))
+		tabs.add_child(tb)
+		_shop_tab_buttons[tid] = tb
+		var page := VBoxContainer.new()
+		page.add_theme_constant_override("separation", 8)
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pages_box.add_child(page)
+		_shop_pages[tid] = page
+
+	# 건물
+	var bpage: VBoxContainer = _shop_pages["building"]
+	_shop_section(bpage, "레벨이 되면 사서 원하는 풀밭에 지어요")
 	var bgrid := GridContainer.new()
 	bgrid.columns = 2
 	bgrid.add_theme_constant_override("h_separation", 18)
 	bgrid.add_theme_constant_override("v_separation", 6)
-	box.add_child(bgrid)
+	bpage.add_child(bgrid)
 	for kind in GameData.BUILDING_ORDER:
 		var brow := _shop_row(bgrid, kind, "bld_" + kind)
-		brow.line.custom_minimum_size.x = 400
+		brow.line.custom_minimum_size.x = 390
 		brow.button.pressed.connect(func():
 			if GameState.start_placing_building(kind):
 				_set_shop_open(false))
 		_shop_rows["btn_bld_" + kind] = brow.button
 		if kind == "kitchen":
 			_tour_targets["shop_kitchen"] = brow.line
-	_shop_section(box, "사기")
-	var buy_field := _shop_row(box, "item_field", "field")
+
+	# 밭 (밭 칸, 비료)
+	var fpage: VBoxContainer = _shop_pages["field"]
+	_shop_section(fpage, "밭은 레벨이 오를수록 더 많이 가질 수 있어요")
+	var buy_field := _shop_row(fpage, "item_field", "field")
 	buy_field.button.text = "받기" if GameData.FIELD_PRICE <= 0 else "%d 코인" % GameData.FIELD_PRICE
 	buy_field.button.pressed.connect(func():
 		if GameState.buy("field"):
 			_set_shop_open(false)
 			GameState.start_placing_field())
-	var buy_path := _shop_row(box, "tile_path", "path")
+	var buy_fert := _shop_row(fpage, "item_fertilizer", "fertilizer")
+	buy_fert.button.text = "%d 코인" % GameData.FERTILIZER_PRICE
+	buy_fert.button.pressed.connect(func(): GameState.buy("fertilizer"))
+
+	# 동물: GameData.ANIMALS 에 품종을 더하면 여기에 저절로 줄이 생겨요
+	var apage: VBoxContainer = _shop_pages["animal"]
+	_shop_section(apage, "데려온 동물은 닭장과 축사에서 살아요. 먹이 주기와 거두기는 그 건물을 눌러요")
+	var buy_ox := _shop_row(apage, "item_ox", "ox")
+	buy_ox.button.pressed.connect(func():
+		if GameState.buy_ox():
+			_set_shop_open(false))
+	_shop_rows["btn_ox"] = buy_ox.button
+	for kind in GameData.ANIMALS:
+		var arow := _shop_row(apage, "item_" + GameData.ANIMALS[kind].product, "ani_" + kind)
+		_set_animal_icon(arow.line.get_child(0), kind)
+		arow.button.pressed.connect(func(): GameState.buy_animal(kind))
+		_shop_rows["btn_ani_" + kind] = arow.button
+
+	# 꾸미기 (흙길, 장식)
+	var dpage: VBoxContainer = _shop_pages["deco"]
+	_shop_section(dpage, "사면 바로 놓아요. 옮기기는 '꾸미기' 버튼")
+	var buy_path := _shop_row(dpage, "tile_path", "path")
 	buy_path.button.text = "깔기"
 	buy_path.button.pressed.connect(func():
 		_set_shop_open(false)
 		_close_tile_menu()
 		if GameState.path_mode != "lay":
 			GameState.start_path_mode("lay"))
-	var buy_fert := _shop_row(box, "item_fertilizer", "fertilizer")
-	buy_fert.button.text = "%d 코인" % GameData.FERTILIZER_PRICE
-	buy_fert.button.pressed.connect(func(): GameState.buy("fertilizer"))
-	var buy_ox := _shop_row(box, "item_ox", "ox")
-	buy_ox.button.pressed.connect(func():
-		if GameState.buy_ox():
-			_set_shop_open(false))
-	_shop_rows["btn_ox"] = buy_ox.button
-	_shop_section(box, "꾸미기 물건 (사면 바로 놓아요. 옮기기는 '꾸미기' 버튼)")
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 18)
 	grid.add_theme_constant_override("v_separation", 6)
-	box.add_child(grid)
+	dpage.add_child(grid)
 	for id in GameData.DECO_ORDER:
 		var row := _shop_row(grid, id, id)
-		row.line.custom_minimum_size.x = 400
+		row.line.custom_minimum_size.x = 390
 		row.button.text = "%d 코인" % GameData.DECOS[id].price
 		row.button.pressed.connect(func():
 			if GameState.buy_deco(id):
 				_set_shop_open(false)
 				GameState.start_placing_deco(id))
 		_shop_rows["btn_" + id] = row.button
+	_set_shop_tab("building")
 
 	win.custom_minimum_size.x = 860
 	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	win.grow_vertical = Control.GROW_DIRECTION_BOTH
 	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+
+
+func _set_shop_tab(tab: String) -> void:
+	_shop_tab = tab
+	for t in _shop_pages:
+		_shop_pages[t].visible = t == tab
+	for t in _shop_tab_buttons:
+		var b: Button = _shop_tab_buttons[t]
+		var st := _round_style(Color("#7cc650") if t == tab else Color("#c8b89a"), Color.WHITE, 3, 26)
+		b.add_theme_stylebox_override("normal", st)
+		b.add_theme_stylebox_override("hover", st)
+	if _shop_scroll:
+		_shop_scroll.scroll_vertical = 0
+
+
+func _tour_wants_building() -> bool:
+	## 꿀팁이 '상점에서 건물 짓기'를 말하고 있나요?
+	var tip: Dictionary = GameState.current_tip()
+	return tip.has("build") and not GameState.has_building(tip.build)
+
+
+func _set_animal_icon(icon: TextureRect, kind: String) -> void:
+	## 동물 그림(가로로 여러 장 이어진 그림)의 첫 장만 잘라 보여 줘요. 그림이 없는 새 품종은 생산물 그림 그대로
+	var path := "res://assets/art/%s_idle.png" % kind
+	if not ResourceLoader.exists(path):
+		return
+	var tex: Texture2D = load(path)
+	var h := tex.get_height()
+	var frame := Rect2i(0, 0, mini(h, tex.get_width()), h)
+	var img := tex.get_image()
+	if img and img.is_compressed():
+		img.decompress()
+	if img:
+		var used := img.get_region(frame).get_used_rect()  # 빈 둘레는 잘라 크게 보이게
+		if used.size.x > 0:
+			frame = Rect2i(used.position, used.size)
+	var at := AtlasTexture.new()
+	at.atlas = tex
+	at.region = Rect2(frame)
+	icon.texture = at
 
 
 func _shop_section(box: Control, text: String) -> void:
@@ -1622,6 +1711,23 @@ func _update_shop() -> void:
 		var state: String = ("Lv.%d 해금" % d.level) if GameState.level < d.level else ("연구소에서 연구" if need_r else "가방에 %d개" % have)
 		_shop_rows[id].text = "%s\n%s" % [d.name, state]
 		_shop_rows["btn_" + id].modulate.a = 1.0 if GameState.level >= d.level and not need_r else 0.5
+	for kind in GameData.ANIMALS:
+		var a: Dictionary = GameData.ANIMALS[kind]
+		var n: int = GameState.animals_of(kind).size()
+		var mx: int = GameState.animal_max(kind)
+		var home_name: String = GameData.BUILDING_NAMES[a.home]
+		var state: String
+		if GameState.level < int(a.unlock_level):
+			state = "Lv.%d 해금" % a.unlock_level
+		elif not GameState.has_building(a.home):
+			state = "%s을(를) 먼저 지어요" % home_name
+		else:
+			state = "%s에 %d / %d마리 · %s을(를) 줘요" % [home_name, n, mx, GameData.PRODUCTS[a.product].name]
+		_shop_rows["ani_" + kind].text = "%s\n%s" % [a.name, state]
+		var ab: Button = _shop_rows["btn_ani_" + kind]
+		ab.text = "가득" if n >= mx and GameState.has_building(a.home) else "%d 코인" % a.price
+		var ok: bool = GameState.level >= int(a.unlock_level) and GameState.has_building(a.home) and n < mx
+		ab.modulate.a = 1.0 if ok else 0.5
 	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
 	if _market_layer.visible:
 		_update_market()
@@ -3278,6 +3384,15 @@ func _show_free_result(d: Dictionary) -> void:
 
 func _set_shop_open(open: bool) -> void:
 	_close_tile_menu()
+	if open:
+		# 안내가 건물 짓기를 가리키면 건물 탭부터 열어요
+		var step: Dictionary = GameState.tutorial_step()
+		if step.get("id", "") == "build" or step.get("ui", "") == "shop" or _tour_wants_building():
+			_set_shop_tab("building")
+		elif GameState.current_tip().get("id", "") == "buy_ox":
+			_set_shop_tab("animal")
+		else:
+			_set_shop_tab(_shop_tab)
 	_shop_layer.visible = open
 
 

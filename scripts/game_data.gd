@@ -444,7 +444,7 @@ const FEATURE_TIPS := [
 	{"id": "barn", "level": 5, "target": "barn", "text": "축사를 지었구먼! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
 	{"id": "ox", "level": 5, "target": "lab", "text": "연구소에서 '소 쟁기질'을 연구하면 상점에서 쟁기 소를 데려올 수 있다네. 소가 수확해서 굳은 밭을 알아서 갈아 주지."},
 	# research: 그 연구를 마친 뒤에만 나와요. 사면 끝나요 (game_state 가 tip_mark)
-	{"id": "buy_ox", "level": 5, "target": "shop", "research": "ox", "text": "박사님 연구가 끝났구먼! 오른쪽 '상점'의 '사기'에서 '쟁기 소'를 데려오게. 그다음부터는 소가 밭을 갈아 준다네."},
+	{"id": "buy_ox", "level": 5, "target": "shop", "research": "ox", "text": "박사님 연구가 끝났구먼! 오른쪽 '상점'의 '동물' 탭에서 '쟁기 소'를 데려오게. 그다음부터는 소가 밭을 갈아 준다네."},
 	{"id": "buy_sprinkler", "level": 8, "target": "shop", "research": "sprinkler", "text": "스프링클러가 생겼구먼! '상점'의 꾸미기 물건에서 스프링클러를 사서 밭 사이 풀밭에 놓아 보게."},
 	{"id": "sprinkler", "level": 8, "target": "lab", "text": "연구소에서 '스프링클러'를 연구하면 밭 사이에 놓아 둘레 밭에 물을 알아서 줄 수 있다네."},
 	{"id": "regular", "level": 5, "target": "market", "text": "이제 공판장 단골일세. 작물을 팔면 값을 20% 더 쳐 준다네."},
