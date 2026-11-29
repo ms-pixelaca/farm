@@ -329,6 +329,46 @@ const ANIMALS := {
 const PRODUCTS := {"egg": {"name": "달걀", "sell": 15}, "milk": {"name": "우유", "sell": 35}}
 const PRODUCT_ORDER := ["egg", "milk"]
 
+# ---------- 동물 하나하나 (이름, 성별, 성격, 품종) ----------
+# 새로 데려온 동물은 "닭1", "닭2"처럼 이름이 붙고, 창에서 이름을 바꿀 수 있어요.
+# 수컷도 지금은 똑같이 달걀/우유를 줘요 [임시]. 교배를 넣을 때 다시 정해요.
+const ANIMAL_NAME_MAX := 8   # 이름 글자 수 한도
+const GENDER_NAMES := {"chicken": {"f": "암탉", "m": "수탉"}, "cow": {"f": "암소", "m": "황소"}}
+const GENDER_COLORS := {"f": Color("#e5608a"), "m": Color("#3f86d6")}
+
+# 성격 [임시 숫자]: walk 걷는 빠르기, rest 쉬는 시간, range 돌아다니는 넓이 (배),
+# time 달걀/우유 만드는 시간 (배), xp 경험치 (배), feed 먹이 에너지 더, double 2개 줄 확률
+const PERSONALITIES := {
+	"relaxed": {"name": "느긋해요", "desc": "천천히 걷고 자주 쉬어요. 만드는 데 조금 오래 걸리지만 경험치를 더 줘요",
+		"walk": 0.6, "rest": 1.8, "range": 1.0, "time": 1.15, "xp": 1.5, "feed": 0, "double": 0.0},
+	"glutton": {"name": "먹보", "desc": "먹이를 조금 더 먹어요 (에너지 +1). 대신 가끔 두 개를 줘요",
+		"walk": 0.9, "rest": 1.0, "range": 1.0, "time": 1.0, "xp": 1.0, "feed": 1, "double": 0.3},
+	"diligent": {"name": "부지런해요", "desc": "쉬지 않고 일해요. 달걀/우유를 더 빨리 만들어요",
+		"walk": 1.1, "rest": 0.7, "range": 1.0, "time": 0.85, "xp": 1.0, "feed": 0, "double": 0.0},
+	"curious": {"name": "호기심쟁이", "desc": "멀리까지 돌아다녀요. 가끔 뭔가 하나 더 찾아와요",
+		"walk": 1.2, "rest": 0.8, "range": 1.6, "time": 1.0, "xp": 1.0, "feed": 0, "double": 0.1},
+	"shy": {"name": "수줍어요", "desc": "집 가까이에만 있어요. 아껴 주면 경험치를 조금 더 줘요",
+		"walk": 0.8, "rest": 1.3, "range": 0.5, "time": 1.0, "xp": 1.25, "feed": 0, "double": 0.0},
+	"playful": {"name": "장난꾸러기", "desc": "깡충깡충 뛰어다녀요. 보기만 해도 기분이 좋아요",
+		"walk": 1.6, "rest": 0.5, "range": 1.2, "time": 1.0, "xp": 1.0, "feed": 0, "double": 0.0},
+}
+const PERSONALITY_ORDER := ["relaxed", "glutton", "diligent", "curious", "shy", "playful"]
+
+# 품종: 지금은 보통 품종만. 나중에 두 가지 방법으로 더 좋은 품종을 얻게 할 계획이에요.
+#  1) 레벨이 오르면 상점에서 더 좋은 품종을 데려오기 (level: 살 수 있는 레벨, price: 값)
+#  2) 교배로 희귀 품종 (rare 1 이상이면 희귀, 숫자가 클수록 귀해요)
+#  grade 는 등급 (1 보통, 2 좋음, 3 아주 좋음). 생산 빠르기나 개수에 곱하게 할 거예요.
+#  예) "cow": {"jersey": {"name": "황금 젖소", "rare": 0, "grade": 2, "level": 10, "price": 400}}
+#  밭 가는 소(ox)도 같은 방식으로 품종을 넣을 수 있어요.
+const ANIMAL_BREEDS := {
+	"chicken": {"basic": {"name": "보통 닭", "rare": 0, "grade": 1, "level": 3}},
+	"cow": {"basic": {"name": "얼룩 젖소", "rare": 0, "grade": 1, "level": 5}},
+}
+# 유전자: 엄마, 아빠에게서 하나씩 받아요. "n" 보통, "r" 숨은 희귀 유전자.
+# 지금은 보이지 않고 저장만 해요. 교배를 넣으면 "r" 두 개가 모인 아기가 희귀종이 되게 할 계획이에요.
+const ANIMAL_GENES := ["color", "pattern"]
+const RARE_GENE_CHANCE := 0.1   # 새로 데려온 동물이 숨은 희귀 유전자를 하나 가질 확률 [임시]
+
 # ---------- 건물 ----------
 # 2x2칸 건물. 처음엔 집과 밭만 있고, 레벨이 되면 상점에서 사서 원하는 풀밭에 지어요. [임시] 레벨과 가격
 # 꾸미기(옮기기)로 자리와 좌우 방향을 바꿀 수 있어요.

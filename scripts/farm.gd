@@ -359,11 +359,11 @@ func _tap(mouse: Vector2) -> void:
 	if GameState.placing_deco != "":
 		GameState.place_deco(tile)  # 장식 놓는 중: 누른 풀밭에 바로 놓아요
 		return
-	# 닭, 젖소를 누르면 집(닭장/축사) 창을 열어요
-	for i in animals.walkers.size():
+	# 닭, 젖소를 누르면 그 동물 창을 열어요 (이름, 성격, 성별)
+	for i in range(mini(animals.walkers.size(), GameState.animals.size()) - 1, -1, -1):
 		if mouse.distance_to(animals.screen_pos(i) + Vector2(0, -30)) < 44.0:
 			Sfx.play(animals.walkers[i].kind, -6.0)
-			GameState.open_place.emit(GameData.ANIMALS[animals.walkers[i].kind].home)
+			GameState.open_animal.emit(int(GameState.animals[i].id))
 			return
 	if GameState.placing_field:
 		GameState.place_field(tile)  # 밭 놓는 중: 누른 풀밭에 바로 놓아요
@@ -985,6 +985,8 @@ func _draw_animal(i: int) -> void:
 	var frames := int(tex.get_width() / 320)
 	var frame := int(_time * (6.0 if w.walking else 1.2) + i) % frames
 	var hop := absf(sin(_time * 10.0 + i)) * 1.5 if w.walking else 0.0
+	if w.walking and float(w.trait.get("walk", 1.0)) > 1.4:
+		hop = absf(sin(_time * 12.0 + i)) * 9.0  # 장난꾸러기는 깡충깡충
 	var sc := 1.0
 	draw_set_transform(c + Vector2(0, -hop), 0.0, Vector2(-sc if w.flip else sc, sc))
 	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))

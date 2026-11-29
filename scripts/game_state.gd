@@ -9,6 +9,7 @@ signal day_changed(day: int)  # 하루가 지나면 (날씨, 계절 알림용)
 signal open_tile_menu(tile: Vector2i)
 signal item_gained(tile: Vector2i, item: String, count: int)  # 가방에 들어온 물건 (화면에서 가방으로 날아가요)
 signal free_cooked(result: Dictionary)  # 마음대로 요리가 끝났을 때 (화면에 결과 카드)
+signal open_animal(id: int)  # 동물 하나를 누르면 그 동물 창
 signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
 const GameData = preload("res://scripts/game_data.gd")
@@ -50,7 +51,8 @@ var placing_building := ""   # 상점에서 고른 건물을 지을 풀밭을 �
 var build_by_shop := true    # 새 방식: 건물은 상점에서 사서 지어요. 옛 저장은 false (레벨이 되면 저절로 생기던 방식 그대로)
 var owl_met := false         # 연구소에서 부엉이 박사와 첫인사를 했는지
 var building_flip := {}      # 건물별 좌우 반전 (true 면 왼쪽을 봐요)
-var animals := []            # [{"kind": "chicken", "state": "hungry"|"growing"|"ready", "left": 초}]
+var animals := []            # [{"id", "kind", "name", "gender" "f"|"m", "personality", "breed", "genes", "parents", "gen", "state": "hungry"|"growing"|"ready", "left": 초}]
+var next_animal_id := 1      # 새 동물에게 줄 번호 (이름이 같아도 번호로 구별해요)
 var _bpos := {}              # 건물 위치 (칸) 기억
 var turtle_tile := TURTLE_HOME  # 거북 할아버지가 지금 있는 칸 (turtle.gd 가 알려 줘요)
 var turtle_met := false    # 거북 할아버지와 처음 인사했는지
@@ -2033,6 +2035,7 @@ func new_game() -> void:
 	moving_deco = Vector2i(-1, -1)
 	cooking = {"recipe": "", "left": 0.0}
 	animals = []
+	next_animal_id = 1
 	building_flip = {}
 	edit_mode = false
 	moving_building = ""
@@ -2382,6 +2385,101 @@ func animals_of(kind: String) -> Array:
 	return animals.filter(func(a): return a.kind == kind)
 
 
+func animal_by_id(id: int) -> Dictionary:
+	for a in animals:
+		if int(a.id) == id:
+			return a
+	return {}
+
+
+func animal_trait(a: Dictionary) -> Dictionary:
+	return GameData.PERSONALITIES.get(a.get("personality", ""), GameData.PERSONALITIES.playful)
+
+
+func gender_name(a: Dictionary) -> String:
+	return GameData.GENDER_NAMES[a.kind][a.gender]
+
+
+func breed_name(a: Dictionary) -> String:
+	var breeds: Dictionary = GameData.ANIMAL_BREEDS[a.kind]
+	return breeds.get(a.breed, breeds.basic).name
+
+
+func default_animal_name(kind: String) -> String:
+	## "닭1", "닭2"... 아직 아무도 안 쓴 가장 작은 번호
+	var used := {}
+	for a in animals:
+		used[a.get("name", "")] = true
+	var n := 1
+	while used.has("%s%d" % [GameData.ANIMALS[kind].name, n]):
+		n += 1
+	return "%s%d" % [GameData.ANIMALS[kind].name, n]
+
+
+func new_animal(kind: String, parents: Array = []) -> Dictionary:
+	## 새 동물 한 마리. 성별, 성격, 숨은 유전자는 무작위
+	## (나중에 교배를 넣으면 parents 에 엄마, 아빠 번호를 넣고 유전자를 하나씩 물려받게 해요)
+	var genes := {}
+	for g in GameData.ANIMAL_GENES:
+		genes[g] = ["r" if randf() < GameData.RARE_GENE_CHANCE else "n", "n"]
+	var a := {
+		"id": next_animal_id, "kind": kind, "name": default_animal_name(kind),
+		"gender": "f" if randf() < 0.5 else "m",
+		"personality": GameData.PERSONALITY_ORDER[randi() % GameData.PERSONALITY_ORDER.size()],
+		"breed": "basic", "genes": genes, "parents": parents, "gen": 0,
+		"state": "hungry", "left": 0.0,
+	}
+	next_animal_id += 1
+	return a
+
+
+func rename_animal(id: int, new_name: String) -> bool:
+	var a := animal_by_id(id)
+	var nm := new_name.strip_edges()
+	if a.is_empty():
+		return false
+	if nm == "":
+		message.emit("이름을 적어 주세요")
+		return false
+	if nm.length() > GameData.ANIMAL_NAME_MAX:
+		message.emit("이름은 %d글자까지 돼요" % GameData.ANIMAL_NAME_MAX)
+		return false
+	if nm == a.name:
+		return true
+	a.name = nm
+	message.emit("이제 이름은 %s 예요!" % nm)
+	Sfx.play(a.kind, -4.0)
+	return true
+
+
+func _load_animal(d: Dictionary) -> Dictionary:
+	## 저장된 동물 하나 읽기. 옛 저장(이름, 성별, 성격이 없던 때)은 새로 정해 줘요
+	var kind := str(d.kind)
+	var a := new_animal(kind)  # 기본값 (번호, 이름, 성별, 성격, 유전자)
+	if d.has("id"):
+		next_animal_id -= 1
+		a.id = int(d.id)
+	if str(d.get("name", "")) != "":
+		a.name = str(d.name)
+	if str(d.get("gender", "")) in ["f", "m"]:
+		a.gender = str(d.gender)
+	if GameData.PERSONALITIES.has(str(d.get("personality", ""))):
+		a.personality = str(d.personality)
+	if GameData.ANIMAL_BREEDS[kind].has(str(d.get("breed", ""))):
+		a.breed = str(d.breed)
+	var g = d.get("genes", {})
+	if typeof(g) == TYPE_DICTIONARY:
+		for k in GameData.ANIMAL_GENES:
+			if typeof(g.get(k)) == TYPE_ARRAY and g[k].size() == 2:
+				a.genes[k] = [str(g[k][0]), str(g[k][1])]
+	var par = d.get("parents", [])
+	a.parents = par.map(func(x): return int(x)) if typeof(par) == TYPE_ARRAY else []
+	a.gen = int(d.get("gen", 0))
+	a.state = str(d.get("state", "hungry"))
+	a.left = float(d.get("left", 0.0))
+	return a
+
+
 func buy_animal(kind: String) -> bool:
 	var info: Dictionary = GameData.ANIMALS[kind]
 	if level < info.unlock_level or not has_building(info.home):
@@ -2397,8 +2495,10 @@ func buy_animal(kind: String) -> bool:
 		message.emit("코인이 부족해요 (%d 필요)" % info.price)
 		return false
 	coins -= info.price
-	animals.append({"kind": kind, "state": "hungry", "left": 0.0})
-	message.emit("%s 를 데려왔어요! 먹이를 주면 %s 을(를) 줘요" % [info.name, GameData.PRODUCTS[info.product].name])
+	var a := new_animal(kind)
+	animals.append(a)
+	message.emit("%s(%s, %s)를 데려왔어요! 먹이를 주면 %s 을(를) 줘요" % [a.name, gender_name(a),
+			GameData.PERSONALITIES[a.personality].name, GameData.PRODUCTS[info.product].name])
 	Sfx.play("chicken" if kind == "chicken" else "cow")
 	return true
 
@@ -2407,13 +2507,10 @@ func feed_animals(home: String) -> int:
 	## 이 건물의 배고픈 동물에게 먹이를 줘요. 먹인 수를 돌려줘요
 	var n := 0
 	for a in animals:
-		var info: Dictionary = GameData.ANIMALS[a.kind]
-		if info.home != home or a.state != "hungry":
+		if GameData.ANIMALS[a.kind].home != home or a.state != "hungry":
 			continue
-		if not try_spend(0 if researched("auto_feeder") else info.feed_cost):
+		if not _feed_one(a):
 			break
-		a.state = "growing"
-		a.left = info.seconds
 		n += 1
 	if n > 0:
 		tip_mark(home)  # 닭장/축사 안내 끝
@@ -2425,6 +2522,67 @@ func feed_animals(home: String) -> int:
 	return n
 
 
+func feed_animal(id: int) -> bool:
+	## 동물 하나에게만 먹이를 줘요
+	var a := animal_by_id(id)
+	if a.is_empty() or a.state != "hungry":
+		return false
+	if not _feed_one(a):
+		return false
+	var home: String = GameData.ANIMALS[a.kind].home
+	tip_mark(home)
+	Sfx.play(a.kind)
+	tile_event.emit(building_tile(home), "plant", "냠냠")
+	message.emit("%s 에게 먹이를 줬어요" % a.name)
+	return true
+
+
+func animal_feed_cost(a: Dictionary) -> int:
+	if researched("auto_feeder"):
+		return 0
+	return int(GameData.ANIMALS[a.kind].feed_cost) + int(animal_trait(a).feed)
+
+
+func animal_seconds(a: Dictionary) -> float:
+	## 달걀/우유 하나 만드는 데 걸리는 시간 (성격에 따라 조금 달라요)
+	return float(GameData.ANIMALS[a.kind].seconds) * float(animal_trait(a).time)
+
+
+func _feed_one(a: Dictionary) -> bool:
+	if not try_spend(animal_feed_cost(a)):
+		return false
+	a.state = "growing"
+	a.left = animal_seconds(a)
+	return true
+
+
+func _collect_one(a: Dictionary) -> Array:
+	## 다 된 동물 하나에게서 거둬요. [개수, 경험치]
+	var info: Dictionary = GameData.ANIMALS[a.kind]
+	var t := animal_trait(a)
+	var count := 2 if randf() < float(t.double) else 1
+	inventory[info.product] = inventory.get(info.product, 0) + count
+	item_gained.emit(building_tile(info.home), info.product, count)
+	for k in count:
+		quest_event(info.product)
+	a.state = "hungry"
+	return [count, int(round(info.xp * float(t.xp)))]
+
+
+func collect_animal(id: int) -> int:
+	## 동물 하나에게서만 거둬요
+	var a := animal_by_id(id)
+	if a.is_empty() or a.state != "ready":
+		return 0
+	var home: String = GameData.ANIMALS[a.kind].home
+	var got := _collect_one(a)
+	Sfx.play(a.kind, -8.0)
+	tile_event.emit(building_tile(home), "harvest", "+%d XP" % got[1])
+	message.emit("%s 가 %s %d개를 줬어요!" % [a.name, GameData.PRODUCTS[GameData.ANIMALS[a.kind].product].name, got[0]])
+	add_xp(got[1])
+	return got[0]
+
+
 func collect_animals(home: String) -> int:
 	## 다 된 달걀/우유를 거둬요
 	var n := 0
@@ -2433,12 +2591,9 @@ func collect_animals(home: String) -> int:
 		var info: Dictionary = GameData.ANIMALS[a.kind]
 		if info.home != home or a.state != "ready":
 			continue
-		inventory[info.product] = inventory.get(info.product, 0) + 1
-		item_gained.emit(building_tile(home), info.product, 1)
-		quest_event(info.product)
-		a.state = "hungry"
-		xp_sum += info.xp
-		n += 1
+		var got := _collect_one(a)
+		xp_sum += got[1]
+		n += got[0]
 	if n > 0:
 		Sfx.play("chicken" if home == "coop" else "cow", -8.0)
 		tile_event.emit(building_tile(home), "harvest", "+%d XP" % xp_sum)
@@ -2474,6 +2629,7 @@ func save_game() -> void:
 		"coins": coins,
 		"cooking": cooking,
 		"animals": animals,
+		"next_animal_id": next_animal_id,
 		"building_flip": building_flip,
 		"turtle_met": turtle_met,
 		"turtle_request": turtle_request,
@@ -2622,9 +2778,12 @@ func load_game() -> bool:
 	for k in bf:
 		building_flip[k] = bool(bf[k])
 	animals = []
+	next_animal_id = int(data.get("next_animal_id", 1))
 	for a in data.get("animals", []):
 		if GameData.ANIMALS.has(str(a.get("kind", ""))):
-			animals.append({"kind": str(a.kind), "state": str(a.get("state", "hungry")), "left": float(a.get("left", 0.0))})
+			animals.append(_load_animal(a))
+	for a in animals:  # 번호가 겹치지 않게
+		next_animal_id = maxi(next_animal_id, int(a.id) + 1)
 	_place_buildings()
 	owl_met = bool(data.get("owl_met", research_done.size() > 1 or research_now.id != ""))
 	turtle_met = bool(data.get("turtle_met", false))

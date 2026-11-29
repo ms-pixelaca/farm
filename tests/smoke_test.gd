@@ -395,6 +395,10 @@ func _ready() -> void:
 	gs.add_xp(gs.GameData.LEVEL_XP[2])
 	gs.coins = 1000
 	check(gs.has_building("coop") and gs.buy_animal("chicken") and gs.coins == 950, "Lv3 닭장, 닭 사기 -50")
+	var hen: Dictionary = gs.animals[0]
+	check(hen.name == "닭1" and hen.gender in ["f", "m"] and GameData.PERSONALITIES.has(hen.personality) and hen.breed == "basic", "새 닭은 이름 닭1, 성별, 성격, 품종이 있음")
+	check(hen.genes.has("color") and hen.genes.color.size() == 2, "숨은 유전자 두 개 (교배 대비)")
+	hen.personality = "playful"  # 아래 시간/에너지 확인은 영향 없는 성격으로
 	var e_feed: int = gs.energy
 	check(gs.feed_animals("coop") == 1 and gs.energy == e_feed - 1, "닭 먹이 주기 (에너지 1)")
 	gs._advance(301.0)
@@ -411,6 +415,31 @@ func _ready() -> void:
 	gs.save_game()
 	gs.load_game()
 	check(gs.animals.size() == 2 and gs.animals[1].kind == "cow", "동물이 저장됨")
+	check(gs.animals[0].name == "닭1" and gs.animals[1].name == "젖소1" and int(gs.animals[1].id) == 2, "동물 이름과 번호가 저장됨")
+	check(not gs.rename_animal(1, "   ") and not gs.rename_animal(1, "아주아주긴이름입니다"), "빈 이름, 너무 긴 이름은 안 됨")
+	check(gs.rename_animal(1, "꼬꼬") and gs.animal_by_id(1).name == "꼬꼬", "이름 바꾸기")
+	gs.buy_animal("chicken")
+	check(gs.animals[2].name == "닭1" and int(gs.animals[2].id) == 3, "이름 바꾼 뒤 새 닭은 빈 번호 닭1")
+	gs.animals[2].personality = "diligent"
+	var e_one: int = gs.energy
+	check(gs.feed_animal(3) and gs.energy == e_one - 1 and absf(gs.animals[2].left - 255.0) < 0.01, "한 마리만 먹이 주기, 부지런한 닭은 15% 빨리")
+	check(gs.animals[0].state == "hungry", "다른 닭은 그대로 배고픔")
+	gs.animals[0].personality = "glutton"
+	check(gs.animal_feed_cost(gs.animals[0]) == 2, "먹보는 먹이 에너지 +1")
+	gs.save_game()
+	gs.load_game()
+	check(gs.animal_by_id(1).name == "꼬꼬" and gs.animals[2].personality == "diligent", "바꾼 이름과 성격이 저장됨")
+	# 옛 저장 (이름, 성격, 성별이 없던 동물)
+	var old_animals_save: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(gs.SAVE_PATH))
+	old_animals_save.animals = [{"kind": "chicken", "state": "ready", "left": 0.0}, {"kind": "chicken", "state": "hungry", "left": 0.0}, {"kind": "cow", "state": "growing", "left": 30.0}]
+	old_animals_save.erase("next_animal_id")
+	var f := FileAccess.open(gs.SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(old_animals_save))
+	f.close()
+	gs.load_game()
+	var names: Array = gs.animals.map(func(x): return x.name)
+	check(names == ["닭1", "닭2", "젖소1"] and gs.animals[0].state == "ready" and gs.animals[2].left == 30.0, "옛 저장 동물에 이름 자동 (닭1, 닭2, 젖소1), 상태는 그대로")
+	check(gs.animals.all(func(x): return x.gender in ["f", "m"] and GameData.PERSONALITIES.has(x.personality)) and gs.next_animal_id == 4, "옛 저장 동물에 성별, 성격, 번호 자동")
 
 	# 꾸미기 물건
 	var dspot := Vector2i(-1, -1)
