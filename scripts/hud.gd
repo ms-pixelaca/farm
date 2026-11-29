@@ -15,6 +15,7 @@ var _xp_bar: ProgressBar
 var _energy_label: Label
 var _energy_bar: ProgressBar
 var _bag_layer: Control
+var _stick: Control      # 왼쪽 아래 조이스틱
 var _bag_counts := {}
 var _bag_btn: Button
 var _coin_row: Control
@@ -329,6 +330,13 @@ func _ready() -> void:
 	bag_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 	bag_btn.pressed.connect(func(): _set_bag_open(not _bag_layer.visible))
 
+	# ----- 왼쪽 아래: 가상 조이스틱 (밀어서 걷기). 눌러서 걷기도 그대로 돼요 -----
+	_stick = Control.new()
+	_stick.set_script(load("res://scripts/joystick.gd"))
+	_stick.player = get_node_or_null("../Player")
+	_stick.add_to_group("tour_joystick")  # 화면 안내에서 조이스틱을 반짝 강조해요
+	root.add_child(_stick)
+
 	_build_bag_window(root)
 	_build_shop_window(root)
 	_build_kitchen_window(root)
@@ -439,6 +447,7 @@ func _process(delta: float) -> void:
 		_place_label.text = "밭: 끌거나 눌러서 놓아요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
 	_update_tile_menu()
 	_update_guide(delta)
+	_update_stick()
 	if _tour_layer.visible:
 		_place_tour()
 	_maybe_show_story()
@@ -688,6 +697,12 @@ func _on_item_gained(tile: Vector2i, item: String, count: int) -> void:
 	if tex == null:
 		return
 	var world := Iso.tile_center(tile) + Vector2(0, -50)
+	var delay := 0.0
+	var tt = GameState.get_tile(tile)
+	if tt != null and tt.ground == "soil":
+		# 밭에서 수확: 작물이 땅에서 튀어 오른 꼭대기(farm.gd 의 "pop")에서 가방으로 날아가요
+		world = Iso.tile_center(tile) + Vector2(0, -120)
+		delay = 0.42
 	var start: Vector2 = get_viewport().get_canvas_transform() * world
 	var end: Vector2 = _bag_btn.global_position + _bag_btn.size * 0.5
 	for k in count:
@@ -699,9 +714,14 @@ func _on_item_gained(tile: Vector2i, item: String, count: int) -> void:
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ic.position = start - ic.size * 0.5 + Vector2(k * 24, 0)
 		_bag_btn.get_parent().add_child(ic)
-		var mid := ic.position + Vector2(0, -80)
+		var mid := ic.position + Vector2(0, -30 if delay > 0.0 else -80)
 		var tw := create_tween()
-		tw.tween_interval(k * 0.12)
+		if delay > 0.0:
+			ic.visible = false
+			tw.tween_interval(delay + k * 0.12)
+			tw.tween_callback(func(): ic.visible = true)
+		else:
+			tw.tween_interval(k * 0.12)
 		tw.tween_property(ic, "position", mid, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.tween_property(ic, "position", end - ic.size * 0.5, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.parallel().tween_property(ic, "scale", Vector2(0.55, 0.55), 0.45)
@@ -2134,6 +2154,18 @@ func _fill_market_chart() -> void:
 
 
 # ---------- 처음 하는 사람 안내 ----------
+
+func _update_stick() -> void:
+	## 창이 열려 있으면 조이스틱을 숨기고, 안내 상자가 있으면 그 위로 올려요
+	var vp := get_viewport().get_visible_rect().size
+	_stick.visible = not (_intro.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
+			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
+			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible)
+	var bottom := vp.y - 10.0
+	if _guide.visible:
+		bottom = _guide.global_position.y - 4.0
+	_stick.position = Vector2(14, bottom - _stick.size.y)
+
 
 func _build_guide(root: Control) -> void:
 	## 왼쪽 아래 작은 안내 상자: 거북 할아버지 얼굴 + 지금 할 일 + 건너뛰기

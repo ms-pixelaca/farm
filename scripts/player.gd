@@ -68,6 +68,7 @@ var _action := ""                     # 도착하면 할 행동 ("" = 알아서)
 
 
 var _talk_to: Node2D = null           # 말 걸러 가는 상대 (돌아다니는 거북 할아버지)
+var stick := Vector2.ZERO             # 가상 조이스틱 방향 (화면 기준, 길이 0~1). joystick.gd 가 정해요
 var drag_goal := Vector2.INF          # 화면을 끄는 중이면 손가락이 있는 격자 위치 (farm.gd 가 정해요)
 
 
@@ -168,8 +169,16 @@ func go_and_act(tile: Vector2i, action := "") -> void:
 
 
 func _process(delta: float) -> void:
+	_update_pull()
 	var dir := Vector2.ZERO  # 격자 방향
 	var screen_input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var speed_k := 1.0
+	var from_stick := false
+	if screen_input == Vector2.ZERO and stick != Vector2.ZERO:
+		# 화면 왼쪽 아래 조이스틱: 조금 밀면 천천히, 끝까지 밀면 빨리 걸어요
+		screen_input = stick
+		speed_k = clampf(stick.length(), 0.35, 1.0)
+		from_stick = true
 	if not queue.is_empty() and not _has_target and _talk_to == null and _action_time <= 0.0 and cooking_recipe == "":
 		if GameState.energy <= 0:
 			queue.clear()
@@ -180,7 +189,10 @@ func _process(delta: float) -> void:
 		_has_target = false
 		_talk_to = null
 		# 화면 방향(위/아래/왼쪽/오른쪽)을 격자 방향으로 바꿔요
-		dir = Iso.to_grid(screen_input * Vector2(Iso.HALF_W, Iso.HALF_H)).normalized()
+		if from_stick:
+			dir = Iso.to_grid(screen_input).normalized()  # 조이스틱은 민 방향 그대로 (화면 기준)
+		else:
+			dir = Iso.to_grid(screen_input * Vector2(Iso.HALF_W, Iso.HALF_H)).normalized()
 	elif drag_goal != Vector2.INF:
 		# 화면을 끄는 동안 손가락 쪽으로 걸어가요
 		_has_target = false
@@ -222,7 +234,7 @@ func _process(delta: float) -> void:
 
 	if dir != Vector2.ZERO:
 		var before := grid_pos
-		_move(dir * SPEED * delta)
+		_move(dir * SPEED * speed_k * delta)
 		_face(dir)
 		_walk_time += delta
 		if grid_pos.distance_to(before) < 0.001:
@@ -287,12 +299,40 @@ func _act(tile: Vector2i, action: String) -> void:
 		water_target = Iso.tile_center(tile)
 	elif action.begins_with("plant:"):
 		act_anim = "plant_front"
+	var harvesting: bool = t != null and t.ground == "soil" and (action == "" or action == "harvest") and GameState.is_ready(t)
+	if harvesting:
+		act_anim = "plant_front"  # 쪼그려 앉아 작물을 잡고 "영차!" 뽑아요
 	if act_anim != "":
 		_action_anim = act_anim
 		_action_time = ACTION_FRAMES[act_anim] / ANIM_FPS[act_anim]
 		_anim_time = 0.0
 		flip = Iso.to_screen(Vector2(tile) + Vector2(0.5, 0.5)).x < position.x
+	if harvesting:
+		# 수확 동작: 잡고 버티다가(앞 절반) 쑥 뽑는 순간 작물이 튀어 올라요
+		_action_time = HARVEST_TIME
+		_pull_tile = tile
+		_pull_action = action
+		_harvest_anim = true
+		return
+	_harvest_anim = false
 	GameState.do_action(tile, action)
+
+
+const HARVEST_TIME := 0.55            # 수확 동작 길이 (초)
+const PULL_AT := 0.3                  # 이만큼 남았을 때 쑥 뽑혀요
+var _pull_tile := Vector2i(-1, -1)    # 뽑는 중인 밭 (-1 = 없음)
+var _pull_action := ""
+var _harvest_anim := false            # 지금 동작이 수확 동작인지 (콩 뛰는 모양이 달라요)
+
+
+func _update_pull() -> void:
+	## 수확 동작 중간에 진짜로 수확해요 (다음 할 일은 동작이 끝난 뒤에)
+	if _pull_tile.x < 0:
+		return
+	if _action_time <= PULL_AT:
+		var tile := _pull_tile
+		_pull_tile = Vector2i(-1, -1)
+		GameState.do_action(tile, _pull_action)
 
 
 func start_cook(recipe_id: String) -> void:
@@ -343,6 +383,11 @@ func _update_anim(delta: float, dir: Vector2) -> void:
 	if _action_time > 0.0:
 		_action_time -= delta
 		next = _action_anim
+		if _harvest_anim:
+			if _action_time > PULL_AT:
+				hop = absf(sin(_anim_time * 40.0)) * 2.5  # 낑낑 버티기
+			else:
+				hop = sin((1.0 - maxf(_action_time, 0.0) / PULL_AT) * PI) * 16.0  # 쑥! 뽑으며 콩
 	elif dir != Vector2.ZERO:
 		var s := Iso.to_screen(dir)
 		if looks_back:

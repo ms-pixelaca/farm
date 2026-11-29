@@ -38,6 +38,7 @@ func _ready() -> void:
 		_tex["item_" + id] = load("res://assets/art/item_%s.png" % id)
 	_make_outer_decor()
 	GameState.tile_event.connect(_on_tile_event)
+	GameState.item_gained.connect(_on_item_gained)
 
 
 func _on_tile_event(tile: Vector2i, kind: String, text: String) -> void:
@@ -46,6 +47,18 @@ func _on_tile_event(tile: Vector2i, kind: String, text: String) -> void:
 	if t != null and t.ground in GameData.BUILDINGS:
 		pos = Iso.to_screen(GameState.building_center(t.ground))  # 2x2 건물은 한가운데에서
 	_fx.append({"kind": kind, "pos": pos, "t": 0.0, "text": text, "seed": randi()})
+
+
+const POP_TIME := 0.42   # 수확한 작물이 땅에서 튀어 오르는 시간 (그다음 hud.gd 가 가방으로 날려 보내요)
+
+
+func _on_item_gained(tile: Vector2i, item: String, _count: int) -> void:
+	var t = GameState.get_tile(tile)
+	if t == null or t.ground != "soil":
+		return
+	var tex: Texture2D = load("res://assets/art/item_%s.png" % item)
+	if tex != null:
+		_fx.append({"kind": "pop", "pos": Iso.tile_center(tile), "t": 0.0, "text": "", "seed": randi(), "tex": tex})
 
 
 func _make_outer_decor() -> void:
@@ -145,6 +158,9 @@ func _start_drag() -> void:
 	drag_obj = ""
 	# 누른 곳(처음 위치)의 칸
 	var t0 := Iso.tile_of(Iso.to_grid(_world(_press_pos)))
+	var bt := _bubble_tile(_world(_press_pos))
+	if bt.x > -999:
+		t0 = bt  # 말풍선에서 끌기 시작해도 쭉 수확
 	var tt = GameState.get_tile(t0)
 	if GameState.brush != "" and not GameState.edit_mode:
 		drag_obj = "brush"
@@ -179,6 +195,10 @@ func _brush_action() -> String:
 
 func _brush_at(world: Vector2) -> void:
 	var t := Iso.tile_of(Iso.to_grid(world))
+	if drag_obj == "harvest":
+		var bt := _bubble_tile(world)
+		if bt.x > -999:
+			t = bt  # 말풍선 위를 지나가도 수확
 	if GameState.brush_ok(t, _brush_action()):
 		player.queue_act(t, _brush_action())
 
@@ -265,6 +285,17 @@ func _tap(mouse: Vector2) -> void:
 		GameState.open_place.emit("raccoon")
 		return
 	var tile := Iso.tile_of(Iso.to_grid(mouse))
+	# 다 자란 작물 위 말풍선을 눌러도 그 밭을 수확해요
+	var bt := _bubble_tile(mouse)
+	if bt.x > -999 and not GameState.edit_mode and GameState.placing_deco == "" and not GameState.placing_field:
+		get_viewport().set_input_as_handled()
+		if GameState.brush != "" and not GameState.brush_ok(bt, GameState.brush):
+			GameState.brush = ""
+		if GameState.brush == "":
+			player.go_and_act(bt, "harvest")
+			Sfx.play("click", -10.0)
+			return
+		tile = bt
 	if GameState.get_tile(tile) == null:
 		return
 	get_viewport().set_input_as_handled()
@@ -305,6 +336,28 @@ func _tap(mouse: Vector2) -> void:
 		GameState.open_tile_menu.emit(tile)  # 빈 밭/자라는 작물: 선택지나 상태 창
 	else:
 		player.go_and_act(tile)
+
+
+const BUBBLE_UP := 85.0     # 작물 말풍선 가운데가 칸 가운데에서 위로 떨어진 거리
+const BUBBLE_R := 44.0      # 말풍선을 누른 걸로 치는 반지름
+
+
+func _bubble_tile(world: Vector2) -> Vector2i:
+	## 누른 곳에 다 자란 작물 말풍선이 있으면 그 밭 칸. 없으면 (-1000, -1000)
+	var best := Vector2i(-1000, -1000)
+	var best_d := BUBBLE_R
+	var g := Iso.tile_of(Iso.to_grid(world + Vector2(0, BUBBLE_UP)))
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var p := g + Vector2i(dx, dy)
+			var t = GameState.get_tile(p)
+			if t == null or t.ground != "soil" or t.crop == "" or not GameState.is_ready(t):
+				continue
+			var d := world.distance_to(Iso.tile_center(p) - Vector2(0, BUBBLE_UP))
+			if d < best_d:
+				best_d = d
+				best = p
+	return best
 
 
 func _visible_rect() -> Rect2:
@@ -479,6 +532,30 @@ func _draw_fx(f: Dictionary) -> void:
 				var d := 20.0 + t * 90.0 * rng.randf_range(0.6, 1.0)
 				var pos := c + Vector2(cos(ang) * d, sin(ang) * d * 0.5 - t * 30.0 - 20.0)
 				draw_circle(pos, (10.0 + t * 14.0) * rng.randf_range(0.7, 1.2), Color(0.85, 0.75, 0.6, 0.6 * a))
+		"pop":  # 수확: 작물이 흙을 튀기며 쑥 뽑혀 올라와요
+			for i in 8:  # 흙 부스러기와 잎사귀
+				var vx := rng.randf_range(-110, 110)
+				var vy := rng.randf_range(-220, -120)
+				var pos := c + Vector2(vx * t, vy * t + 420.0 * t * t)
+				if i % 3 == 0:
+					draw_circle(pos, 5.0, Color(0.42, 0.66, 0.25, a))
+				else:
+					draw_circle(pos, 4.5 + rng.randf() * 3.0, Color(0.5, 0.33, 0.18, 0.9 * a))
+			if t < POP_TIME:
+				var k := t / POP_TIME
+				var rise := 1.0 - pow(1.0 - k, 3.0)  # 처음엔 빠르게, 위에서 천천히
+				var sq := Vector2(1.0 - 0.3 * (1.0 - k), 1.0 + 0.35 * (1.0 - k)) if k < 0.5 else Vector2(1.0 + 0.12 * sin((k - 0.5) * TAU), 1.0 - 0.12 * sin((k - 0.5) * TAU))
+				var s := 64.0
+				var at := c + Vector2(0, -10.0 - rise * 110.0)
+				draw_set_transform(at, sin(k * PI) * 0.35 * (1.0 if f.seed % 2 else -1.0), sq)
+				draw_texture_rect(f.tex, Rect2(Vector2(-s * 0.5, -s * 0.5), Vector2(s, s)), false)
+				draw_set_transform(Vector2.ZERO)
+			# 뽑힌 자리에 반짝 고리
+			if t < 0.5:
+				var rr := 20.0 + t * 120.0
+				draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
+				draw_arc(Vector2.ZERO, rr, 0, TAU, 32, Color(1.0, 0.95, 0.6, 0.8 * (1.0 - t * 2.0)), 4.0, true)
+				draw_set_transform(Vector2.ZERO)
 		"water":  # 물방울이 튀어요
 			for i in 7:
 				var vx := rng.randf_range(-70, 70)
