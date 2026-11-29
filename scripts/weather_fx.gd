@@ -1,6 +1,6 @@
 extends Control
 ## 화면 전체에 깔리는 환경 효과 (hud.gd 가 UI 맨 아래, 버튼보다 뒤에 깔아 줘요).
-## - 낮과 밤: 폰의 실제 시각을 따라가요. 해 질 녘은 주황빛, 밤은 푸르고 어둡게. 밤에는 창문, 화덕, 등불이 빛나요
+## - 낮과 밤: 게임 시간을 따라 12분에 한 바퀴 돌아요. 해 질 녘은 주황빛, 밤은 푸르고 어둡게. 밤에는 창문, 화덕, 등불이 빛나요
 ## - 날씨: 비(빗줄기 + 땅에 튀는 물방울), 눈, 흐린 날은 살짝 어둡게. 맑은 낮에는 구름 그림자가 지나가요
 ## - 계절 생물: 봄 나비와 꽃잎, 여름 나비, 여름 밤 반딧불이, 가을 낙엽
 ## 효과는 화면 기준으로 그리지만, 카메라가 움직이면 같이 밀려서 땅에 붙어 있는 것처럼 보여요.
@@ -8,6 +8,7 @@ extends Control
 const GameData = preload("res://scripts/game_data.gd")
 const Iso = preload("res://scripts/iso.gd")
 
+const CYCLE := 720.0     # 낮과 밤 한 바퀴 (초)
 var hour_override := -1.0   # 테스트용: 0 이상이면 이 시각으로 (예: 21.5)
 var _drops := []   # 빗방울/눈송이: [x, y, 속도, 크기]
 var _splash := []  # 땅에 튄 빗방울: [x, y, t]
@@ -37,8 +38,16 @@ func _ready() -> void:
 func _hour() -> float:
 	if hour_override >= 0.0:
 		return hour_override
-	var t := Time.get_datetime_dict_from_system()
-	return t.hour + t.minute / 60.0
+	# 게임 시간을 따라 12분(현실)에 한 번 돌아요: 낮 8분, 해 질 녘 1분, 밤 2분, 새벽 1분
+	# (게임 하루가 1분이라 달력에 맞추면 너무 깜빡거려서 따로 천천히 돌려요)
+	var t := fposmod(GameState.total_seconds, CYCLE)
+	if t < 480.0:
+		return 7.0 + t / 480.0 * 10.0          # 7시 ~ 17시
+	if t < 540.0:
+		return 17.0 + (t - 480.0) / 60.0 * 3.5  # 17시 ~ 20시 반
+	if t < 660.0:
+		return fposmod(20.5 + (t - 540.0) / 120.0 * 8.5, 24.0)  # 밤 ~ 새벽 5시
+	return 5.0 + (t - 660.0) / 60.0 * 2.0      # 5시 ~ 7시
 
 
 func _day_light(h: float) -> Vector2:
