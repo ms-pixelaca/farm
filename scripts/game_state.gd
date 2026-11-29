@@ -1883,6 +1883,15 @@ func flip_building(kind: String) -> void:
 	Sfx.play("click")
 
 
+func turtle_post() -> Vector2i:
+	## 안내(튜토리얼)나 화면 설명 중에 거북 할아버지가 가만히 서 있는 곳: 집 문 옆
+	for p in [Vector2i(5, 3), Vector2i(6, 4), Vector2i(5, 2), Vector2i(6, 3), Vector2i(6, 5)]:
+		var t = get_tile(p)
+		if t != null and not is_blocked(p) and t.ground != "soil" and t.ground != "locked":
+			return p
+	return turtle_home()
+
+
 func turtle_home() -> Vector2i:
 	## 거북 할아버지는 공판장 앞을 돌아다녀요
 	return building_tile("market") + Vector2i(1, 2) if has_building("market") else TURTLE_HOME

@@ -756,7 +756,8 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
 		draw_texture_rect(_tex["item_" + t.crop], Rect2(b + Vector2(6, 2), Vector2(56, 56)), false)
 	elif t.moisture <= 0.0:
-		draw_texture(_tex.drop, c + Vector2(-20, -78 + bob))
+		# 물 필요 표시: 작은 물방울 (원본 그림은 커서 줄여 그려요)
+		draw_texture_rect(_tex.drop, Rect2(c + Vector2(-16, -66 + bob), Vector2(32, 38)), false)
 
 
 func _draw_kitchen(c: Vector2) -> void:

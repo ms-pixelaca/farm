@@ -95,6 +95,10 @@ var _home_title: Label
 var _home_kind := ""
 var _home_refresh := 0.0
 var _edit_bar: PanelContainer   # 꾸미기(건물 옮기기) 막대
+var _root: Control              # 모든 UI 의 뿌리. 폰에서 글씨가 작지 않게 이 층 전체를 _ui_scale 배로 키워요
+var _fx_layer: CanvasLayer      # 비, 눈, 밤 불빛 (키우지 않아요, UI 뒤)
+var _top_layer: CanvasLayer     # 처음 이야기 (키우지 않아요, 맨 앞)
+var _ui_scale := 1.0
 var _main_hud: Control          # 평소 화면 UI (레벨, 에너지, 날짜, 오른쪽 버튼, 가방). 꾸미기 모드에선 숨겨요
 var _edit_banner: PanelContainer  # 꾸미기 모드: 화면 위 큰 이름표
 var _edit_frame: Panel          # 꾸미기 모드: 화면 가장자리 색 테두리
@@ -129,6 +133,7 @@ var _story_lines: Array = []
 var _reset_key_time := -10000
 var _settings_layer: Control # 설정 창 (소리 켜고 끄기)
 var _speed_btns: Array = []  # 설정의 테스트용 배속 버튼들
+var _size_btns: Array = []   # 설정의 글씨 크기 버튼들
 var _music_btn: Button
 var _sfx_btn: Button
 var _daily_layer: Control    # 하루 할 일 + 출석 창
@@ -160,17 +165,27 @@ const INTRO_SCENES := [  # 프롤로그 《해달의 첫 밭》. 사진 n 장 = 
 
 
 func _ready() -> void:
+	# UI 크기: 이 CanvasLayer 를 통째로 키우고, 뿌리 Control 은 (화면 크기 / 배율) 로 맞춰요.
+	# 그래서 안쪽 UI 는 지금까지처럼 1280x720 기준 숫자로 만들면 돼요.
+	layer = 2
 	var root := Control.new()
+	_root = root
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 빈 곳 터치는 농장으로 전달
 	root.theme = _make_theme()
 	add_child(root)
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	# 비, 눈 효과 (모든 UI 보다 뒤)
+	# 비, 눈 효과 (모든 UI 보다 뒤). 화면 그대로의 크기라서 따로 키우지 않는 층에 둬요
+	_fx_layer = CanvasLayer.new()
+	_fx_layer.layer = 1
+	add_child(_fx_layer)
 	var weather := Control.new()
+	weather.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	weather.set_script(load("res://scripts/weather_fx.gd"))
-	root.add_child(weather)
+	_fx_layer.add_child(weather)
 	weather.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_top_layer = CanvasLayer.new()
+	_top_layer.layer = 3
+	add_child(_top_layer)
 
 	# 평소 화면 UI 는 모두 이 안에 넣어요 (꾸미기 모드에서 한 번에 숨기려고)
 	_main_hud = Control.new()
@@ -329,7 +344,8 @@ func _ready() -> void:
 	_tour_targets["settings"] = settings
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
-	side.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	# 위쪽 오른쪽부터 쌓아요 (UI 를 키워도 아래 가방 버튼과 겹치지 않게)
+	side.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 
 	# ----- 오른쪽 아래: 가방 버튼 -----
 	var bag_btn := _round_button(_main_hud, "res://assets/art/icon_bag.png", "가방")
@@ -384,7 +400,14 @@ func _ready() -> void:
 	_build_levelup(root)
 	_build_story(root)
 	_build_intro(root)
+	# 처음 이야기는 사진이 커서 키우지 않는 맨 앞 층으로 옮겨요
+	_intro.theme = root.theme
+	_intro.reparent(_top_layer, false)
+	_intro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_tour(root)
+	_ui_scale = Sfx.ui_scale()
+	_apply_ui_scale()
+	get_viewport().size_changed.connect(_apply_ui_scale)
 	GameState.leveled_up.connect(_on_leveled_up)
 	GameState.item_gained.connect(_on_item_gained)
 	GameState.message.connect(show_message)
@@ -468,6 +491,11 @@ func _process(delta: float) -> void:
 	_update_tile_menu()
 	_update_guide(delta)
 	_update_stick()
+	_fit_windows()
+	var turtle = get_node_or_null("../Turtle")
+	if turtle != null:
+		# 처음 안내, 화면 설명, 이야기 중에는 거북 할아버지가 집 문 옆에 가만히 서 있어요
+		turtle.hold = not GameState.tutorial_over or _tour_layer.visible or _intro.visible or _story.visible
 	if _tour_layer.visible:
 		_place_tour()
 	_maybe_show_story()
@@ -723,7 +751,7 @@ func _on_item_gained(tile: Vector2i, item: String, count: int) -> void:
 		# 밭에서 수확: 작물이 땅에서 튀어 오른 꼭대기(farm.gd 의 "pop")에서 가방으로 날아가요
 		world = Iso.tile_center(tile) + Vector2(0, -120)
 		delay = 0.42
-	var start: Vector2 = get_viewport().get_canvas_transform() * world
+	var start: Vector2 = _to_ui(get_viewport().get_canvas_transform() * world)
 	var end: Vector2 = _bag_btn.global_position + _bag_btn.size * 0.5
 	for k in count:
 		var ic := TextureRect.new()
@@ -758,7 +786,7 @@ func _confetti() -> void:
 	cp.lifetime = 2.6
 	cp.explosiveness = 0.85
 	cp.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	var vw := get_viewport().get_visible_rect().size
+	var vw := _root.size
 	cp.position = Vector2(vw.x * 0.5, -20)
 	cp.emission_rect_extents = Vector2(vw.x * 0.45, 10)
 	cp.direction = Vector2(0, 1)
@@ -1189,7 +1217,7 @@ func _build_story(root: Control) -> void:
 	var sb := _round_style(Color(1.0, 0.96, 0.86, 0.97), Color("#5a9a48"), 5, 26)
 	sb.set_content_margin_all(18)
 	panel.add_theme_stylebox_override("panel", sb)
-	panel.custom_minimum_size = Vector2(1000, 230)
+	panel.custom_minimum_size = Vector2(880, 230)
 	_story.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 30)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1568,6 +1596,22 @@ func _build_settings_window(root: Control) -> void:
 			b.pressed.connect(func():
 				Sfx.set_sfx(not Sfx.sfx_on)
 				_refresh_settings())
+	# 글씨 크기: UI 전체(글씨, 버튼, 창)를 키워요. 폰은 '크게'가 기본
+	var zrow := HBoxContainer.new()
+	zrow.add_theme_constant_override("separation", 8)
+	box.add_child(zrow)
+	var zl := _ink_label("글씨 크기", 26)
+	zl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	zrow.add_child(zl)
+	for i in Sfx.UI_SIZE_NAMES.size():
+		var zb := _shop_button(Sfx.UI_SIZE_NAMES[i])
+		zb.custom_minimum_size.x = 104
+		zb.set_meta("ui_size", i)
+		zrow.add_child(zb)
+		_size_btns.append(zb)
+		zb.pressed.connect(func():
+			set_ui_size(i)
+			_refresh_settings())
 	if GameData.DEV_SPEED_ENABLED:
 		# 테스트용 배속: 작물, 요리, 연구, 동물, 에너지 충전, 날짜가 모두 이만큼 빨리 흘러요
 		var srow := HBoxContainer.new()
@@ -1614,6 +1658,11 @@ func _refresh_settings() -> void:
 		var st := _round_style(Color("#7cc650") if on else Color("#b8aa98"), Color.WHITE, 3, 26)
 		b.add_theme_stylebox_override("normal", st)
 		b.add_theme_stylebox_override("hover", st)
+	for zb in _size_btns:
+		var zon: bool = zb.get_meta("ui_size") == Sfx.ui_size
+		var zst := _round_style(Color("#7cc650") if zon else Color("#b8aa98"), Color.WHITE, 3, 26)
+		zb.add_theme_stylebox_override("normal", zst)
+		zb.add_theme_stylebox_override("hover", zst)
 	for sb in _speed_btns:
 		var on: bool = is_equal_approx(GameState.time_scale, sb.get_meta("speed"))
 		var st2 := _round_style(Color("#7cc650") if on else Color("#b8aa98"), Color.WHITE, 3, 26)
@@ -2200,14 +2249,16 @@ func _fill_market_chart() -> void:
 
 func _update_stick() -> void:
 	## 창이 열려 있으면 조이스틱을 숨기고, 안내 상자가 있으면 그 위로 올려요
-	var vp := get_viewport().get_visible_rect().size
+	var vp := _root.size
 	_stick.visible = not (_intro.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
 			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
 			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible)
 	var bottom := vp.y - 10.0
 	if _guide.visible:
 		bottom = _guide.global_position.y - 4.0
-	_stick.position = Vector2(14, bottom - _stick.size.y)
+	# 엄지가 닿기 편하게 왼쪽 끝이 아니라 화면 가로 1/4 쯤에 둬요
+	var sx := maxf(14.0, vp.x * 0.24 - _stick.size.x * 0.5)
+	_stick.position = Vector2(sx, bottom - _stick.size.y)
 
 
 func _build_guide(root: Control) -> void:
@@ -2229,16 +2280,16 @@ func _build_guide(root: Control) -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 4)
 	row.add_child(col)
-	_guide_text = _ink_label("", 19)
+	_guide_text = _ink_label("", 21)
 	_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_guide_text.custom_minimum_size = Vector2(420, 0)
+	_guide_text.custom_minimum_size = Vector2(440, 0)
 	col.add_child(_guide_text)
 	var skip := Button.new()
 	skip.text = "안내 건너뛰기"
 	skip.flat = true
 	skip.focus_mode = Control.FOCUS_NONE
 	skip.size_flags_horizontal = Control.SIZE_SHRINK_END
-	skip.add_theme_font_size_override("font_size", 16)
+	skip.add_theme_font_size_override("font_size", 19)
 	skip.add_theme_color_override("font_color", Color("#a07050"))
 	skip.add_theme_color_override("font_hover_color", Color("#7a4c30"))
 	skip.add_theme_constant_override("outline_size", 0)
@@ -2333,15 +2384,15 @@ func _build_talk_window(root: Control) -> void:
 	name_l.add_theme_color_override("font_color", Color("#5a9a48"))
 	name_l.add_theme_constant_override("outline_size", 0)
 	col.add_child(name_l)
-	_talk_text = _ink_label("", 22)
+	_talk_text = _ink_label("", 24)
 	_talk_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_talk_text.custom_minimum_size = Vector2(700, 64)
+	_talk_text.custom_minimum_size = Vector2(600, 64)
 	col.add_child(_talk_text)
 	_talk_buttons = HBoxContainer.new()
 	_talk_buttons.add_theme_constant_override("separation", 10)
 	_talk_buttons.alignment = BoxContainer.ALIGNMENT_END
 	col.add_child(_talk_buttons)
-	win.custom_minimum_size.x = 980
+	win.custom_minimum_size.x = 860
 	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	win.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
@@ -3364,8 +3415,8 @@ func _update_tile_menu() -> void:
 	farm.menu_tile = _menu_tile
 	# 칸의 화면 위치를 따라가요 (카메라가 움직여도)
 	var world := Iso.tile_center(_menu_tile)
-	var screen: Vector2 = get_viewport().get_canvas_transform() * world
-	var vp := get_viewport().get_visible_rect().size
+	var screen: Vector2 = _to_ui(get_viewport().get_canvas_transform() * world)
+	var vp := _root.size
 	_menu_anchor.position = Vector2(clamp(screen.x, 260, vp.x - 260), clamp(screen.y, 300, vp.y - 40))
 	if _menu_mode == "crop" and _status.has("panel"):
 		_update_status()
@@ -3444,6 +3495,45 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 # ---------- 작은 도우미들 ----------
+
+# ---------- UI 크기 (설정의 '글씨 크기') ----------
+
+func _apply_ui_scale() -> void:
+	## 화면 크기가 바뀌거나 설정에서 글씨 크기를 바꾸면 불러요
+	scale = Vector2(_ui_scale, _ui_scale)
+	_root.position = Vector2.ZERO
+	_root.size = get_viewport().get_visible_rect().size / _ui_scale
+
+
+func set_ui_size(idx: int) -> void:
+	Sfx.set_ui_size(idx)
+	_ui_scale = Sfx.ui_scale()
+	_apply_ui_scale()
+	if _tour_layer.visible:
+		_place_tour()
+
+
+func _to_ui(screen: Vector2) -> Vector2:
+	## 화면 픽셀 위치 -> UI 안의 위치
+	return screen / _ui_scale
+
+
+func _fit_windows() -> void:
+	## 창이 커진 UI 에 다 안 들어가면 그 창만 살짝 줄여요 (가운데 기준)
+	var avail := _root.size - Vector2(20, 20)
+	for layer_node in _root.get_children():
+		var lay := layer_node as Control
+		if lay == null or not lay.visible or lay == _main_hud:
+			continue
+		for w in lay.get_children():
+			var win := w as PanelContainer
+			if win == null or not win.visible or win.size.x <= 0.0:
+				continue
+			var k := minf(1.0, minf(avail.x / win.size.x, avail.y / win.size.y))
+			win.pivot_offset = win.size * 0.5
+			if not is_equal_approx(win.scale.x, k):
+				win.scale = Vector2(k, k)
+
 
 func _make_theme() -> Theme:
 	var th := Theme.new()
@@ -3632,7 +3722,7 @@ func _build_tour(root: Control) -> void:
 	_tour_count = _ink_label("", 16)
 	_tour_count.add_theme_color_override("font_color", Color("#a08a70"))
 	head.add_child(_tour_count)
-	_tour_text = _ink_label("", 20)
+	_tour_text = _ink_label("", 22)
 	_tour_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tour_text.custom_minimum_size = Vector2(560, 84)
 	col.add_child(_tour_text)

@@ -228,18 +228,20 @@ func _draw_lights(k: float) -> void:
 	## 밤에 빛나는 곳: 집 창문, 화덕 불, 등불과 가로등, 연구소
 	var ct := get_viewport().get_canvas_transform()
 	var zoom := ct.get_scale().x
-	var pts := []  # [월드 위치, 반지름]
+	var pts := []  # [월드 위치, 반지름, 가운데 밝은 점]
 	var hc := Iso.tile_center(GameState.HOUSE_RECT.get_center())
-	pts.append([hc + Vector2(-125, -80), 46.0])
-	pts.append([hc + Vector2(-57, -47), 46.0])
+	pts.append([hc + Vector2(-125, -80), 46.0, true])
+	pts.append([hc + Vector2(-57, -47), 46.0, true])
 	if GameState.has_building("kitchen"):
-		pts.append([Iso.to_screen(GameState.building_center("kitchen")) + Vector2(0, -40), 90.0])
+		# 화덕 불: 아궁이 입구(그림의 왼쪽 아래)에 은은하게만. 밝은 점은 없어요
+		var fx := 50.0 if GameState.building_flip.get("kitchen", false) else -50.0
+		pts.append([Iso.to_screen(GameState.building_center("kitchen")) + Vector2(fx, -22), 62.0, false])
 	if GameState.has_building("lab"):
-		pts.append([Iso.to_screen(GameState.building_center("lab")) + Vector2(17, -68), 70.0])
+		pts.append([Iso.to_screen(GameState.building_center("lab")) + Vector2(17, -68), 70.0, true])
 	for p in GameState.tiles:
 		var ob: String = GameState.tiles[p].obstacle
 		if ob == "deco_lantern" or ob == "deco_lamp":
-			pts.append([Iso.tile_center(p) + Vector2(0, -78), 64.0])
+			pts.append([Iso.tile_center(p) + Vector2(0, -78), 64.0, true])
 	var flicker := 0.92 + 0.08 * sin(_time * 7.0)
 	for it in pts:
 		var sp: Vector2 = ct * it[0]
@@ -249,4 +251,5 @@ func _draw_lights(k: float) -> void:
 		for i in 4:
 			var rr := r * (1.0 - i * 0.22)
 			draw_circle(sp, rr, Color(GLOW.r, GLOW.g, GLOW.b, 0.11 * k * flicker))
-		draw_circle(sp, r * 0.18, Color(1.0, 0.95, 0.7, 0.7 * k))
+		if it[2]:
+			draw_circle(sp, r * 0.18, Color(1.0, 0.95, 0.7, 0.7 * k))

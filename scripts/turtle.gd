@@ -2,6 +2,7 @@ extends Node2D
 ## 거북 할아버지: 공판장 근처를 천천히 돌아다니는 NPC.
 ## 걸어갈 칸을 하나 골라 느릿느릿 걸어가고, 잠깐 쉬었다가 또 다른 칸으로 가요.
 ## 밭(작물)은 밟지 않아요. 해달이 말을 걸면 멈추고 해달 쪽을 봐요.
+## 처음 안내(튜토리얼)나 화면 설명 중에는 돌아다니지 않고 집 문 옆(GameState.turtle_post)에 가만히 서 있어요.
 ## 그림은 farm.gd 가 다른 물건들과 앞뒤 순서를 맞춰서 그려요.
 
 const Iso = preload("res://scripts/iso.gd")
@@ -12,6 +13,7 @@ var grid_pos := Vector2.ZERO
 var flip := false           # 화면 왼쪽으로 걸으면 좌우 반전
 var walking := false
 var talking := false        # 해달과 대화 중이면 멈춰요
+var hold := false           # 안내 중이면 true (hud.gd 가 정해요): 집 문 옆에 서 있어요
 
 var _goal := Vector2.ZERO
 var _rest := 2.0            # 남은 쉬는 시간
@@ -22,6 +24,8 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.randomize()
 	grid_pos = Vector2(GameState.turtle_home()) + Vector2(0.5, 0.5)
+	if not GameState.tutorial_over:
+		grid_pos = Vector2(GameState.turtle_post()) + Vector2(0.5, 0.5)
 	position = Iso.to_screen(grid_pos)
 
 
@@ -30,7 +34,9 @@ func _process(delta: float) -> void:
 	if talking:
 		position = Iso.to_screen(grid_pos)
 		return
-	if _rest > 0.0:
+	if hold:
+		_hold_still(delta)
+	elif _rest > 0.0:
 		_rest -= delta
 		if _rest <= 0.0:
 			_pick_goal()
@@ -54,6 +60,32 @@ func _process(delta: float) -> void:
 				_stuck = 0.0
 	position = Iso.to_screen(grid_pos)
 	GameState.turtle_tile = Iso.tile_of(grid_pos)
+
+
+func _hold_still(delta: float) -> void:
+	## 집 문 옆 자리로 가서 가만히 서 있어요. 길이 막히면 그 자리로 바로 옮겨요
+	var post := Vector2(GameState.turtle_post()) + Vector2(0.5, 0.5)
+	var to_post := post - grid_pos
+	if to_post.length() < 0.1:
+		flip = false  # 화면 쪽(오른쪽 아래)을 봐요
+		_rest = 2.0
+		return
+	if to_post.length() > 8.0:
+		grid_pos = post  # 너무 멀면 바로 옮겨요 (안내 창 뒤라 잘 안 보여요)
+		return
+	var before := grid_pos
+	_move(to_post.normalized() * SPEED * 2.0 * delta)
+	walking = true
+	var s := Iso.to_screen(to_post)
+	if absf(s.x) > 0.01:
+		flip = s.x < 0.0
+	if grid_pos.distance_to(before) < 0.0005:
+		_stuck += delta
+		if _stuck > 0.5:
+			_stuck = 0.0
+			grid_pos = post
+	else:
+		_stuck = 0.0
 
 
 func can_walk(p: Vector2i) -> bool:

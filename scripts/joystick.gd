@@ -26,13 +26,14 @@ func _ready() -> void:
 	size = custom_minimum_size
 
 
-func center() -> Vector2:
-	return global_position + size * 0.5
+func _local(screen: Vector2) -> Vector2:
+	## 화면 픽셀 위치 -> 조이스틱 안의 위치 (UI 를 키워도 맞게)
+	return get_global_transform_with_canvas().affine_inverse() * screen
 
 
 func _hit(screen: Vector2) -> bool:
 	## 판보다 조금 넓게 눌러도 잡혀요
-	return is_visible_in_tree() and screen.distance_to(center()) <= BASE_R + 24.0
+	return is_visible_in_tree() and _local(screen).distance_to(size * 0.5) <= BASE_R + 24.0
 
 
 func _input(event: InputEvent) -> void:
@@ -94,7 +95,7 @@ func _forward_drag(ev: InputEventScreenDrag) -> void:
 
 
 func _move_knob(screen: Vector2) -> void:
-	_knob = (screen - center()).limit_length(BASE_R)
+	_knob = (_local(screen) - size * 0.5).limit_length(BASE_R)
 	var v := _knob / BASE_R
 	if v.length() < DEAD:
 		v = Vector2.ZERO

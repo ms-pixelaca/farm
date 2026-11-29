@@ -9,6 +9,10 @@ const MUSIC_DB := -14.0  # 음악은 효과음보다 작게
 const FADE_SECONDS := 2.0
 
 var music_on := true
+## UI 글씨 크기 (설정): 0 보통, 1 크게, 2 아주 크게. 폰 화면에서 읽기 좋게 '크게'가 기본
+const UI_SIZE_NAMES := ["보통", "크게", "아주 크게"]
+const UI_SCALES := [1.0, 1.2, 1.35]
+var ui_size := 1
 var sfx_on := true
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
@@ -101,15 +105,26 @@ func set_sfx(on: bool) -> void:
 	_save_settings()
 
 
+func ui_scale() -> float:
+	return UI_SCALES[clampi(ui_size, 0, UI_SCALES.size() - 1)]
+
+
+func set_ui_size(idx: int) -> void:
+	ui_size = clampi(idx, 0, UI_SCALES.size() - 1)
+	_save_settings()
+
+
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(SETTINGS_PATH) == OK:
 		music_on = bool(cf.get_value("sound", "music", true))
 		sfx_on = bool(cf.get_value("sound", "sfx", true))
+		ui_size = int(cf.get_value("ui", "size", 1))
 
 
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("sound", "music", music_on)
 	cf.set_value("sound", "sfx", sfx_on)
+	cf.set_value("ui", "size", ui_size)
 	cf.save(SETTINGS_PATH)
