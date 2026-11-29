@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "assets" / "art"
 OUT = ART / "intro"
 OUT.mkdir(parents=True, exist_ok=True)
+if (ROOT / "art_src" / "codex" / "batch14").exists():
+    raise SystemExit("Codex 그림이 있어요 (tools/import_batch14.py). 임시 그림은 만들지 않아요")
 W, H = 1600, 900
 rnd = random.Random(3)
 
