@@ -401,7 +401,7 @@ func _draw_fx(f: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = f.seed
 	match f.kind:
-		"clear":  # 흙먼지가 퍼져요
+		"clear", "place":  # 흙먼지가 퍼져요
 			for i in 9:
 				var ang := rng.randf() * TAU
 				var d := 20.0 + t * 90.0 * rng.randf_range(0.6, 1.0)

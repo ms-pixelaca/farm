@@ -3,7 +3,7 @@ extends Node
 ## 효과음은 assets/sfx/<이름>.wav, 음악은 assets/music/bgm_<계절>.ogg 예요.
 ## 켜고 끄기, 크기는 user://settings.cfg 에 따로 저장해요 (새 게임을 해도 그대로).
 
-const NAMES := ["plant", "water", "clear", "harvest", "levelup", "click", "cook", "nope", "coin", "reward", "chicken", "cow"]
+const NAMES := ["plant", "water", "clear", "harvest", "levelup", "click", "cook", "nope", "coin", "reward", "chicken", "cow", "eat", "buy", "place", "pop", "page", "chime"]
 const SETTINGS_PATH := "user://settings.cfg"
 const MUSIC_DB := -14.0  # 음악은 효과음보다 작게
 const FADE_SECONDS := 2.0

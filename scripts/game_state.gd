@@ -7,6 +7,7 @@ signal tile_event(tile: Vector2i, kind: String, text: String)  # 효과용: clea
 signal leveled_up(level: int, unlock_text: String)
 signal day_changed(day: int)  # 하루가 지나면 (날씨, 계절 알림용)
 signal open_tile_menu(tile: Vector2i)
+signal item_gained(tile: Vector2i, item: String, count: int)  # 가방에 들어온 물건 (화면에서 가방으로 날아가요)
 signal free_cooked(result: Dictionary)  # 마음대로 요리가 끝났을 때 (화면에 결과 카드)
 signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
@@ -357,7 +358,8 @@ func harvest(p: Vector2i) -> void:
 	if not try_spend(0 if researched("big_basket") else GameData.HARVEST_COST):
 		return
 	var cid: String = t.crop
-	inventory[cid] = inventory.get(cid, 0) + 1
+	var before: int = inventory.get(cid, 0)
+	inventory[cid] = before + 1
 	if researched("lucky_harvest") and randf() < 0.25:
 		inventory[cid] += 1
 		message.emit("풍년! %s 하나 더" % crop.name)
@@ -367,6 +369,7 @@ func harvest(p: Vector2i) -> void:
 	t.tilled = false  # 수확하면 흙이 굳어서 다시 갈아야 해요
 	t.nutrient = max(0, t.nutrient - crop.nutrient_use)
 	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
+	item_gained.emit(p, cid, inventory[cid] - before)
 	tutorial_mark("harvest")
 	quest_event("harvest")
 	quest_event("harvest_" + cid)
@@ -490,7 +493,7 @@ func buy(item: String) -> bool:
 		return false
 	coins -= price
 	inventory[item] = inventory.get(item, 0) + 1
-	Sfx.play("coin")
+	Sfx.play("buy")
 	return true
 
 
@@ -540,7 +543,7 @@ func buy_deco(id: String) -> bool:
 		return false
 	coins -= d.price
 	inventory[id] = inventory.get(id, 0) + 1
-	Sfx.play("coin")
+	Sfx.play("buy")
 	return true
 
 
@@ -562,8 +565,7 @@ func place_deco(p: Vector2i) -> bool:
 	inventory[placing_deco] -= 1
 	if inventory[placing_deco] <= 0:
 		placing_deco = ""
-	tile_event.emit(p, "clear", "")
-	Sfx.play("clear")
+	tile_event.emit(p, "place", "")
 	return true
 
 
@@ -580,7 +582,7 @@ func move_deco(from: Vector2i, to: Vector2i) -> bool:
 	tiles[to].obstacle = t.obstacle
 	t.obstacle = ""
 	moving_deco = to
-	Sfx.play("clear")
+	tile_event.emit(to, "place", "")
 	return true
 
 
@@ -623,8 +625,7 @@ func place_field(p: Vector2i) -> bool:
 	inventory.field -= 1
 	if inventory.field <= 0:
 		placing_field = false
-	tile_event.emit(p, "clear", "")
-	Sfx.play("clear")
+	tile_event.emit(p, "place", "")
 	return true
 
 
@@ -1267,7 +1268,7 @@ func _finish_research() -> void:
 	research_done[id] = true
 	research_now = {"id": "", "left": 0.0}
 	quest_event("research")
-	Sfx.play("levelup")
+	Sfx.play("chime")
 	message.emit("연구 완료: %s!" % research_info(id).name)
 	tile_event.emit(building_tile("lab"), "harvest", research_info(id).name)
 
@@ -1446,7 +1447,7 @@ func eat(recipe_id: String) -> void:
 	message.emit("%s 냠냠! 에너지 +%d" % [r.name, gain])
 	tutorial_mark("eat")
 	quest_event("eat")
-	Sfx.play("cook")
+	Sfx.play("eat")
 
 
 func open_expansion() -> void:
@@ -1653,8 +1654,7 @@ func move_building(kind: String, p: Vector2i) -> bool:
 	tiles[building_tile(kind)].ground = "grass"
 	tiles[p].ground = kind
 	_bpos[kind] = p
-	tile_event.emit(p, "clear", "")
-	Sfx.play("clear")
+	tile_event.emit(p, "place", "")
 	return true
 
 
@@ -1726,6 +1726,7 @@ func collect_animals(home: String) -> int:
 		if info.home != home or a.state != "ready":
 			continue
 		inventory[info.product] = inventory.get(info.product, 0) + 1
+		item_gained.emit(building_tile(home), info.product, 1)
 		quest_event(info.product)
 		a.state = "hungry"
 		xp_sum += info.xp

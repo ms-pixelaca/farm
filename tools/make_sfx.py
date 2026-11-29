@@ -113,3 +113,42 @@ moo = tone(lambda t: 150 + 40 * math.sin(math.pi * t / 0.7) + 3 * math.sin(2 * m
            wave_fn=lambda x: math.sin(x) + 0.5 * math.sin(2 * x) + 0.25 * math.sin(3 * x), vol=0.3)
 save("cow", moo)
 print("효과음 생성 완료:", OUT)
+
+
+# ---------------- 2차 효과음 (처음 10분 손맛) ----------------
+rnd2 = random.Random(7)
+
+
+def noise(dur, vol=0.4, release=2.0, lp=0.5):
+    n = int(RATE * dur)
+    out, y = [], 0.0
+    for i in range(n):
+        y = y + lp * (rnd2.uniform(-1, 1) - y)
+        out.append(y * env(i, n, attack=0.004, release=release) * vol)
+    return out
+
+
+def at(parts):
+    """[(시작 초, 소리)] 를 한 줄로 섞어요"""
+    n = max(int(RATE * t) + len(s) for t, s in parts)
+    out = [0.0] * n
+    for t, s in parts:
+        o = int(RATE * t)
+        for i, v in enumerate(s):
+            out[o + i] += v
+    return out
+
+
+# 먹기: 냠냠 (짧은 잡음 두 번 + 낮은 톡)
+save("eat", at([(0.0, noise(0.08, 0.5, lp=0.25)), (0.0, tone(lambda t: 300 - 600 * t, 0.07, vol=0.35)),
+                (0.14, noise(0.08, 0.5, lp=0.25)), (0.14, tone(lambda t: 340 - 600 * t, 0.07, vol=0.35))]))
+# 사기: 짤랑 + 딸깍 (높은 음 두 개)
+save("buy", at([(0.0, noise(0.04, 0.3, lp=0.9)), (0.03, tone(1320, 0.12, vol=0.3)), (0.09, tone(1760, 0.2, vol=0.3))]))
+# 놓기: 퐁 (낮게 떨어지는 소리 + 흙 소리)
+save("place", at([(0.0, tone(lambda t: 220 - 300 * t, 0.12, release=3, vol=0.6)), (0.0, noise(0.1, 0.25, lp=0.15))]))
+# 창 열기: 뽀옹 (올라가는 짧은 소리)
+save("pop", tone(lambda t: 420 + 1400 * t, 0.09, release=2.5, vol=0.35))
+# 이야기 넘기기: 사락 (종이)
+save("page", noise(0.22, 0.35, release=1.2, lp=0.6))
+# 연구 완료, 새 기술: 반짝 (밝은 아르페지오)
+save("chime", seq([1047, 1319, 1568, 2093], 0.07, 0.35, vol=0.28))

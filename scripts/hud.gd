@@ -16,6 +16,12 @@ var _energy_label: Label
 var _energy_bar: ProgressBar
 var _bag_layer: Control
 var _bag_counts := {}
+var _bag_btn: Button
+var _coin_row: Control
+var _goal_btn: Button
+var _last_coins := -1
+var _last_energy := -1
+var _open_count := 0    # 지금 열린 창 수 (늘어나면 "뽀옹")
 var _bag_slots := {}      # 가방 칸: 가진 것만 보여요
 var _bag_empty: Label
 var _toast: Label
@@ -154,11 +160,36 @@ func _ready() -> void:
 	_coin_label = Label.new()
 	_coin_label.add_theme_font_size_override("font_size", 26)
 	coin_row.add_child(_coin_label)
+	_coin_row = coin_row
+
+	# ----- 왼쪽: 지금 목표 (이야기 목표와 진행). 누르면 할 일 창 -----
+	_goal_btn = Button.new()
+	_goal_btn.focus_mode = Control.FOCUS_NONE
+	_goal_btn.position = Vector2(16, 196)
+	_goal_btn.custom_minimum_size = Vector2(0, 50)
+	_goal_btn.icon = load("res://assets/art/icon_quest.png")
+	_goal_btn.expand_icon = false
+	_goal_btn.add_theme_constant_override("icon_max_width", 36)
+	_goal_btn.add_theme_font_size_override("font_size", 20)
+	_goal_btn.add_theme_color_override("font_color", INK)
+	_goal_btn.add_theme_color_override("font_hover_color", INK)
+	_goal_btn.add_theme_color_override("font_pressed_color", INK)
+	_goal_btn.add_theme_constant_override("outline_size", 0)
+	var gsb := _round_style(Color(1.0, 0.96, 0.86, 0.92), Color("#c49a68"), 3, 25)
+	gsb.content_margin_left = 10
+	gsb.content_margin_right = 16
+	for st in ["normal", "hover", "pressed"]:
+		_goal_btn.add_theme_stylebox_override(st, gsb)
+	_goal_btn.pressed.connect(func():
+		Sfx.play("click")
+		_open_daily())
+	root.add_child(_goal_btn)
+	_goal_btn.visible = false
 
 	# ----- 왼쪽: 축제 버튼 (축제 중일 때만) -----
 	_fest_btn = Button.new()
 	_fest_btn.focus_mode = Control.FOCUS_NONE
-	_fest_btn.position = Vector2(16, 200)
+	_fest_btn.position = Vector2(16, 256)
 	_fest_btn.custom_minimum_size = Vector2(0, 52)
 	_fest_btn.add_theme_font_size_override("font_size", 22)
 	var fsb := _round_style(Color("#ff9ab8"), Color.WHITE, 4, 26)
@@ -239,6 +270,7 @@ func _ready() -> void:
 
 	# ----- 오른쪽 아래: 가방 버튼 -----
 	var bag_btn := _round_button(root, "res://assets/art/icon_bag.png", "가방")
+	_bag_btn = bag_btn
 	bag_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bag_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bag_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -282,6 +314,7 @@ func _ready() -> void:
 	_build_story(root)
 	_build_intro(root)
 	GameState.leveled_up.connect(_on_leveled_up)
+	GameState.item_gained.connect(_on_item_gained)
 	GameState.message.connect(show_message)
 	GameState.day_changed.connect(_on_day_changed)
 	show_message("밭을 누르면 할 일을 고를 수 있어요")
@@ -312,6 +345,14 @@ func _process(delta: float) -> void:
 		_update_bag()
 
 	_coin_label.text = "%d" % GameState.coins
+	if _last_coins >= 0 and GameState.coins > _last_coins:
+		_bounce(_coin_row)
+	_last_coins = GameState.coins
+	if _last_energy >= 0 and GameState.energy > _last_energy + 1:
+		_bounce(_energy_bar)  # 요리를 먹으면 통통 (1씩 차는 건 빼고)
+	_last_energy = GameState.energy
+	_update_goal()
+	_check_window_pop()
 	if _shop_layer.visible or _market_layer.visible:
 		_update_shop()
 	if _kitchen_layer.visible:
@@ -536,7 +577,109 @@ func _build_levelup(root: Control) -> void:
 	_levelup.visible = false
 
 
+func _update_goal() -> void:
+	## 왼쪽 목표 줄: 지금 이야기 목표와 진행. 처음 안내 중에는 숨겨요
+	var show := GameState.tutorial_over and GameState.intro_seen and not _intro.visible
+	var c := GameState.story_current()
+	var text := ""
+	if show and not c.is_empty():
+		if GameState.story_ready():
+			text = "이야기 보상 받기!"
+		elif GameState.story_seen:
+			text = "%s  %d/%d" % [GameState.story_goal_text(), GameState.story_progress(), int(c.need)]
+		elif GameState.level < int(c.level):
+			text = "다음 이야기: Lv.%d" % int(c.level)
+	_goal_btn.visible = text != ""
+	if _goal_btn.text != text:
+		_goal_btn.text = text
+		_goal_btn.size = Vector2.ZERO  # 글자에 맞게 다시 줄여요
+		if GameState.story_ready():
+			_bounce(_goal_btn)
+
+
+func _bounce(c: Control) -> void:
+	## 통통 튀는 작은 효과 (값이 늘었을 때)
+	if c.has_meta("bouncing"):
+		return
+	c.set_meta("bouncing", true)
+	c.pivot_offset = c.size * 0.5
+	var tw := create_tween()
+	tw.tween_property(c, "scale", Vector2(1.18, 1.18), 0.08)
+	tw.tween_property(c, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func(): c.remove_meta("bouncing"))
+
+
+func _check_window_pop() -> void:
+	## 창이 새로 열리면 "뽀옹" 소리
+	var n := 0
+	for l in [_bag_layer, _shop_layer, _kitchen_layer, _market_layer, _daily_layer, _settings_layer, _home_layer,
+			_levels_layer, _lab_layer, _fest_layer, _raccoon_layer, _talk_layer, _result_layer]:
+		if l.visible:
+			n += 1
+	if n > _open_count:
+		Sfx.play("pop", -6.0)
+	_open_count = n
+
+
+func _on_item_gained(tile: Vector2i, item: String, count: int) -> void:
+	## 거둔 물건 그림이 밭에서 가방 버튼으로 날아가요
+	var tex: Texture2D = load("res://assets/art/item_%s.png" % item)
+	if tex == null:
+		return
+	var world := Iso.tile_center(tile) + Vector2(0, -50)
+	var start: Vector2 = get_viewport().get_canvas_transform() * world
+	var end: Vector2 = _bag_btn.global_position + _bag_btn.size * 0.5
+	for k in count:
+		var ic := TextureRect.new()
+		ic.texture = tex
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.size = Vector2(64, 64)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.position = start - ic.size * 0.5 + Vector2(k * 24, 0)
+		_bag_btn.get_parent().add_child(ic)
+		var mid := ic.position + Vector2(0, -80)
+		var tw := create_tween()
+		tw.tween_interval(k * 0.12)
+		tw.tween_property(ic, "position", mid, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(ic, "position", end - ic.size * 0.5, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(ic, "scale", Vector2(0.55, 0.55), 0.45)
+		tw.tween_callback(func():
+			ic.queue_free()
+			_bounce(_bag_btn))
+
+
+func _confetti() -> void:
+	## 레벨 업 축하 꽃가루
+	var cp := CPUParticles2D.new()
+	cp.one_shot = true
+	cp.amount = 90
+	cp.lifetime = 2.6
+	cp.explosiveness = 0.85
+	cp.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	var vw := get_viewport().get_visible_rect().size
+	cp.position = Vector2(vw.x * 0.5, -20)
+	cp.emission_rect_extents = Vector2(vw.x * 0.45, 10)
+	cp.direction = Vector2(0, 1)
+	cp.spread = 25.0
+	cp.initial_velocity_min = 120.0
+	cp.initial_velocity_max = 320.0
+	cp.gravity = Vector2(0, 260)
+	cp.angular_velocity_min = -360.0
+	cp.angular_velocity_max = 360.0
+	cp.scale_amount_min = 6.0
+	cp.scale_amount_max = 11.0
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+	grad.colors = PackedColorArray([Color("#ff6a6a"), Color("#ffd040"), Color("#7ad06a"), Color("#5fb4f5"), Color("#ff9ad8")])
+	cp.color_initial_ramp = grad
+	_bag_btn.get_parent().add_child(cp)
+	cp.emitting = true
+	get_tree().create_timer(3.5).timeout.connect(cp.queue_free)
+
+
 func _on_leveled_up(level: int, unlock_text: String) -> void:
+	_confetti()
 	_levelup_title.text = "레벨 업! Lv.%d" % level
 	var max_e := GameState.max_energy()
 	_levelup_text.text = "%s\n최대 에너지 %d, 에너지 가득!" % [unlock_text, max_e]
@@ -892,6 +1035,7 @@ func _show_story_page() -> void:
 	_story_face.texture = _story_face_texture(line[0])
 	_story_name.text = GameData.SPEAKER_NAMES.get(line[0], "")
 	_story_text.text = line[1]
+	Sfx.play("page", -8.0)
 	var last := _story_page == _story_lines.size() - 1
 	_story_button.text = ("좋아요!" if _story_skill != "" else "목표 확인!") if last else "다음"
 
@@ -1464,7 +1608,7 @@ func _build_guide(root: Control) -> void:
 
 
 func _update_guide(delta: float) -> void:
-	var busy := _intro.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():
