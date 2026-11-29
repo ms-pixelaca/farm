@@ -81,10 +81,7 @@ var _intro: Control
 var _intro_text: Label
 var _intro_hint: Label
 var _intro_page := 0
-var _intro_pics: Array[TextureRect] = []
-var _intro_front := 0
 var _intro_type: Tween
-var _intro_bubbles: CPUParticles2D
 var _intro_stage: Control
 var _fest_btn: Button        # 축제 중일 때만 보이는 왼쪽 버튼
 var _fest_dot: Control
@@ -109,12 +106,12 @@ var _daily_box: VBoxContainer
 var _daily_dot: Control      # 받을 보상이 있으면 버튼에 빨간 점
 
 const INTRO_SCENES := [
-	{"text": "바다에서 잘나가던 투자자 해달.\n조개 주식, 진주 펀드... 모든 게 순조로웠어요.", "zoom_from": 1.0, "zoom_to": 1.1, "drift": Vector2(-30, 0), "sfx": "chime"},
-	{"text": "그런데 어느 날, 큰 파도가 시장을 덮쳤어요.\n진주 펀드가 거품처럼 사라졌어요!", "zoom_from": 1.12, "zoom_to": 1.02, "drift": Vector2(20, 10), "sfx": "nope", "fx": "crash"},
-	{"text": "남은 건 빈 상자 하나뿐.\n해달은 바다를 떠나기로 했어요.", "zoom_from": 1.0, "zoom_to": 1.08, "drift": Vector2(0, -10)},
-	{"text": "파도에 실려 도착한 낯선 육지.\n\"여기서... 다시 시작할 수 있을까?\"", "zoom_from": 1.1, "zoom_to": 1.0, "drift": Vector2(-40, 0), "sfx": "water"},
-	{"text": "\"허허, 이 낡은 농장 한번 맡아 보겠나?\"\n거북 할아버지가 잡초투성이 땅을 내밀었어요.", "zoom_from": 1.0, "zoom_to": 1.1, "drift": Vector2(30, 0)},
-	{"text": "주식 대신 씨앗, 펀드 대신 밭!\n해달의 인생 2막이 시작돼요!", "zoom_from": 1.05, "zoom_to": 1.12, "drift": Vector2(0, 0), "sfx": "levelup"},
+	{"text": "해달이는 바다 회사에 다니는 평범한 직장인이었어요.", "sfx": "page"},
+	{"text": "월급날마다 조개 주식과 진주 펀드에 차곡차곡 투자했지요.\n한동안은 정말 잘나갔어요.", "sfx": "chime"},
+	{"text": "그런데 어느 날, 큰 파도가 시장을 덮쳤어요.\n진주 펀드는 거품처럼 사라져 버렸어요.", "sfx": "nope", "fx": "crash"},
+	{"text": "회사도 그만두고, 남은 건 작은 상자 하나뿐이었어요.", "sfx": "page"},
+	{"text": "파도에 실려 도착한 낯선 육지에서\n거북 할아버지가 낡은 농장을 맡겨 주었어요.", "sfx": "water"},
+	{"text": "그리고 지금.\n주식 대신 씨앗, 펀드 대신 밭! 해달이의 인생 2막이 시작돼요.", "sfx": "levelup", "now": true},
 ]
 
 
@@ -704,67 +701,50 @@ func _on_leveled_up(level: int, unlock_text: String) -> void:
 
 
 func _build_intro(root: Control) -> void:
-	## 처음 시작할 때 해달 이야기 (그림 6장 애니메이션). 한 번 보면 다시 안 나와요 (설정에서 다시 볼 수 있어요).
-	## 그림이 천천히 다가오고(켄 번즈), 장면은 부드럽게 겹쳐 바뀌고, 글자는 한 글자씩 나와요.
-	## 화면을 누르면 글자를 한 번에 보여 주고, 한 번 더 누르면 다음 장면. 오른쪽 위 '건너뛰기'.
+	## 처음 시작할 때 해달 이야기: 옛날 사진을 한 장씩 꺼내 보는 회상.
+	## 사진(폴라로이드)이 책상 위에 툭 놓이고, 앞 사진들은 밑에 쌓여요. 옛날 사진은 바랜 색, 마지막 "지금" 사진만 또렷해요.
+	## 자막은 한 글자씩. 화면을 누르면 글자를 한 번에, 한 번 더 누르면 다음 사진. 오른쪽 위 '건너뛰기'.
 	_intro = ColorRect.new()
-	(_intro as ColorRect).color = Color.BLACK
-	_intro.clip_contents = true
+	(_intro as ColorRect).color = Color("#3b2a20")  # 나무 책상
 	root.add_child(_intro)
 	_intro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_intro_stage = Control.new()
 	_intro_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_intro.add_child(_intro_stage)
 	_intro_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for i in 2:
-		var pic := TextureRect.new()
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_intro_stage.add_child(pic)
-		pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_intro_pics.append(pic)
-	# 아래쪽 자막 띠 (그림 위에 어둡게 깔아요)
-	var band := ColorRect.new()
-	band.color = Color(0, 0, 0, 0.45)
-	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_intro.add_child(band)
-	band.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	band.offset_top = -190
+	# 가장자리를 어둡게 (옛 기억 느낌)
+	var vignette := TextureRect.new()
+	var g := GradientTexture2D.new()
+	g.fill = GradientTexture2D.FILL_RADIAL
+	g.fill_from = Vector2(0.5, 0.5)
+	g.fill_to = Vector2(1.05, 1.05)
+	var gr := Gradient.new()
+	gr.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0.55)])
+	g.gradient = gr
+	vignette.texture = g
+	vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_intro.add_child(vignette)
+	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_intro_text = Label.new()
-	_intro_text.add_theme_font_size_override("font_size", 34)
+	_intro_text.add_theme_font_size_override("font_size", 32)
 	_intro_text.add_theme_constant_override("outline_size", 10)
 	_intro_text.add_theme_color_override("font_outline_color", Color("#2a1a10"))
 	_intro_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_intro_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_intro_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	band.add_child(_intro_text)
-	_intro_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_intro.add_child(_intro_text)
+	_intro_text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_intro_text.offset_top = -130
+	_intro_text.offset_bottom = -20
 	_intro_hint = Label.new()
-	_intro_hint.text = "화면을 누르면 다음 ▶"
 	_intro_hint.add_theme_font_size_override("font_size", 20)
-	_intro_hint.modulate = Color(1, 1, 1, 0.7)
+	_intro_hint.modulate = Color(1, 1, 1, 0.6)
 	_intro_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	band.add_child(_intro_hint)
+	_intro.add_child(_intro_hint)
 	_intro_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 	_intro_hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_intro_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	# 거품 (2장: 진주 펀드가 거품처럼)
-	_intro_bubbles = CPUParticles2D.new()
-	_intro_bubbles.emitting = false
-	_intro_bubbles.amount = 60
-	_intro_bubbles.lifetime = 3.0
-	_intro_bubbles.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	_intro_bubbles.emission_rect_extents = Vector2(700, 20)
-	_intro_bubbles.direction = Vector2(0, -1)
-	_intro_bubbles.spread = 15.0
-	_intro_bubbles.gravity = Vector2(0, -60)
-	_intro_bubbles.initial_velocity_min = 80.0
-	_intro_bubbles.initial_velocity_max = 200.0
-	_intro_bubbles.scale_amount_min = 4.0
-	_intro_bubbles.scale_amount_max = 12.0
-	_intro_bubbles.color = Color(0.9, 0.97, 1.0, 0.7)
-	_intro.add_child(_intro_bubbles)
 	var skip := Button.new()
 	skip.text = "건너뛰기"
 	skip.focus_mode = Control.FOCUS_NONE
@@ -788,9 +768,9 @@ func _build_intro(root: Control) -> void:
 
 func show_intro() -> void:
 	_intro_page = -1
-	_intro_front = 0
-	for pic in _intro_pics:
-		pic.modulate.a = 0.0
+	for c in _intro_stage.get_children():
+		c.queue_free()
+	_intro.modulate.a = 1.0
 	_intro.visible = true
 	_next_intro_page()
 
@@ -805,29 +785,72 @@ func _intro_tap() -> void:
 	_next_intro_page()
 
 
+func _intro_photo(tex: Texture2D, now: bool) -> Control:
+	## 폴라로이드 사진 한 장 (흰 테두리, 아래가 조금 더 두꺼워요, 그림자)
+	var frame := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#fbf6ea") if not now else Color.WHITE
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.content_margin_top = 22
+	sb.content_margin_bottom = 64
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 14
+	sb.shadow_offset = Vector2(6, 10)
+	sb.set_corner_radius_all(4)
+	frame.add_theme_stylebox_override("panel", sb)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var clip := Control.new()
+	clip.clip_contents = true
+	var big := now
+	clip.custom_minimum_size = Vector2(880, 495) if big else Vector2(800, 450)
+	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(clip)
+	var pic := TextureRect.new()
+	pic.texture = tex
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.size = clip.custom_minimum_size
+	pic.pivot_offset = pic.size * 0.5
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not now:
+		pic.modulate = Color(1.0, 0.9, 0.74)  # 바랜 옛날 사진
+	clip.add_child(pic)
+	frame.set_meta("pic", pic)
+	return frame
+
+
 func _next_intro_page() -> void:
 	_intro_page += 1
 	if _intro_page >= INTRO_SCENES.size():
 		_end_intro()
 		return
 	var sc: Dictionary = INTRO_SCENES[_intro_page]
-	# 장면 바꾸기: 새 그림을 앞에 깔고 부드럽게 나타나게
-	var old: TextureRect = _intro_pics[_intro_front]
-	_intro_front = 1 - _intro_front
-	var pic: TextureRect = _intro_pics[_intro_front]
-	_intro_stage.move_child(pic, 1)
-	pic.texture = load("res://assets/art/intro/intro_%d.png" % (_intro_page + 1))
-	pic.pivot_offset = _intro_stage.size * 0.5
-	pic.scale = Vector2.ONE * sc.get("zoom_from", 1.0)
-	pic.position = Vector2.ZERO
-	pic.modulate.a = 0.0 if _intro_page > 0 else 0.0
+	var now: bool = sc.get("now", false)
+	# 앞 사진들은 살짝 어둡게 밑으로
+	for c in _intro_stage.get_children():
+		create_tween().tween_property(c, "modulate", Color(0.6, 0.6, 0.6, 1.0), 0.5)
+	var photo := _intro_photo(load("res://assets/art/intro/intro_%d.png" % (_intro_page + 1)), now)
+	_intro_stage.add_child(photo)
+	photo.reset_size()
+	var area := _intro_stage.size
+	var center := Vector2(area.x * 0.5, area.y * 0.44)
+	var jitter := Vector2(randf_range(-40, 40), randf_range(-14, 14)) if not now else Vector2.ZERO
+	photo.pivot_offset = photo.size * 0.5
+	photo.position = center - photo.size * 0.5 + jitter
+	var rot := deg_to_rad(randf_range(-5.0, 5.0)) if not now else 0.0
+	# 위에서 툭 떨어져 놓여요
+	photo.rotation = rot + deg_to_rad(randf_range(-8, 8))
+	photo.scale = Vector2(1.25, 1.25)
+	photo.modulate.a = 0.0
 	var tw := create_tween()
-	tw.tween_property(pic, "modulate:a", 1.0, 0.8)
-	tw.parallel().tween_property(old, "modulate:a", 0.0, 0.8)
-	# 켄 번즈: 7초 동안 천천히 다가가며 옆으로 흘러요
+	tw.tween_property(photo, "modulate:a", 1.0, 0.25)
+	tw.parallel().tween_property(photo, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(photo, "rotation", rot, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# 사진 속 그림은 천천히 다가와요
+	var pic: TextureRect = photo.get_meta("pic")
 	var kb := create_tween()
-	kb.tween_property(pic, "scale", Vector2.ONE * sc.get("zoom_to", 1.1), 8.0).set_trans(Tween.TRANS_SINE)
-	kb.parallel().tween_property(pic, "position", sc.get("drift", Vector2(-30, 0)), 8.0).set_trans(Tween.TRANS_SINE)
+	kb.tween_property(pic, "scale", Vector2.ONE * 1.08, 9.0).set_trans(Tween.TRANS_SINE)
 	# 글자는 한 글자씩
 	_intro_text.text = sc.text
 	_intro_text.visible_ratio = 0.0
@@ -835,27 +858,28 @@ func _next_intro_page() -> void:
 	_intro_type.tween_property(_intro_text, "visible_ratio", 1.0, 0.045 * sc.text.length()).set_delay(0.5)
 	_intro_hint.text = "화면을 누르면 시작! ▶" if _intro_page == INTRO_SCENES.size() - 1 else "화면을 누르면 다음 ▶"
 	Sfx.play(sc.get("sfx", "page"), -4.0)
-	# 장면 효과
-	match sc.get("fx", ""):
-		"crash":  # 큰 파도: 화면이 흔들리고 거품이 솟아요
-			var sh := create_tween()
-			for k in 8:
-				sh.tween_property(_intro_stage, "position", Vector2(randf_range(-16, 16), randf_range(-10, 10)), 0.05)
-			sh.tween_property(_intro_stage, "position", Vector2.ZERO, 0.08)
-			_intro_bubbles.position = Vector2(_intro.size.x * 0.5, _intro.size.y + 20)
-			_intro_bubbles.restart()
-			_intro_bubbles.emitting = true
-		_:
-			_intro_bubbles.emitting = false
+	if sc.get("fx", "") == "crash":
+		# 큰 파도: 사진이 흔들려요
+		var sh := create_tween()
+		sh.tween_interval(0.45)
+		for k in 8:
+			sh.tween_property(_intro_stage, "position", Vector2(randf_range(-14, 14), randf_range(-8, 8)), 0.05)
+		sh.tween_property(_intro_stage, "position", Vector2.ZERO, 0.08)
+	if now:
+		# 마지막 "지금": 책상이 밝아지고 옛 사진들은 흐려져요
+		create_tween().tween_property(_intro, "color", Color("#6a8a4a"), 1.0)
+		for c in _intro_stage.get_children():
+			if c != photo:
+				create_tween().tween_property(c, "modulate:a", 0.25, 1.0)
 
 
 func _end_intro() -> void:
-	_intro_bubbles.emitting = false
 	var tw := create_tween()
 	tw.tween_property(_intro, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(func():
 		_intro.visible = false
-		_intro.modulate.a = 1.0)
+		_intro.modulate.a = 1.0
+		(_intro as ColorRect).color = Color("#3b2a20"))
 	if not GameState.intro_seen:
 		GameState.intro_seen = true
 		GameState.save_game()
