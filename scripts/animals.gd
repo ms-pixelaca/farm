@@ -28,7 +28,7 @@ func _process(delta: float) -> void:
 
 func _home(kind: String) -> Vector2:
 	var b: Vector2i = GameState.building_tile(GameState.GameData.ANIMALS[kind].home)
-	return Vector2(b) + Vector2(0.5, 1.5)
+	return Vector2(b) + Vector2(1.0, 2.5)  # 2x2 건물 바로 앞
 
 
 func _speed(kind: String) -> float:

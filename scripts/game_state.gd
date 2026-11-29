@@ -25,9 +25,9 @@ const HOUSE_RECT := Rect2i(2, 2, 3, 3)
 const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
 const KITCHEN_TILE := Vector2i(3, 6)   # 집 앞 야외 부엌(화덕)
-const MARKET_TILE := Vector2i(5, 10)   # 길 끝 공판장
+const MARKET_TILE := Vector2i(4, 10)   # 길 끝 공판장 (2x2칸: 4~5, 10~11)
 const POND_TILES := [Vector2i(2, 9), Vector2i(3, 9), Vector2i(2, 10)]  # 집 아래 작은 연못
-const TURTLE_HOME := Vector2i(5, 11)   # 거북 할아버지가 처음 서 있는 곳 (여기서 돌아다녀요)
+const TURTLE_HOME := Vector2i(5, 12)   # 거북 할아버지가 처음 서 있는 곳 (여기서 돌아다녀요)
 
 var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
 var energy := GameData.BASE_MAX_ENERGY
@@ -1152,12 +1152,12 @@ func raccoon_left() -> float:
 func raccoon_tile() -> Vector2i:
 	## 공판장 옆 빈 풀밭이나 길 (거북 할아버지 자리는 피해요)
 	var m := building_tile("market")
-	for off in [Vector2i(1, 1), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1)]:
+	for off in [Vector2i(2, 1), Vector2i(2, 0), Vector2i(-1, 1), Vector2i(2, 2), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, -1), Vector2i(0, 2)]:
 		var p: Vector2i = m + off
 		var t = tiles.get(p)
 		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and t.crop == "" and p != turtle_tile:
 			return p
-	return m + Vector2i(1, 1)
+	return m + Vector2i(2, 1)
 
 
 func _raccoon_sync() -> void:
@@ -1690,23 +1690,85 @@ func _place_buildings() -> void:
 		if t != null and t.ground == "grass" and t.obstacle == "":
 			t.ground = "water"
 	_bpos = {}
-	for p in tiles:
-		if tiles[p].ground in GameData.BUILDINGS:
-			_bpos[tiles[p].ground] = p
+	_fix_building_sizes()
 	for pair in [[KITCHEN_TILE, "kitchen"], [MARKET_TILE, "market"]]:
-		if not _bpos.has(pair[1]) and tiles.has(pair[0]):
+		if not _bpos.has(pair[1]):
 			if tiles.has(TURTLE_HOME) and tiles[TURTLE_HOME].ground == "grass":
 				tiles[TURTLE_HOME].obstacle = ""
-			tiles[pair[0]].ground = pair[1]
-			tiles[pair[0]].obstacle = ""
-			tiles[pair[0]].crop = ""
-			_bpos[pair[1]] = pair[0]
+			var at: Vector2i = pair[0]
+			for q in building_cells(at):
+				var tq = tiles.get(q)
+				if tq != null and tq.ground == "grass":
+					tq.obstacle = ""
+			if can_place_building(at):
+				_set_building(pair[1], at)
+			else:
+				_add_building(pair[1], at, false)
 	_unlock_buildings()
 
 
+func _fix_building_sizes() -> void:
+	## 건물은 2x2칸을 차지해요. 옛 저장(1칸 건물)이면 2x2로 넓히고, 자리가 모자라면 가까운 빈 풀밭으로 옮겨요
+	var cells := {}  # 건물 -> 그 건물이 차지한 칸들
+	for p in tiles:
+		var g: String = tiles[p].ground
+		if g in GameData.BUILDINGS:
+			if not cells.has(g):
+				cells[g] = []
+			cells[g].append(p)
+	var redo := {}  # 다시 놓을 건물 -> 원래 칸
+	for kind in GameData.BUILDINGS:
+		if not cells.has(kind):
+			continue
+		var list: Array = cells[kind]
+		var a: Vector2i = list[0]
+		for p in list:
+			a = Vector2i(mini(a.x, p.x), mini(a.y, p.y))
+		var whole := list.size() == 4
+		for q in building_cells(a):
+			if not q in list:
+				whole = false
+		if whole:
+			_bpos[kind] = a
+			continue
+		# 옛 1칸 건물: 먼저 모두 비우고, 2x2로 다시 놓아요
+		for p in list:
+			tiles[p].ground = "grass"
+			tiles[p].obstacle = ""
+		redo[kind] = a
+	for kind in redo:
+		var a: Vector2i = redo[kind]
+		var placed := false
+		for off in [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1)]:
+			if can_place_building(a + off):
+				_set_building(kind, a + off)
+				placed = true
+				break
+		if not placed:
+			_add_building(kind, a, false)
+
+
+func building_cells(a: Vector2i) -> Array:
+	## a 를 맨 위(뒤) 칸으로 하는 2x2 칸들
+	return [a, a + Vector2i(1, 0), a + Vector2i(0, 1), a + Vector2i(1, 1)]
+
+
+func _set_building(kind: String, a: Vector2i) -> void:
+	for q in building_cells(a):
+		tiles[q].ground = kind
+		tiles[q].obstacle = ""
+		tiles[q].crop = ""
+	_bpos[kind] = a
+
+
 func building_tile(kind: String) -> Vector2i:
-	## 건물이 있는 칸. 없으면 (-999, -999)
+	## 건물이 차지한 2x2칸 중 맨 위(뒤) 칸. 없으면 (-999, -999)
 	return _bpos.get(kind, Vector2i(-999, -999))
+
+
+func building_center(kind: String) -> Vector2:
+	## 건물 2x2칸의 한가운데 (격자 좌표)
+	return Vector2(building_tile(kind)) + Vector2(1, 1)
 
 
 func has_building(kind: String) -> bool:
@@ -1723,7 +1785,7 @@ func _unlock_buildings() -> void:
 		_add_building("barn", FIELD_RECT.position + Vector2i(FIELD_RECT.size.x + 2, 0))
 
 
-func _add_building(kind: String, near: Vector2i) -> void:
+func _add_building(kind: String, near: Vector2i, announce := true) -> void:
 	var best := Vector2i(-999, -999)
 	var bd := 1e9
 	for p in tiles:
@@ -1734,25 +1796,39 @@ func _add_building(kind: String, near: Vector2i) -> void:
 				best = p
 	if best.x == -999:
 		return
-	tiles[best].ground = kind
-	_bpos[kind] = best
-	message.emit("%s 이(가) 생겼어요!" % GameData.BUILDING_NAMES[kind])
+	_set_building(kind, best)
+	if announce:
+		message.emit("%s 이(가) 생겼어요!" % GameData.BUILDING_NAMES[kind])
 
 
-func can_place_building(p: Vector2i) -> bool:
-	var t = tiles.get(p)
-	return t != null and t.ground == "grass" and t.obstacle == ""
+func can_place_building(p: Vector2i, kind := "") -> bool:
+	## p 를 맨 위 칸으로 2x2칸이 모두 빈 풀밭이면 놓을 수 있어요 (kind 를 주면 그 건물이 있던 칸도 빈 걸로 봐요)
+	## 건물끼리 붙지 않게, 둘레 한 줄에 다른 건물이 있어도 안 돼요 (사이로 지나갈 길)
+	for q in building_cells(p):
+		var t = tiles.get(q)
+		if t == null or q in keep_clear_tiles():
+			return false
+		if t.ground == kind and kind != "":
+			continue
+		if t.ground != "grass" or t.obstacle != "":
+			return false
+	for dy in range(-1, 3):
+		for dx in range(-1, 3):
+			var t2 = tiles.get(p + Vector2i(dx, dy))
+			if t2 != null and t2.ground in GameData.BUILDINGS and t2.ground != kind:
+				return false
+	return true
 
 
 func move_building(kind: String, p: Vector2i) -> bool:
 	## 꾸미기: 건물을 다른 풀밭으로 옮겨요
-	if not has_building(kind) or not can_place_building(p):
+	if not has_building(kind) or not can_place_building(p, kind):
 		Sfx.play("nope")
-		message.emit("건물은 장애물이 없는 풀밭에만 놓을 수 있어요")
+		message.emit("건물은 장애물이 없는 2x2칸 풀밭에, 다른 건물과 한 칸 띄워서 놓을 수 있어요")
 		return false
-	tiles[building_tile(kind)].ground = "grass"
-	tiles[p].ground = kind
-	_bpos[kind] = p
+	for q in building_cells(building_tile(kind)):
+		tiles[q].ground = "grass"
+	_set_building(kind, p)
 	tile_event.emit(p, "place", "")
 	return true
 
@@ -1764,7 +1840,7 @@ func flip_building(kind: String) -> void:
 
 func turtle_home() -> Vector2i:
 	## 거북 할아버지는 공판장 앞을 돌아다녀요
-	return building_tile("market") + Vector2i(0, 1) if has_building("market") else TURTLE_HOME
+	return building_tile("market") + Vector2i(1, 2) if has_building("market") else TURTLE_HOME
 
 
 # ---------------- 동물 ----------------

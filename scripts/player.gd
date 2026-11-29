@@ -201,6 +201,15 @@ func _process(delta: float) -> void:
 		var to_goal := Vector2(_target) + Vector2(0.5, 0.5) - grid_pos
 		# 물대포는 조금 떨어져서 쏴요 (물줄기가 잘 보이게)
 		var reach := WATER_REACH if _action == "water" else REACH
+		var tg = GameState.get_tile(_target)
+		if tg != null and tg.ground in GameState.GameData.BUILDINGS:
+			# 2x2 건물: 건물 가장자리 가장 가까운 곳까지만 가면 돼요
+			var a := Vector2(GameState.building_tile(tg.ground))
+			to_goal = Vector2(clampf(grid_pos.x, a.x, a.x + 2.0), clampf(grid_pos.y, a.y, a.y + 2.0)) - grid_pos
+			reach = 0.6
+			if to_goal.length() <= reach:
+				to_goal = a + Vector2(1, 1) - grid_pos  # 건물 쪽을 봐요
+				reach = 99.0
 		if to_goal.length() <= reach:
 			_face(to_goal)
 			_has_target = false
@@ -298,7 +307,7 @@ func start_cook(recipe_id: String) -> void:
 	_action_anim = "cook_front"
 	_action_time = COOK_TIME
 	_anim_time = 0.0
-	var k := Iso.tile_center(GameState.building_tile("kitchen"))
+	var k := Iso.to_screen(GameState.building_center("kitchen"))
 	if absf(k.x - position.x) > 4.0:
 		flip = k.x < position.x
 	looks_back = false

@@ -102,6 +102,32 @@ func _ready() -> void:
 	# 야외 부엌: 바로 되는 요리와 화덕에서 오래 끓이는 요리
 	check(gs.tiles[gs.KITCHEN_TILE].ground == "kitchen" and gs.is_blocked(gs.KITCHEN_TILE), "집 앞 야외 부엌")
 	check(gs.tiles[gs.MARKET_TILE].ground == "market" and gs.is_blocked(gs.MARKET_TILE), "공판장")
+	# 건물은 2x2칸
+	for kind in ["kitchen", "market"]:
+		var ok2 := true
+		for q in gs.building_cells(gs.building_tile(kind)):
+			ok2 = ok2 and gs.tiles[q].ground == kind and gs.is_blocked(q)
+		check(ok2, "%s 는 2x2칸을 차지" % kind)
+	check(not gs.can_place_building(gs.building_tile("kitchen") + Vector2i(1, 1), "market"), "다른 건물과 겹치게는 못 놓음")
+	# 옛 저장(1칸 건물, 옆 칸에 다른 건물이 붙어 있음)도 2x2로 넓히고 겹치지 않게 옮겨요
+	var kt: Vector2i = gs.building_tile("kitchen")
+	var mt: Vector2i = gs.building_tile("market")
+	for q in gs.building_cells(kt) + gs.building_cells(mt):
+		gs.tiles[q].ground = "grass"
+	gs.tiles[Vector2i(8, 4)].ground = "kitchen"
+	gs.tiles[Vector2i(9, 4)].ground = "market"
+	gs.tiles[Vector2i(8, 5)].obstacle = ""
+	gs._place_buildings()
+	var seen := {}
+	var overlap := false
+	for kind in ["kitchen", "market"]:
+		for q in gs.building_cells(gs.building_tile(kind)):
+			if seen.has(q) or gs.tiles[q].ground != kind:
+				overlap = true
+			seen[q] = true
+	check(not overlap and gs.building_tile("kitchen") == Vector2i(8, 4), "옛 1칸 건물을 2x2로 넓히고, 겹치는 건물은 옆으로 옮김")
+	check(gs.move_building("kitchen", kt) and gs.building_tile("kitchen") == kt, "꾸미기로 2x2 건물 옮기기")
+	gs.move_building("market", mt)
 	gs.inventory["turnip"] = 4
 	gs.research_done["boil"] = true
 	check(gs.cook("roast_turnip") and gs.inventory.roast_turnip == 1, "구운 순무는 바로 완성")

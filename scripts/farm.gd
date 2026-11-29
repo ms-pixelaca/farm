@@ -41,7 +41,11 @@ func _ready() -> void:
 
 
 func _on_tile_event(tile: Vector2i, kind: String, text: String) -> void:
-	_fx.append({"kind": kind, "pos": Iso.tile_center(tile), "t": 0.0, "text": text, "seed": randi()})
+	var pos := Iso.tile_center(tile)
+	var t = GameState.get_tile(tile)
+	if t != null and t.ground in GameData.BUILDINGS:
+		pos = Iso.to_screen(GameState.building_center(t.ground))  # 2x2 건물은 한가운데에서
+	_fx.append({"kind": kind, "pos": pos, "t": 0.0, "text": text, "seed": randi()})
 
 
 func _make_outer_decor() -> void:
@@ -83,6 +87,10 @@ var _press_pos := Vector2.ZERO   # 누른 화면 위치
 var _dragging := false
 var drag_obj := ""           # 끄는 물건: 건물 이름, 장식 id, "field" ("" = 해달 걷기)
 var _drag_from := Vector2i(-1, -1)  # 옮기는 장식이 원래 있던 칸
+var _drag_off := Vector2i.ZERO      # 건물을 끌 때: 누른 칸 - 건물 맨 위 칸 (잡은 자리 그대로 따라와요)
+
+# 건물 그림 크기 (그림 원본 대비). 2x2칸(가로 256px) 안에 알맞게 들어가도록 건물마다 맞춰요
+const BUILDING_SCALE := {"kitchen": 0.85, "market": 0.85, "coop": 0.95, "barn": 0.72, "lab": 0.85}
 var drag_tile := Vector2i(-1, -1)   # 지금 손가락 아래 칸
 var drag_ok := false
 var _last_brush := Vector2.ZERO  # 쭉 끌기: 지난번 손가락 위치 (월드)
@@ -150,6 +158,7 @@ func _start_drag() -> void:
 	elif GameState.edit_mode and tt != null:
 		if tt.ground in GameData.BUILDINGS:
 			drag_obj = tt.ground
+			_drag_off = t0 - GameState.building_tile(tt.ground)
 			GameState.moving_building = tt.ground
 			GameState.moving_deco = Vector2i(-1, -1)
 		elif GameState.is_deco(tt):
@@ -186,10 +195,12 @@ func _update_drag(mouse: Vector2) -> void:
 		player.drag_goal = Iso.to_grid(mouse)
 		return
 	drag_tile = Iso.tile_of(Iso.to_grid(mouse))
+	if drag_obj in GameData.BUILDINGS:
+		drag_tile -= _drag_off
 	if drag_obj == "field":
 		drag_ok = GameState.can_place_field(drag_tile)
 	elif drag_obj in GameData.BUILDINGS:
-		drag_ok = drag_tile == GameState.building_tile(drag_obj) or GameState.can_place_building(drag_tile)
+		drag_ok = drag_tile == GameState.building_tile(drag_obj) or GameState.can_place_building(drag_tile, drag_obj)
 	else:
 		drag_ok = drag_tile == _drag_from or (GameState.can_place_field(drag_tile) and not drag_tile in GameState.keep_clear_tiles())
 
@@ -219,7 +230,16 @@ func _draw_drag_ghost() -> void:
 
 
 func _draw_ghost_at(p: Vector2i, ok: bool) -> void:
-	_draw_diamond(p, Color(0.5, 1.0, 0.5, 0.45) if ok else Color(1.0, 0.25, 0.2, 0.5), true)
+	var ground_col := Color(0.5, 1.0, 0.5, 0.45) if ok else Color(1.0, 0.25, 0.2, 0.5)
+	if drag_obj in GameData.BUILDINGS:
+		# 건물은 2x2칸을 차지해요
+		for q in GameState.building_cells(p):
+			_draw_diamond(q, ground_col, true)
+		var tex_b: Texture2D = _tex.get(drag_obj)
+		if tex_b != null:
+			_draw_building_tex(drag_obj, Iso.to_screen(Vector2(p) + Vector2(1, 1)), Color(1, 1, 1, 0.6) if ok else Color(1.0, 0.35, 0.3, 0.6))
+		return
+	_draw_diamond(p, ground_col, true)
 	var c := Iso.tile_center(p)
 	var col := Color(1, 1, 1, 0.6) if ok else Color(1.0, 0.35, 0.3, 0.6)
 	if drag_obj == "field":
@@ -228,10 +248,7 @@ func _draw_ghost_at(p: Vector2i, ok: bool) -> void:
 	if tex == null:
 		return
 	var size := tex.get_size() * 0.5
-	if drag_obj in GameData.BUILDINGS:
-		draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 34), size), false, col)
-	else:
-		draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24), size), false, col)
+	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24), size), false, col)
 
 
 func _tap(mouse: Vector2) -> void:
@@ -325,7 +342,7 @@ func _draw() -> void:
 			elif GameState.is_deco(GameState.tiles[p]):
 				var on2: bool = p == GameState.moving_deco
 				_draw_diamond(p, Color(1, 0.85, 0.3, 0.5 + 0.3 * sin(_time * 6.0)) if on2 else Color(1, 1, 1, 0.25), true)
-			elif GameState.moving_building != "" and GameState.can_place_building(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
+			elif GameState.moving_building != "" and GameState.can_place_building(p, GameState.moving_building) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
 			elif GameState.moving_deco.x >= 0 and GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
@@ -352,7 +369,11 @@ func _draw() -> void:
 	var items := []
 	for p in GameState.tiles:
 		var t: Dictionary = GameState.tiles[p]
-		if (t.obstacle != "" or t.crop != "" or t.ground in ["forest", "kitchen", "market", "coop", "barn", "lab"]) and _on_screen(p, view):
+		if t.ground in GameData.BUILDINGS:
+			# 2x2 건물은 맨 위 칸에서 한 번만, 한가운데 기준으로 앞뒤를 정해요
+			if p == GameState.building_tile(t.ground) and _on_screen(p + Vector2i(1, 1), view):
+				items.append([Iso.to_screen(GameState.building_center(t.ground)).y + 16.0, p])
+		elif (t.obstacle != "" or t.crop != "" or t.ground == "forest") and _on_screen(p, view):
 			items.append([Iso.tile_center(p).y, p])
 	for p in _outer_decor:
 		if _on_screen(p, view):
@@ -407,16 +428,22 @@ func _draw() -> void:
 
 func _draw_guide_arrow(p: Vector2i) -> void:
 	var t: Dictionary = GameState.tiles[p]
-	var high := 160.0 if t.ground in ["kitchen", "market", "coop", "barn", "lab"] else (150.0 if t.crop != "" else 90.0)
-	var c := Iso.tile_center(p) + Vector2(0, -high + sin(_time * 5.0) * 10.0)
+	var high := 150.0 if t.crop != "" else 90.0
+	var base := Iso.tile_center(p)
+	if t.ground in GameData.BUILDINGS:
+		high = 210.0 * _bk(t.ground) * 0.5 + 60.0
+		base = Iso.to_screen(GameState.building_center(t.ground))
+	var c := base + Vector2(0, -high + sin(_time * 5.0) * 10.0)
 	var pts := PackedVector2Array([c + Vector2(-16, -40), c + Vector2(16, -40), c + Vector2(16, -14),
 			c + Vector2(30, -14), c + Vector2(0, 16), c + Vector2(-30, -14), c + Vector2(-16, -14)])
 	var outline := pts.duplicate()
 	outline.append(pts[0])
 	draw_colored_polygon(pts, Color(1.0, 0.82, 0.25))
 	draw_polyline(outline, Color(0.29, 0.18, 0.13), 4.0, true)
-	# 바닥에 반짝이는 테두리
-	_draw_diamond(p, Color(1.0, 0.9, 0.3, 0.5 + 0.4 * sin(_time * 6.0)), false)
+	# 바닥에 반짝이는 테두리 (건물이면 2x2칸 모두)
+	var cells: Array = GameState.building_cells(GameState.building_tile(t.ground)) if t.ground in GameData.BUILDINGS else [p]
+	for q in cells:
+		_draw_diamond(q, Color(1.0, 0.9, 0.3, 0.5 + 0.4 * sin(_time * 6.0)), false)
 
 
 func _draw_diamond(p: Vector2i, col: Color, filled: bool) -> void:
@@ -538,6 +565,8 @@ func _draw_tile_object(p: Vector2i) -> void:
 		_draw_prop(_outer_decor[p], c)
 		return
 	var t: Dictionary = GameState.tiles[p]
+	if t.ground in GameData.BUILDINGS:
+		c = Iso.to_screen(GameState.building_center(t.ground))  # 2x2칸 한가운데
 	if t.ground == "forest":
 		# 테두리 숲: 침엽수, 둥근 나무, 덤불을 섞어서
 		var k := (p.x * 5 + p.y * 3) % 7
@@ -556,11 +585,12 @@ func _draw_tile_object(p: Vector2i) -> void:
 		return
 	if t.ground == "market":
 		_draw_building("market", c)
-		var sign := c + Vector2(2 - 60, -115 + 8)
+		var k := _bk("market")
+		var sign := c + Vector2(2 - 60, -107 * k)
 		draw_string(_font, sign, "공판장", HORIZONTAL_ALIGNMENT_CENTER, 120, 24, Color(0.36, 0.2, 0.1))
 		var fest := GameState.festival_info()
 		if not fest.is_empty():
-			_draw_bunting(c + Vector2(-90, -150), c + Vector2(90, -150), Color(fest.color))
+			_draw_bunting(c + Vector2(-90, -150) * k, c + Vector2(90, -150) * k, Color(fest.color))
 		return
 	if t.obstacle != "":
 		var name: String = t.obstacle
@@ -614,7 +644,7 @@ func _draw_kitchen(c: Vector2) -> void:
 	var ck: Dictionary = GameState.cooking
 	if ck.recipe == "":
 		return
-	var pot := c + Vector2(7 if GameState.building_flip.get("kitchen", false) else -7, -84)
+	var pot := c + Vector2(7 if GameState.building_flip.get("kitchen", false) else -7, -84) * _bk("kitchen")
 	if ck.left > 0.0:
 		# 끓는 중: 김이 모락모락
 		for i in 3:
@@ -651,17 +681,29 @@ func _draw_bunting(a: Vector2, b: Vector2, col: Color) -> void:
 		draw_colored_polygon(PackedVector2Array([p0, p1, mid]), cols[i % cols.size()])
 
 
+func _bk(name: String) -> float:
+	## 예전 1칸 크기(그림 절반) 대비 몇 배로 그리는지. 말풍선, 간판 위치도 이만큼 늘려요
+	return BUILDING_SCALE.get(name, 0.85) / 0.5
+
+
 func _draw_building(name: String, c: Vector2) -> void:
-	## 1칸 건물 (야외 부엌, 공판장): 프레임 맨 아래가 칸 중심보다 34px 아래
+	## 2x2칸 건물 (c = 2x2칸 한가운데)
+	_draw_building_tex(name, c, Color.WHITE)
+
+
+func _draw_building_tex(name: String, c: Vector2, col: Color) -> void:
+	## 그림 바닥이 2x2칸 한가운데보다 조금 아래에 오도록 (예전 1칸일 때 34px 을 크기만큼 늘려서)
 	var tex: Texture2D = _tex[name]
-	var size := tex.get_size() * 0.5
+	var sc: float = BUILDING_SCALE.get(name, 0.85)
+	var size := tex.get_size() * sc
+	var foot := 68.0 * sc
 	if GameState.building_flip.get(name, false):
 		# 꾸미기에서 방향을 바꾼 건물은 좌우 반전
 		draw_set_transform(c, 0.0, Vector2(-1, 1))
-		draw_texture_rect(tex, Rect2(Vector2(-size.x * 0.5, -(size.y - 34)), size), false)
+		draw_texture_rect(tex, Rect2(Vector2(-size.x * 0.5, -(size.y - foot)), size), false, col)
 		draw_set_transform(Vector2.ZERO)
 		return
-	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 34), size), false)
+	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - foot), size), false, col)
 
 
 func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
@@ -756,7 +798,7 @@ func _draw_animal(i: int) -> void:
 
 func _draw_lab_bubble(c: Vector2) -> void:
 	## 연구소 위: 연구 중이면 플라스크와 남은 시간, 새 연구가 있으면 느낌표
-	var b := c + Vector2(-34, -190 + sin(_time * 3.0) * 4.0)
+	var b := c + Vector2(-34, -190 * _bk("lab") + sin(_time * 3.0) * 4.0)
 	var rn: Dictionary = GameState.research_now
 	if rn.id != "":
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
@@ -779,7 +821,7 @@ func _draw_home_bubble(home: String, c: Vector2) -> void:
 			product = info.product
 	if n == 0:
 		return
-	var b := c + Vector2(-34, -190 + sin(_time * 3.0) * 4.0)
+	var b := c + Vector2(-34, -190 * _bk(home) + sin(_time * 3.0) * 4.0)
 	draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
 	draw_texture_rect(_tex["item_" + product], Rect2(b + Vector2(8, 4), Vector2(52, 52)), false)
 	draw_string(_font, b + Vector2(44, 70), "%d" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.36, 0.2, 0.1))

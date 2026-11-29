@@ -28,7 +28,7 @@ func _ready() -> void:
 func _home() -> Vector2:
 	## 축사 앞에서 쉬어요 (축사가 없으면 밭 옆)
 	if GameState.has_building("barn"):
-		return Vector2(GameState.building_tile("barn")) + Vector2(0.5, 1.5)
+		return Vector2(GameState.building_tile("barn")) + Vector2(1.5, 2.5)  # 2x2 축사 앞
 	return Vector2(GameState.FIELD_RECT.position) + Vector2(-1.5, 2.5)
 
 

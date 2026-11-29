@@ -233,9 +233,9 @@ func _draw_lights(k: float) -> void:
 	pts.append([hc + Vector2(-125, -80), 46.0])
 	pts.append([hc + Vector2(-57, -47), 46.0])
 	if GameState.has_building("kitchen"):
-		pts.append([Iso.tile_center(GameState.building_tile("kitchen")) + Vector2(0, -24), 70.0])
+		pts.append([Iso.to_screen(GameState.building_center("kitchen")) + Vector2(0, -40), 90.0])
 	if GameState.has_building("lab"):
-		pts.append([Iso.tile_center(GameState.building_tile("lab")) + Vector2(10, -40), 50.0])
+		pts.append([Iso.to_screen(GameState.building_center("lab")) + Vector2(17, -68), 70.0])
 	for p in GameState.tiles:
 		var ob: String = GameState.tiles[p].obstacle
 		if ob == "deco_lantern" or ob == "deco_lamp":
