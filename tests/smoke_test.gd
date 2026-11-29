@@ -141,13 +141,15 @@ func _ready() -> void:
 	gs.inventory["turnip"] = 4
 	gs.research_done["boil"] = true
 	check(gs.cook("roast_turnip") and gs.inventory.roast_turnip == 1, "구운 순무는 바로 완성")
+	check(gs.cook_seconds("turnip_soup") == 300.0 and gs.cook_seconds("roast_turnip") == 0.0, "처음 만드는 요리는 5분 (안내 요리는 예외)")
 	check(gs.cook("turnip_soup") and gs.cooking.recipe == "turnip_soup" and gs.inventory.turnip == 0, "순무 수프는 화덕에 올림")
+	check(gs.cook_seconds("turnip_soup") == 30.0, "한 번 만들어 본 요리는 30초")
 	gs.inventory["turnip"] = 3
 	check(not gs.cook("turnip_soup"), "화덕이 차 있으면 다른 오래 걸리는 요리 못 함")
 	gs._advance(30.0)
 	gs.act_on_tile(gs.KITCHEN_TILE)
 	check(gs.inventory.get("turnip_soup", 0) == 0, "덜 끓으면 못 꺼냄")
-	gs._advance(31.0)
+	gs._advance(271.0)
 	gs.act_on_tile(gs.KITCHEN_TILE)
 	check(gs.inventory.get("turnip_soup", 0) == 1 and gs.cooking.recipe == "", "다 끓으면 화덕을 눌러 꺼냄")
 	gs.energy = 10
@@ -393,6 +395,7 @@ func _ready() -> void:
 	gs._advance(301.0)
 	check(gs.animals[0].state == "ready", "5분 뒤 달걀")
 	check(gs.collect_animals("coop") == 1 and gs.inventory.get("egg", 0) == 1, "달걀 거두기")
+	gs.cooked["fried_egg"] = true
 	check(gs.cook("fried_egg") and gs.inventory.get("fried_egg", 0) == 1, "달걀 프라이")
 	gs.inventory["egg"] = 2
 	var egg_price: int = gs.sell_price("egg")
@@ -432,7 +435,7 @@ func _ready() -> void:
 	gs.cooking = {"recipe": "", "left": 0.0}
 	gs.research_done["boil"] = true
 	check(gs.cook("corn_soup") and gs.cooking.recipe == "corn_soup" and gs.inventory.corn == 0, "Lv6 옥수수 수프 화덕에 올리기")
-	gs._advance(181.0)
+	gs._advance(301.0)
 	gs.collect_cooking()
 	check(gs.inventory.get("corn_soup", 0) == 1, "옥수수 수프 완성")
 	for id in gs.GameData.RECIPE_ORDER:

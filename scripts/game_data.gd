@@ -182,6 +182,12 @@ static func level_unlocks(lv: int) -> Array:
 # ---------- 요리 [임시] ----------
 # 야외 부엌(화덕)에서 만들어요. seconds 0 = 바로 완성. 오래 걸리는 요리일수록 에너지를 많이 채워요.
 # 다 된 요리는 가방에 들어가고, 부엌 창이나 가방에서 먹으면 에너지가 차요.
+# 요리 시간 (사용자 요청 2026-11-29): 화덕 요리는 모두 30초로 통일. 단, 그 요리를 처음 만들 때는 5분 (새 요리를 연구하는 느낌).
+# 아래 RECIPES 의 seconds 는 이제 "0 이면 바로 완성, 0보다 크면 화덕 요리" 라는 표시로만 써요.
+# 바로 되는 요리도 처음 만들 때는 화덕에서 5분이 걸려요. 처음 안내에 나오는 요리(FIRST_COOK_FREE)는 처음이어도 평소 시간.
+const COOK_SECONDS := 30.0
+const FIRST_COOK_SECONDS := 300.0
+const FIRST_COOK_FREE := ["roast_turnip", "turnip_skewer"]
 const RECIPES := {
 	"roast_turnip": {"name": "구운 순무", "skill": "grill", "needs": {"turnip": 1}, "seconds": 0.0, "energy": 8, "xp": 1, "unlock_level": 1, "color": "#f0e0f0"},
 	# 순무 꼬치: 처음 안내에서 '오래 걸리는 요리'를 배우는 요리 (그림은 임시로 dish_grill 을 씀)

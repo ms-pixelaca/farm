@@ -2614,7 +2614,8 @@ func _update_kitchen() -> void:
 		var needs := []
 		for item in r.needs:
 			needs.append("%s %d" % [GameData.item_name(item), r.needs[item]])
-		var time := "바로" if r.seconds <= 0.0 else "%d분" % int(r.seconds / 60.0)
+		var secs := GameState.cook_seconds(id)
+		var time := "바로" if secs <= 0.0 else ("처음 %d분" % int(secs / 60.0) if secs >= GameData.FIRST_COOK_SECONDS else "%d초" % int(secs))
 		var why := GameState.can_cook(id)
 		var sk: Dictionary = GameData.SKILLS[r.skill]
 		var line2 := "%s · %s · %s · 에너지 +%d" % [sk.name, ", ".join(needs), time, r.energy]

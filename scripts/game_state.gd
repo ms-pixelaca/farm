@@ -66,6 +66,7 @@ var skills_seen := {}       # 연구를 마치고 장면을 봤는지 {"steam": 
 var research_done := {"grill": true}  # 마친 연구 (요리 기술 포함)
 var research_now := {"id": "", "left": 0.0}  # 연구소에서 지금 하는 연구
 var _sprinkler_timer := 0.0
+var cooked := {}            # 한 번이라도 만들어 본 요리 {"turnip_soup": true} (처음 만드는 요리는 5분)
 var discovered := {}        # 마음대로 요리로 찾은 숨은 레시피 {"steamed_egg": true}
 var festival_id := ""      # 점수를 모으고 있는 축제 ("<년>-<월>"). 새 축제가 열리면 점수가 처음부터
 var festival_points := 0
@@ -1523,6 +1524,7 @@ func free_cook(skill: String, item: String) -> Dictionary:
 		var rid: String = d.recipe
 		var r: Dictionary = GameData.RECIPES[rid]
 		inventory[rid] = inventory.get(rid, 0) + 1
+		cooked[rid] = true
 		quest_event("cook_" + rid)
 		d.name = r.name
 		if r.get("secret", false) and not discovered.get(rid, false):
@@ -1556,7 +1558,7 @@ func can_cook(recipe_id: String) -> String:
 	for item in r.needs:
 		if inventory.get(item, 0) < r.needs[item]:
 			return "%s %d개가 필요해요" % [GameData.item_name(item), r.needs[item]]
-	if r.seconds > 0.0 and cooking.recipe != "":
+	if cook_seconds(recipe_id) > 0.0 and cooking.recipe != "":
 		return "화덕에서 %s 가 끓고 있어요" % GameData.RECIPES[cooking.recipe].name
 	return ""
 
@@ -1576,20 +1578,34 @@ func cook(recipe_id: String) -> bool:
 		return false
 	for item in r.needs:
 		inventory[item] -= r.needs[item]
+	var secs := cook_seconds(recipe_id)
+	var first: bool = not cooked.get(recipe_id, false)
+	cooked[recipe_id] = true
 	Sfx.play("cook")
 	tutorial_mark("cook")
-	if r.seconds > 0.0:
+	if recipe_id == "turnip_skewer":
 		tutorial_mark("cook_slow")
 	quest_event("cook")
 	quest_event("cook_" + recipe_id)
-	if r.seconds <= 0.0:
+	if secs <= 0.0:
 		inventory[recipe_id] = inventory.get(recipe_id, 0) + 1
 		message.emit("%s 완성! 가방에 넣었어요" % r.name)
 		add_xp(r.xp)
 	else:
-		cooking = {"recipe": recipe_id, "left": r.seconds}
-		message.emit("%s 를 화덕에 올렸어요. %d분 뒤에 꺼내요" % [r.name, int(ceil(r.seconds / 60.0))])
+		cooking = {"recipe": recipe_id, "left": secs}
+		if first and secs >= GameData.FIRST_COOK_SECONDS:
+			message.emit("처음 만드는 %s! 이리저리 궁리하느라 %d분 걸려요. 다음부턴 금방이에요" % [r.name, int(secs / 60.0)])
+		else:
+			message.emit("%s 를 화덕에 올렸어요. %d초 뒤에 꺼내요" % [r.name, int(secs)])
 	return true
+
+
+func cook_seconds(recipe_id: String) -> float:
+	## 이 요리를 지금 만들면 걸리는 시간. 0 = 바로 완성
+	var r: Dictionary = GameData.RECIPES[recipe_id]
+	if not cooked.get(recipe_id, false) and not recipe_id in GameData.FIRST_COOK_FREE:
+		return GameData.FIRST_COOK_SECONDS  # 처음 만드는 요리: 5분
+	return GameData.COOK_SECONDS if float(r.seconds) > 0.0 else 0.0
 
 
 func collect_cooking() -> void:
@@ -1709,6 +1725,7 @@ func new_game() -> void:
 	research_done = {"grill": true}
 	research_now = {"id": "", "left": 0.0}
 	discovered = {}
+	cooked = {}
 	festival_id = ""
 	festival_points = 0
 	festival_claimed = 0
@@ -2142,6 +2159,7 @@ func save_game() -> void:
 		"research_done": research_done,
 		"research_now": research_now,
 		"discovered": discovered,
+		"cooked": cooked,
 		"festival_id": festival_id,
 		"festival_points": festival_points,
 		"festival_claimed": festival_claimed,
@@ -2218,6 +2236,11 @@ func load_game() -> bool:
 	for k in data.get("discovered", {}):
 		if GameData.RECIPES.has(k):
 			discovered[k] = true
+	cooked = {}
+	if data.has("cooked"):
+		for k in data.cooked:
+			if GameData.RECIPES.has(k):
+				cooked[k] = true
 	festival_id = str(data.get("festival_id", ""))
 	festival_points = int(data.get("festival_points", 0))
 	festival_claimed = int(data.get("festival_claimed", 0))
@@ -2240,6 +2263,11 @@ func load_game() -> bool:
 	inventory = {}
 	for k in data.inventory:
 		inventory[k] = int(data.inventory[k])
+	if not data.has("cooked"):
+		# 옛 저장: 가방에 있거나 화덕에 있거나 찾아낸 요리는 만들어 본 걸로 쳐요
+		for k in GameData.RECIPES:
+			if int(inventory.get(k, 0)) > 0 or discovered.get(k, false) or str(data.get("cooking", {}).get("recipe", "")) == k:
+				cooked[k] = true
 	tiles = {}
 	for row in data.tiles:
 		var t := _new_tile(str(row[2]), str(row[3]))
