@@ -105,13 +105,17 @@ var _daily_layer: Control    # 하루 할 일 + 출석 창
 var _daily_box: VBoxContainer
 var _daily_dot: Control      # 받을 보상이 있으면 버튼에 빨간 점
 
-const INTRO_SCENES := [
-	{"text": "해달이는 바다 회사에 다니는 평범한 직장인이었어요.", "sfx": "page"},
-	{"text": "월급날마다 조개 주식과 진주 펀드에 차곡차곡 투자했지요.\n한동안은 정말 잘나갔어요.", "sfx": "chime"},
-	{"text": "그런데 어느 날, 큰 파도가 시장을 덮쳤어요.\n진주 펀드는 거품처럼 사라져 버렸어요.", "sfx": "nope", "fx": "crash"},
-	{"text": "회사도 그만두고, 남은 건 작은 상자 하나뿐이었어요.", "sfx": "page"},
-	{"text": "파도에 실려 도착한 낯선 육지에서\n거북 할아버지가 낡은 농장을 맡겨 주었어요.", "sfx": "water"},
-	{"text": "그리고 지금.\n주식 대신 씨앗, 펀드 대신 밭! 해달이의 인생 2막이 시작돼요.", "sfx": "levelup", "now": true},
+const INTRO_SCENES := [  # 프롤로그 《해달의 첫 밭》. 사진 n 장 = assets/art/intro/intro_n.png, "photo": 0 이면 사진은 그대로 두고 글만
+	{"photo": 1, "text": "바닷속 평범한 직장인 해달이.\n여자친구 해순이와의 미래를 꿈꾸며 열심히 살았어요.", "sfx": "page"},
+	{"photo": 2, "text": "그런데 해순이가 돈 많고 멋진 상어에게 떠나 버렸어요.\n\"두고 봐. 반드시 부자가 될 거야!\"", "sfx": "nope"},
+	{"photo": 3, "text": "그날부터 해달이는 퇴근 후 매일 투자 공부를 했어요.\n경제 뉴스, 차트 분석... 부자가 될 날을 꿈꾸며.", "sfx": "page"},
+	{"photo": 4, "text": "어느 날부터 조개 가격이 무섭게 오르기 시작했어요.\n\"이번이 인생을 바꿀 마지막 기회야!\"", "sfx": "chime"},
+	{"photo": 5, "text": "해달이는 전 재산에 대출까지 받아 조개를 사들였어요.\n부자가 된 모습을 상상하며 무척 행복했지요.", "sfx": "coin"},
+	{"photo": 6, "text": "하지만 조개 가격은 끝없이 떨어졌어요.\n남은 건 평생 갚아야 할 빚뿐이었어요.", "sfx": "nope", "fx": "crash"},
+	{"photo": 7, "text": "소문은 바닷속에 퍼졌고, 해달이는 회사도 그만뒀어요.\n여자친구도, 돈도, 직장도 모두 잃었어요.", "sfx": "page"},
+	{"photo": 8, "text": "그러던 어느 날 들려온 소식. \"육지에서 농사로 큰돈을 번 동물들이 있대!\"\n더 잃을 것도 없던 해달이는 육지로 떠났어요.", "sfx": "water"},
+	{"photo": 9, "text": "거북이 장로가 작은 농장과 씨앗을 건넸어요.\n\"농사는 정성을 들인 만큼 반드시 결실을 맺는 법이지.\"", "sfx": "levelup", "now": true},
+	{"photo": 0, "text": "과연 해달이는 빚을 모두 갚고\n최고의 농장주가 될 수 있을까?", "sfx": "chime"},
 ]
 
 
@@ -727,7 +731,7 @@ func _build_intro(root: Control) -> void:
 	_intro.add_child(vignette)
 	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_intro_text = Label.new()
-	_intro_text.add_theme_font_size_override("font_size", 32)
+	_intro_text.add_theme_font_size_override("font_size", 29)
 	_intro_text.add_theme_constant_override("outline_size", 10)
 	_intro_text.add_theme_color_override("font_outline_color", Color("#2a1a10"))
 	_intro_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -737,6 +741,9 @@ func _build_intro(root: Control) -> void:
 	_intro_text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_intro_text.offset_top = -130
 	_intro_text.offset_bottom = -20
+	_intro_text.offset_left = 60
+	_intro_text.offset_right = -60
+	_intro_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_intro_hint = Label.new()
 	_intro_hint.add_theme_font_size_override("font_size", 20)
 	_intro_hint.modulate = Color(1, 1, 1, 0.6)
@@ -827,10 +834,14 @@ func _next_intro_page() -> void:
 		return
 	var sc: Dictionary = INTRO_SCENES[_intro_page]
 	var now: bool = sc.get("now", false)
+	if int(sc.photo) == 0:
+		# 사진은 그대로, 글만 바꿔요 (마지막 물음)
+		_intro_set_text(sc)
+		return
 	# 앞 사진들은 살짝 어둡게 밑으로
 	for c in _intro_stage.get_children():
 		create_tween().tween_property(c, "modulate", Color(0.6, 0.6, 0.6, 1.0), 0.5)
-	var photo := _intro_photo(load("res://assets/art/intro/intro_%d.png" % (_intro_page + 1)), now)
+	var photo := _intro_photo(load("res://assets/art/intro/intro_%d.png" % int(sc.photo)), now)
 	_intro_stage.add_child(photo)
 	photo.reset_size()
 	var area := _intro_stage.size
@@ -851,13 +862,7 @@ func _next_intro_page() -> void:
 	var pic: TextureRect = photo.get_meta("pic")
 	var kb := create_tween()
 	kb.tween_property(pic, "scale", Vector2.ONE * 1.08, 9.0).set_trans(Tween.TRANS_SINE)
-	# 글자는 한 글자씩
-	_intro_text.text = sc.text
-	_intro_text.visible_ratio = 0.0
-	_intro_type = create_tween()
-	_intro_type.tween_property(_intro_text, "visible_ratio", 1.0, 0.045 * sc.text.length()).set_delay(0.5)
-	_intro_hint.text = "화면을 누르면 시작! ▶" if _intro_page == INTRO_SCENES.size() - 1 else "화면을 누르면 다음 ▶"
-	Sfx.play(sc.get("sfx", "page"), -4.0)
+	_intro_set_text(sc)
 	if sc.get("fx", "") == "crash":
 		# 큰 파도: 사진이 흔들려요
 		var sh := create_tween()
@@ -871,6 +876,16 @@ func _next_intro_page() -> void:
 		for c in _intro_stage.get_children():
 			if c != photo:
 				create_tween().tween_property(c, "modulate:a", 0.25, 1.0)
+
+
+func _intro_set_text(sc: Dictionary) -> void:
+	## 글자는 한 글자씩
+	_intro_text.text = sc.text
+	_intro_text.visible_ratio = 0.0
+	_intro_type = create_tween()
+	_intro_type.tween_property(_intro_text, "visible_ratio", 1.0, 0.04 * sc.text.length()).set_delay(0.4)
+	_intro_hint.text = "화면을 누르면 시작! ▶" if _intro_page == INTRO_SCENES.size() - 1 else "화면을 누르면 다음 ▶"
+	Sfx.play(sc.get("sfx", "page"), -4.0)
 
 
 func _end_intro() -> void:
