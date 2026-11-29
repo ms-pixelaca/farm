@@ -37,6 +37,7 @@ var level := 1
 var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
 var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
+var brush := ""             # 한 번에 여러 칸: 고른 행동 ("plant:turnip", "water", "till", "fertilize"). 밭을 누르거나 쭉 끌면 해달이 차례로 해요
 var placing_deco := ""      # 가방의 꾸미기 물건을 풀밭에 놓는 중 ("deco_fence" 등)
 var moving_deco := Vector2i(-1, -1)  # 꾸미기에서 고른 장식이 있는 칸
 var edit_mode := false       # 꾸미기: 건물을 눌러서 옮기거나 방향을 바꿔요
@@ -336,6 +337,31 @@ func needs_menu(p: Vector2i) -> bool:
 	return t != null and t.ground == "soil" and t.obstacle == "" and not is_ready(t)
 
 
+func brush_ok(p: Vector2i, action: String) -> bool:
+	## 한 번에 여러 칸: 이 칸에 이 행동을 할 수 있나요? (안 되는 칸은 건너뛰어요)
+	var t = tiles.get(p)
+	if t == null or t.ground != "soil" or t.obstacle != "":
+		return false
+	if action.begins_with("plant:"):
+		return t.crop == ""
+	match action:
+		"water":
+			return t.moisture <= GameData.WATER_LASTS * 0.5 and (t.crop == "" or not is_ready(t))
+		"till":
+			return t.crop == "" and not t.tilled
+		"fertilize":
+			return t.nutrient < 100 and inventory.get("fertilizer", 0) > 0
+		"harvest":
+			return t.crop != "" and is_ready(t)
+	return false
+
+
+func brush_name(action: String) -> String:
+	if action.begins_with("plant:"):
+		return "%s 심기" % GameData.CROPS[action.substr(6)].name
+	return {"water": "물 주기", "till": "밭 갈기", "fertilize": "비료 주기", "harvest": "수확"}.get(action, "")
+
+
 func do_action(p: Vector2i, action: String) -> void:
 	## 선택지에서 고른 행동. action: "" (알아서), "till", "water", "fertilize", "pickup", "plant:<작물>"
 	if action == "":
@@ -349,7 +375,14 @@ func do_action(p: Vector2i, action: String) -> void:
 	elif action == "pickup":
 		pick_up_field(p)
 	elif action.begins_with("plant:"):
+		var tt = tiles.get(p)
+		if tt != null and tt.ground == "soil" and tt.crop == "" and not tt.tilled and brush != "":
+			till(p)  # 한 번에 심기: 굳은 밭은 갈고 바로 심어요
 		plant(p, action.substr(6))
+	elif action == "harvest":
+		var th = tiles.get(p)
+		if th != null and th.ground == "soil" and is_ready(th):
+			harvest(p)
 
 
 func harvest(p: Vector2i) -> void:

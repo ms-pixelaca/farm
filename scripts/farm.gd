@@ -12,7 +12,9 @@ var _time := 0.0
 var _season := "spring"  # 지금 계절 (매 프레임 GameState 에서 읽어요)
 var _outer_decor := {}  # 농장 바깥 칸 -> "tree" / "bush" / "weed" / "rock" / "stump"
 
-const OUTER := 8  # 농장 바깥으로 몇 칸까지 풍경을 그릴지
+const OUTER := 8
+const SWAY := {"weed_small": 0.09, "weed_flower": 0.09, "weed": 0.09, "bush": 0.04, "round_tree": 0.025, "pine": 0.02, "tree": 0.025,
+		"deco_flowers": 0.05, "deco_cherry": 0.025}  # 바람에 흔들리는 정도 (기울기)  # 농장 바깥으로 몇 칸까지 풍경을 그릴지
 
 var _fx := []    # 효과: {"kind", "pos", "t", "text"}
 var _font: Font = preload("res://assets/fonts/Jua-Regular.ttf")
@@ -83,6 +85,7 @@ var drag_obj := ""           # 끄는 물건: 건물 이름, 장식 id, "field" 
 var _drag_from := Vector2i(-1, -1)  # 옮기는 장식이 원래 있던 칸
 var drag_tile := Vector2i(-1, -1)   # 지금 손가락 아래 칸
 var drag_ok := false
+var _last_brush := Vector2.ZERO  # 쭉 끌기: 지난번 손가락 위치 (월드)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -135,7 +138,12 @@ func _start_drag() -> void:
 	# 누른 곳(처음 위치)의 칸
 	var t0 := Iso.tile_of(Iso.to_grid(_world(_press_pos)))
 	var tt = GameState.get_tile(t0)
-	if GameState.placing_deco != "":
+	if GameState.brush != "" and not GameState.edit_mode:
+		drag_obj = "brush"
+	elif tt != null and tt.ground == "soil" and tt.crop != "" and GameState.is_ready(tt) and not GameState.edit_mode \
+			and GameState.placing_deco == "" and not GameState.placing_field:
+		drag_obj = "harvest"  # 다 자란 작물에서 끌기 시작하면 지나가는 다 자란 작물을 모두 수확
+	elif GameState.placing_deco != "":
 		drag_obj = GameState.placing_deco
 	elif GameState.placing_field:
 		drag_obj = "field"
@@ -151,9 +159,29 @@ func _start_drag() -> void:
 			GameState.moving_building = ""
 	if drag_obj != "":
 		Sfx.play("click")
+	_last_brush = _world(_press_pos)
+	if drag_obj == "brush" or drag_obj == "harvest":
+		_brush_at(_last_brush)
+
+
+func _brush_action() -> String:
+	return GameState.brush if drag_obj == "brush" else "harvest"
+
+
+func _brush_at(world: Vector2) -> void:
+	var t := Iso.tile_of(Iso.to_grid(world))
+	if GameState.brush_ok(t, _brush_action()):
+		player.queue_act(t, _brush_action())
 
 
 func _update_drag(mouse: Vector2) -> void:
+	if drag_obj == "brush" or drag_obj == "harvest":
+		# 손가락이 빨리 지나가도 칸을 놓치지 않게 촘촘히 확인해요
+		var steps := int(ceil(_last_brush.distance_to(mouse) / 16.0))
+		for i in range(1, steps + 1):
+			_brush_at(_last_brush.lerp(mouse, float(i) / steps))
+		_last_brush = mouse
+		return
 	if drag_obj == "":
 		player.drag_goal = Iso.to_grid(mouse)
 		return
@@ -171,7 +199,7 @@ func _end_drag() -> void:
 	player.drag_goal = Vector2.INF
 	var obj := drag_obj
 	drag_obj = ""
-	if obj == "":
+	if obj == "" or obj == "brush" or obj == "harvest":
 		return
 	if obj == "field":
 		GameState.place_field(drag_tile)
@@ -186,7 +214,7 @@ func _end_drag() -> void:
 
 func _draw_drag_ghost() -> void:
 	## 끄는 물건을 손가락 아래 칸에 반투명하게 그려요. 못 놓는 곳이면 빨갛게
-	if _dragging and drag_obj != "":
+	if _dragging and drag_obj != "" and drag_obj != "brush" and drag_obj != "harvest":
 		_draw_ghost_at(drag_tile, drag_ok and GameState.get_tile(drag_tile) != null)
 
 
@@ -223,6 +251,12 @@ func _tap(mouse: Vector2) -> void:
 	if GameState.get_tile(tile) == null:
 		return
 	get_viewport().set_input_as_handled()
+	if GameState.brush != "" and not GameState.edit_mode:
+		if GameState.brush_ok(tile, GameState.brush):
+			player.queue_act(tile, GameState.brush)  # 한 번에 여러 칸: 누른 칸을 줄에 넣어요
+			Sfx.play("click", -10.0)
+			return
+		GameState.brush = ""  # 할 수 없는 칸을 누르면 끝내고 평소처럼
 	if GameState.edit_mode:
 		# 꾸미기: 건물이나 장식을 누르면 고르고, 고른 상태에서 풀밭을 누르면 옮겨요
 		var g: String = GameState.tiles[tile].ground
@@ -295,6 +329,17 @@ func _draw() -> void:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
 			elif GameState.moving_deco.x >= 0 and GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
+	if GameState.brush != "" and not GameState.edit_mode:
+		# 한 번에 여러 칸: 할 수 있는 칸은 살짝 밝게, 줄 선 칸은 노란 테두리
+		for p in GameState.tiles:
+			if GameState.tiles[p].ground == "soil" and _on_screen(p, view):
+				if player.queued(p):
+					_draw_diamond(p, Color(1, 0.85, 0.3, 0.45), true)
+				elif GameState.brush_ok(p, GameState.brush):
+					_draw_diamond(p, Color(1, 1, 0.85, 0.18 + 0.08 * sin(_time * 4.0)), true)
+	elif not player.queue.is_empty():
+		for q in player.queue:
+			_draw_diamond(q[0], Color(1, 0.85, 0.3, 0.45), true)
 	if GameState.placing_field or GameState.placing_deco != "":
 		for p in GameState.tiles:
 			if GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 900.0:
@@ -544,8 +589,12 @@ func _draw_tile_object(p: Vector2i) -> void:
 	if sheet.get_height() > 200:
 		# Codex 그림: 5단계(마지막은 시든 모습), 칸 폭 256(2배), 밑동은 칸 바닥에서 40(2배) 위
 		var fh := float(sheet.get_height())
-		draw_texture_rect_region(sheet, Rect2(c - Vector2(64, fh * 0.5 - 20), Vector2(128, fh * 0.5)),
+		# 바람에 살랑살랑 (새싹부터, 밑동 기준)
+		var wind := 0.0 if stage == 0 else 0.035 * sin(_time * 1.6 + c.x * 0.013 + c.y * 0.021)
+		draw_set_transform_matrix(Transform2D(0.0, Vector2.ONE, wind, c + Vector2(0, 20)))
+		draw_texture_rect_region(sheet, Rect2(Vector2(-64, -fh * 0.5), Vector2(128, fh * 0.5)),
 				Rect2(stage * 256, 0, 256, fh))
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 	else:
 		# 임시 그림: 4단계, 칸 96, 밑동 (48,80)
 		draw_texture_rect_region(sheet, Rect2(c - Vector2(48, 80), Vector2(96, 96)),
@@ -620,6 +669,16 @@ func _draw_prop(name: String, c: Vector2, scale := 1.0) -> void:
 	var tex: Texture2D = _tex[name]
 	var size := tex.get_size() * 0.5 * scale
 	# 프레임 바닥에서 12px 위가 물건의 밑동 -> 칸 중심보다 12px 아래에 오게
+	var sway: float = SWAY.get(name, 0.0)
+	if sway > 0.0:
+		# 바람: 밑동은 그대로, 위쪽만 살랑살랑 (자리마다 박자가 달라요)
+		var base := c + Vector2(0, 24 * scale)
+		var wind := sin(_time * 1.6 + c.x * 0.013 + c.y * 0.021) + 0.4 * sin(_time * 2.9 + c.x * 0.03)
+		var rain := 1.8 if GameState.current_weather() == "rain" else 1.0
+		draw_set_transform_matrix(Transform2D(0.0, Vector2.ONE, wind * sway * rain, base))
+		draw_texture_rect(tex, Rect2(Vector2(-size.x * 0.5, -size.y), size), false, _season_tint(name))
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+		return
 	draw_texture_rect(tex, Rect2(c - Vector2(size.x * 0.5, size.y - 24 * scale), size), false, _season_tint(name))
 
 

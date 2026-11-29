@@ -124,7 +124,42 @@ func go_talk(npc: Node2D) -> void:
 	_stuck_time = 0.0
 
 
+var queue := []   # 한 번에 여러 칸: 차례로 할 일 [[칸, 행동], ...]
+
+
+func queue_act(tile: Vector2i, action: String) -> void:
+	## 할 일 줄에 넣어요 (이미 있으면 건너뛰어요). 지금 하는 일이 끝나면 차례로 해요
+	for q in queue:
+		if q[0] == tile:
+			return
+	if _has_target and _target == tile:
+		return
+	queue.append([tile, action])
+
+
+func queued(tile: Vector2i) -> bool:
+	if _has_target and _target == tile and not queue.is_empty():
+		return true
+	for q in queue:
+		if q[0] == tile:
+			return true
+	return false
+
+
+func _next_in_queue() -> void:
+	while not queue.is_empty():
+		var q: Array = queue.pop_front()
+		if GameState.brush_ok(q[0], q[1]):
+			_talk_to = null
+			_action = q[1]
+			_target = q[0]
+			_has_target = true
+			_stuck_time = 0.0
+			return
+
+
 func go_and_act(tile: Vector2i, action := "") -> void:
+	queue.clear()
 	_talk_to = null
 	_action = action
 	_target = tile
@@ -135,7 +170,13 @@ func go_and_act(tile: Vector2i, action := "") -> void:
 func _process(delta: float) -> void:
 	var dir := Vector2.ZERO  # 격자 방향
 	var screen_input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if not queue.is_empty() and not _has_target and _talk_to == null and _action_time <= 0.0 and cooking_recipe == "":
+		if GameState.energy <= 0:
+			queue.clear()
+		else:
+			_next_in_queue()
 	if screen_input != Vector2.ZERO:
+		queue.clear()
 		_has_target = false
 		_talk_to = null
 		# 화면 방향(위/아래/왼쪽/오른쪽)을 격자 방향으로 바꿔요

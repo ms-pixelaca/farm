@@ -373,8 +373,12 @@ func _process(delta: float) -> void:
 		_home_refresh -= delta
 		if _home_refresh <= 0.0:
 			_fill_home()
-	_place_bar.visible = GameState.placing_field or GameState.placing_deco != ""
-	if GameState.placing_deco != "":
+	if GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "":
+		GameState.brush = ""
+	_place_bar.visible = GameState.placing_field or GameState.placing_deco != "" or GameState.brush != ""
+	if GameState.brush != "":
+		_place_label.text = "%s: 다른 밭을 누르거나 쭉 끌어요" % GameState.brush_name(GameState.brush)
+	elif GameState.placing_deco != "":
 		_place_label.text = "%s: 끌거나 눌러서 놓아요 (남은 %d개)" % [GameData.item_name(GameState.placing_deco), GameState.inventory.get(GameState.placing_deco, 0)]
 	elif _place_bar.visible:
 		_place_label.text = "밭: 끌거나 눌러서 놓아요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
@@ -2286,15 +2290,19 @@ func _build_place_bar(root: Control) -> void:
 	_place_bar.add_child(row)
 	_place_label = Label.new()
 	row.add_child(_place_label)
-	var done := _shop_button("다 놓았어요")
+	var done := _shop_button("다 했어요")
 	done.custom_minimum_size.x = 150
 	done.pressed.connect(func():
+		GameState.brush = ""
 		GameState.placing_field = false
 		GameState.placing_deco = "")
 	row.add_child(done)
-	_place_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	# 오른쪽 아래 (가방 버튼 왼쪽): 왼쪽 아래 거북 할아버지 안내 상자와 안 겹치게
+	_place_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_place_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_place_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 20)
+	_place_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 20)
+	_place_bar.offset_right = -132
+	_place_label.add_theme_font_size_override("font_size", 20)
 	_place_bar.visible = false
 
 
@@ -2442,6 +2450,8 @@ func _on_menu_pick(action: String, dimmed: bool) -> void:
 		GameState.do_action(tile, action)  # 걸어가지 않고 안 되는 이유만 알려 줘요
 	else:
 		get_node("../Player").go_and_act(tile, action)
+		if action.begins_with("plant:") or action in ["water", "till", "fertilize"]:
+			GameState.brush = action  # 이어서 다른 밭을 누르거나 쭉 끌면 같은 일을 해요
 
 
 func _build_status_panel(t: Dictionary) -> void:
