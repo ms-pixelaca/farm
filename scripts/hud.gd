@@ -79,8 +79,13 @@ var _levelup_text: Label
 var _levelup_time := 0.0
 var _intro: Control
 var _intro_text: Label
-var _intro_button: Button
+var _intro_hint: Label
 var _intro_page := 0
+var _intro_pics: Array[TextureRect] = []
+var _intro_front := 0
+var _intro_type: Tween
+var _intro_bubbles: CPUParticles2D
+var _intro_stage: Control
 var _fest_btn: Button        # 축제 중일 때만 보이는 왼쪽 버튼
 var _fest_dot: Control
 var _fest_layer: Control
@@ -103,10 +108,13 @@ var _daily_layer: Control    # 하루 할 일 + 출석 창
 var _daily_box: VBoxContainer
 var _daily_dot: Control      # 받을 보상이 있으면 버튼에 빨간 점
 
-const INTRO_PAGES := [
-	"바다에서 잘나가던 투자자 해달.\n조개 주식, 진주 펀드... 모든 게 순조로웠어요.",
-	"그런데 어느 날 큰 파도가 덮쳤고\n전 재산이 거품처럼 사라졌어요.",
-	"빈손으로 육지에 올라온 해달.\n작은 농장 하나에서 인생 2막을 시작해요!",
+const INTRO_SCENES := [
+	{"text": "바다에서 잘나가던 투자자 해달.\n조개 주식, 진주 펀드... 모든 게 순조로웠어요.", "zoom_from": 1.0, "zoom_to": 1.1, "drift": Vector2(-30, 0), "sfx": "chime"},
+	{"text": "그런데 어느 날, 큰 파도가 시장을 덮쳤어요.\n진주 펀드가 거품처럼 사라졌어요!", "zoom_from": 1.12, "zoom_to": 1.02, "drift": Vector2(20, 10), "sfx": "nope", "fx": "crash"},
+	{"text": "남은 건 빈 상자 하나뿐.\n해달은 바다를 떠나기로 했어요.", "zoom_from": 1.0, "zoom_to": 1.08, "drift": Vector2(0, -10)},
+	{"text": "파도에 실려 도착한 낯선 육지.\n\"여기서... 다시 시작할 수 있을까?\"", "zoom_from": 1.1, "zoom_to": 1.0, "drift": Vector2(-40, 0), "sfx": "water"},
+	{"text": "\"허허, 이 낡은 농장 한번 맡아 보겠나?\"\n거북 할아버지가 잡초투성이 땅을 내밀었어요.", "zoom_from": 1.0, "zoom_to": 1.1, "drift": Vector2(30, 0)},
+	{"text": "주식 대신 씨앗, 펀드 대신 밭!\n해달의 인생 2막이 시작돼요!", "zoom_from": 1.05, "zoom_to": 1.12, "drift": Vector2(0, 0), "sfx": "levelup"},
 ]
 
 
@@ -696,58 +704,161 @@ func _on_leveled_up(level: int, unlock_text: String) -> void:
 
 
 func _build_intro(root: Control) -> void:
-	## 처음 시작할 때 해달 이야기 (3장). 한 번 보면 다시 안 나와요.
+	## 처음 시작할 때 해달 이야기 (그림 6장 애니메이션). 한 번 보면 다시 안 나와요 (설정에서 다시 볼 수 있어요).
+	## 그림이 천천히 다가오고(켄 번즈), 장면은 부드럽게 겹쳐 바뀌고, 글자는 한 글자씩 나와요.
+	## 화면을 누르면 글자를 한 번에 보여 주고, 한 번 더 누르면 다음 장면. 오른쪽 위 '건너뛰기'.
 	_intro = ColorRect.new()
-	_intro.color = Color(0.1, 0.16, 0.22, 0.88)
+	(_intro as ColorRect).color = Color.BLACK
+	_intro.clip_contents = true
 	root.add_child(_intro)
 	_intro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var box := VBoxContainer.new()
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 24)
-	_intro.add_child(box)
-	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var otter := TextureRect.new()
-	var atlas := AtlasTexture.new()
-	atlas.atlas = load("res://assets/art/otter_idle_front.png")
-	atlas.region = Rect2(0, 0, 320, 320)
-	otter.texture = atlas
-	otter.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	otter.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	otter.custom_minimum_size = Vector2(240, 240)
-	box.add_child(otter)
+	_intro_stage = Control.new()
+	_intro_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_intro.add_child(_intro_stage)
+	_intro_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for i in 2:
+		var pic := TextureRect.new()
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_intro_stage.add_child(pic)
+		pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_intro_pics.append(pic)
+	# 아래쪽 자막 띠 (그림 위에 어둡게 깔아요)
+	var band := ColorRect.new()
+	band.color = Color(0, 0, 0, 0.45)
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_intro.add_child(band)
+	band.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	band.offset_top = -190
 	_intro_text = Label.new()
-	_intro_text.add_theme_font_size_override("font_size", 32)
+	_intro_text.add_theme_font_size_override("font_size", 34)
+	_intro_text.add_theme_constant_override("outline_size", 10)
+	_intro_text.add_theme_color_override("font_outline_color", Color("#2a1a10"))
 	_intro_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_intro_text)
-	_intro_button = Button.new()
-	_intro_button.focus_mode = Control.FOCUS_NONE
-	_intro_button.custom_minimum_size = Vector2(260, 76)
-	_intro_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_intro_button.add_theme_font_size_override("font_size", 28)
-	var bs := _round_style(Color("#7cc650"), Color.WHITE, 5, 38)
+	_intro_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_intro_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.add_child(_intro_text)
+	_intro_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_intro_hint = Label.new()
+	_intro_hint.text = "화면을 누르면 다음 ▶"
+	_intro_hint.add_theme_font_size_override("font_size", 20)
+	_intro_hint.modulate = Color(1, 1, 1, 0.7)
+	_intro_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.add_child(_intro_hint)
+	_intro_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	_intro_hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_intro_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# 거품 (2장: 진주 펀드가 거품처럼)
+	_intro_bubbles = CPUParticles2D.new()
+	_intro_bubbles.emitting = false
+	_intro_bubbles.amount = 60
+	_intro_bubbles.lifetime = 3.0
+	_intro_bubbles.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	_intro_bubbles.emission_rect_extents = Vector2(700, 20)
+	_intro_bubbles.direction = Vector2(0, -1)
+	_intro_bubbles.spread = 15.0
+	_intro_bubbles.gravity = Vector2(0, -60)
+	_intro_bubbles.initial_velocity_min = 80.0
+	_intro_bubbles.initial_velocity_max = 200.0
+	_intro_bubbles.scale_amount_min = 4.0
+	_intro_bubbles.scale_amount_max = 12.0
+	_intro_bubbles.color = Color(0.9, 0.97, 1.0, 0.7)
+	_intro.add_child(_intro_bubbles)
+	var skip := Button.new()
+	skip.text = "건너뛰기"
+	skip.focus_mode = Control.FOCUS_NONE
+	skip.add_theme_font_size_override("font_size", 22)
+	var ss := _round_style(Color(0, 0, 0, 0.4), Color(1, 1, 1, 0.7), 2, 22)
+	ss.content_margin_left = 18
+	ss.content_margin_right = 18
 	for st in ["normal", "hover", "pressed"]:
-		_intro_button.add_theme_stylebox_override(st, bs)
-	_intro_button.pressed.connect(_next_intro_page)
-	box.add_child(_intro_button)
-	_intro.visible = not GameState.intro_seen
-	_intro_page = 0
-	_show_intro_page()
+		skip.add_theme_stylebox_override(st, ss)
+	skip.pressed.connect(_end_intro)
+	_intro.add_child(skip)
+	skip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	skip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_intro.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_intro_tap())
+	_intro.visible = false
+	if not GameState.intro_seen:
+		show_intro.call_deferred()
 
 
-func _show_intro_page() -> void:
-	_intro_text.text = INTRO_PAGES[_intro_page]
-	_intro_button.text = "시작하기!" if _intro_page == INTRO_PAGES.size() - 1 else "다음"
+func show_intro() -> void:
+	_intro_page = -1
+	_intro_front = 0
+	for pic in _intro_pics:
+		pic.modulate.a = 0.0
+	_intro.visible = true
+	_next_intro_page()
+
+
+func _intro_tap() -> void:
+	if _intro_text.visible_ratio < 1.0:
+		if _intro_type != null:
+			_intro_type.kill()
+		_intro_text.visible_ratio = 1.0  # 글자를 한 번에
+		return
+	Sfx.play("click")
+	_next_intro_page()
 
 
 func _next_intro_page() -> void:
-	Sfx.play("click")
 	_intro_page += 1
-	if _intro_page >= INTRO_PAGES.size():
+	if _intro_page >= INTRO_SCENES.size():
+		_end_intro()
+		return
+	var sc: Dictionary = INTRO_SCENES[_intro_page]
+	# 장면 바꾸기: 새 그림을 앞에 깔고 부드럽게 나타나게
+	var old: TextureRect = _intro_pics[_intro_front]
+	_intro_front = 1 - _intro_front
+	var pic: TextureRect = _intro_pics[_intro_front]
+	_intro_stage.move_child(pic, 1)
+	pic.texture = load("res://assets/art/intro/intro_%d.png" % (_intro_page + 1))
+	pic.pivot_offset = _intro_stage.size * 0.5
+	pic.scale = Vector2.ONE * sc.get("zoom_from", 1.0)
+	pic.position = Vector2.ZERO
+	pic.modulate.a = 0.0 if _intro_page > 0 else 0.0
+	var tw := create_tween()
+	tw.tween_property(pic, "modulate:a", 1.0, 0.8)
+	tw.parallel().tween_property(old, "modulate:a", 0.0, 0.8)
+	# 켄 번즈: 7초 동안 천천히 다가가며 옆으로 흘러요
+	var kb := create_tween()
+	kb.tween_property(pic, "scale", Vector2.ONE * sc.get("zoom_to", 1.1), 8.0).set_trans(Tween.TRANS_SINE)
+	kb.parallel().tween_property(pic, "position", sc.get("drift", Vector2(-30, 0)), 8.0).set_trans(Tween.TRANS_SINE)
+	# 글자는 한 글자씩
+	_intro_text.text = sc.text
+	_intro_text.visible_ratio = 0.0
+	_intro_type = create_tween()
+	_intro_type.tween_property(_intro_text, "visible_ratio", 1.0, 0.045 * sc.text.length()).set_delay(0.5)
+	_intro_hint.text = "화면을 누르면 시작! ▶" if _intro_page == INTRO_SCENES.size() - 1 else "화면을 누르면 다음 ▶"
+	Sfx.play(sc.get("sfx", "page"), -4.0)
+	# 장면 효과
+	match sc.get("fx", ""):
+		"crash":  # 큰 파도: 화면이 흔들리고 거품이 솟아요
+			var sh := create_tween()
+			for k in 8:
+				sh.tween_property(_intro_stage, "position", Vector2(randf_range(-16, 16), randf_range(-10, 10)), 0.05)
+			sh.tween_property(_intro_stage, "position", Vector2.ZERO, 0.08)
+			_intro_bubbles.position = Vector2(_intro.size.x * 0.5, _intro.size.y + 20)
+			_intro_bubbles.restart()
+			_intro_bubbles.emitting = true
+		_:
+			_intro_bubbles.emitting = false
+
+
+func _end_intro() -> void:
+	_intro_bubbles.emitting = false
+	var tw := create_tween()
+	tw.tween_property(_intro, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(func():
 		_intro.visible = false
+		_intro.modulate.a = 1.0)
+	if not GameState.intro_seen:
 		GameState.intro_seen = true
 		GameState.save_game()
-	else:
-		_show_intro_page()
 
 
 # ---------- 계절 축제 ----------
@@ -1067,12 +1178,6 @@ func _next_story_page() -> void:
 		_show_story_page()
 
 
-func show_intro() -> void:
-	_intro_page = 0
-	_show_intro_page()
-	_intro.visible = true
-
-
 # ---------- 상점 ----------
 
 func _build_shop_window(root: Control) -> void:
@@ -1330,6 +1435,11 @@ func _build_settings_window(root: Control) -> void:
 			b.pressed.connect(func():
 				Sfx.set_sfx(not Sfx.sfx_on)
 				_refresh_settings())
+	var replay := _shop_button("처음 이야기 다시 보기")
+	replay.pressed.connect(func():
+		_settings_layer.visible = false
+		show_intro())
+	box.add_child(replay)
 	var ver := _ink_label("해달 농장 %s" % ProjectSettings.get_setting("application/config/version", ""), 18)
 	ver.add_theme_color_override("font_color", Color("#a08a70"))
 	box.add_child(ver)
