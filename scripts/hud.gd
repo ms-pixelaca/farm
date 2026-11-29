@@ -41,6 +41,7 @@ var _result_layer: Control    # 마음대로 요리 결과 카드
 var _result_box: VBoxContainer
 var _lab_layer: Control      # 연구소 창
 var _lab_box: VBoxContainer
+var _lab_cook_tab := false   # 연구소 탭: false 농사, true 요리
 var _story_skill := ""        # 지금 보여 주는 장면이 요리 기술 장면이면 그 기술
 var _market_layer: Control
 # 공판장 창 (팔기 / 시세보기 탭)
@@ -2428,12 +2429,38 @@ func _build_lab_window(root: Control) -> void:
 
 
 func _open_lab() -> void:
+	# 연구 중인 탭, 아니면 지금 연구할 수 있는 게 있는 탭으로 열어요
+	var rn_id: String = GameState.research_now.id
+	if rn_id != "":
+		_lab_cook_tab = _lab_is_cook(GameState.research_info(rn_id))
+	elif _lab_ready_count(_lab_cook_tab) == 0 and _lab_ready_count(not _lab_cook_tab) > 0:
+		_lab_cook_tab = not _lab_cook_tab
 	_fill_lab()
 	_lab_layer.visible = true
 
 
+func _lab_is_cook(r: Dictionary) -> bool:
+	## 요리 탭: 요리 기술. 농사 탭: 농사, 동물, 생활
+	return r.get("cat", "") == "cook"
+
+
+func _lab_ready_count(cook: bool) -> int:
+	## 그 탭에서 지금 연구할 수 있는데 아직 안 한 연구 수 (탭 위 숫자)
+	var n := 0
+	for r in GameData.RESEARCH:
+		if _lab_is_cook(r) == cook and not GameState.researched(r.id) and GameState.level >= int(r.level) \
+				and GameState.research_now.id != r.id:
+			n += 1
+	return n
+
+
+func _set_lab_tab(cook: bool) -> void:
+	_lab_cook_tab = cook
+	_fill_lab()
+
+
 func _lab_sig() -> String:
-	return "%d|%s|%s|%d|%d" % [GameState.level, str(GameState.research_done), GameState.research_now.id,
+	return "%s|%d|%s|%s|%d|%d" % [_lab_cook_tab, GameState.level, str(GameState.research_done), GameState.research_now.id,
 			int(ceil(GameState.research_now.left)), GameState.coins / 50]
 
 
@@ -2462,8 +2489,31 @@ func _fill_lab() -> void:
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(tl)
 	col.add_child(_ink_label("코인 %d" % GameState.coins, 18))
+	# 농사 / 요리 탭 (공판장 탭과 같은 모양)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 10)
+	_lab_box.add_child(tabs)
+	for cook in [false, true]:
+		var n := _lab_ready_count(cook)
+		var label: String = ("요리" if cook else "농사") + (" (%d)" % n if n > 0 else "")
+		var tb := _shop_button(label)
+		tb.custom_minimum_size.x = 160
+		var sel: bool = cook == _lab_cook_tab
+		var st := _round_style(Color("#7cc650") if sel else Color("#c8b89a"), Color.WHITE, 3, 26)
+		tb.add_theme_stylebox_override("normal", st)
+		tb.add_theme_stylebox_override("hover", st)
+		var c: bool = cook
+		tb.pressed.connect(func(): _set_lab_tab(c))
+		tabs.add_child(tb)
+	var busy_other: bool = rn.id != "" and _lab_is_cook(GameState.research_info(rn.id)) != _lab_cook_tab
+	var tab_hint := "  밭, 물, 동물, 해달 체력" if not _lab_cook_tab else "  굽기, 끓이기 같은 요리 기술"
+	if busy_other:
+		tab_hint = "  '%s' 탭에서 연구 중이에요" % ("요리" if not _lab_cook_tab else "농사")
+	var th := _ink_label(tab_hint, 18)
+	th.modulate.a = 0.6
+	tabs.add_child(th)
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size.y = 420
+	sc.custom_minimum_size.y = 360
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_lab_box.add_child(sc)
 	var list := VBoxContainer.new()
@@ -2473,6 +2523,8 @@ func _fill_lab() -> void:
 	# 지금 할 수 있는 연구가 먼저, 그다음 곧 열릴 연구, 배운 연구는 맨 아래
 	var order := []
 	for r in GameData.RESEARCH:
+		if _lab_is_cook(r) != _lab_cook_tab:
+			continue  # 다른 탭 연구
 		if int(r.level) > GameState.level + 2:
 			continue  # 너무 먼 연구는 숨겨요 (2레벨 뒤까지만)
 		var rank := 0 if rn.id == r.id else (1 if not GameState.researched(r.id) and GameState.level >= int(r.level) else (2 if not GameState.researched(r.id) else 3))
@@ -2494,7 +2546,9 @@ func _fill_lab() -> void:
 		var left_col := VBoxContainer.new()
 		left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(left_col)
-		left_col.add_child(_ink_label("[%s] %s" % [GameData.RESEARCH_CAT_NAMES[r.cat], r.name], 22))
+		# 탭 이름과 같은 분류는 [ ] 를 빼고, 동물, 생활만 붙여요
+		var tag: String = "" if r.cat in ["cook", "farm"] else "[%s] " % GameData.RESEARCH_CAT_NAMES[r.cat]
+		left_col.add_child(_ink_label(tag + r.name, 22))
 		var info: String = r.desc
 		if not done and not now:
 			info += " · %d 코인 · %s" % [r.cost, ("%d분" % int(ceil(r.seconds / 60.0))) if r.seconds > 0 else "바로"]
