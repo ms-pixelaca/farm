@@ -128,6 +128,7 @@ var _story_page := 0
 var _story_lines: Array = []
 var _reset_key_time := -10000
 var _settings_layer: Control # 설정 창 (소리 켜고 끄기)
+var _speed_btns: Array = []  # 설정의 테스트용 배속 버튼들
 var _music_btn: Button
 var _sfx_btn: Button
 var _daily_layer: Control    # 하루 할 일 + 출석 창
@@ -400,6 +401,8 @@ func _process(delta: float) -> void:
 		_weather_icon.texture = load("res://assets/art/weather_%s.png" % w)
 	_date_label.text = "%d년차 · %s · %d월 %d일 · %s %d°C" % [d.year, GameData.SEASON_NAMES[d.season], d.month, d.day,
 			GameData.WEATHER_NAMES[GameState.current_weather()], GameState.temperature()]
+	if GameState.time_scale > 1.0 and GameData.DEV_SPEED_ENABLED:
+		_date_label.text += " · %d배속" % int(GameState.time_scale)
 
 	var xpp := GameState.xp_progress()
 	if xpp.y == 0:
@@ -1565,6 +1568,24 @@ func _build_settings_window(root: Control) -> void:
 			b.pressed.connect(func():
 				Sfx.set_sfx(not Sfx.sfx_on)
 				_refresh_settings())
+	if GameData.DEV_SPEED_ENABLED:
+		# 테스트용 배속: 작물, 요리, 연구, 동물, 에너지 충전, 날짜가 모두 이만큼 빨리 흘러요
+		var srow := HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 8)
+		box.add_child(srow)
+		var sl := _ink_label("배속 (테스트용)", 26)
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		srow.add_child(sl)
+		for sp in GameData.DEV_SPEEDS:
+			var sb := _shop_button("%d배" % int(sp))
+			sb.custom_minimum_size.x = 84
+			sb.set_meta("speed", sp)
+			srow.add_child(sb)
+			_speed_btns.append(sb)
+			sb.pressed.connect(func():
+				GameState.time_scale = sp
+				show_message("배속 %d배" % int(sp) if sp > 1.0 else "배속 꺼짐 (1배)")
+				_refresh_settings())
 	var replay := _shop_button("처음 이야기 다시 보기")
 	replay.pressed.connect(func():
 		_settings_layer.visible = false
@@ -1593,6 +1614,11 @@ func _refresh_settings() -> void:
 		var st := _round_style(Color("#7cc650") if on else Color("#b8aa98"), Color.WHITE, 3, 26)
 		b.add_theme_stylebox_override("normal", st)
 		b.add_theme_stylebox_override("hover", st)
+	for sb in _speed_btns:
+		var on: bool = is_equal_approx(GameState.time_scale, sb.get_meta("speed"))
+		var st2 := _round_style(Color("#7cc650") if on else Color("#b8aa98"), Color.WHITE, 3, 26)
+		sb.add_theme_stylebox_override("normal", st2)
+		sb.add_theme_stylebox_override("hover", st2)
 
 
 func _build_daily_window(root: Control) -> void:
@@ -3405,6 +3431,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_F9:
 		GameState.time_scale = 1.0 if GameState.time_scale > 1.0 else 60.0
+		_refresh_settings()
 		show_message("개발용 빨리감기 %s" % ("켜짐 (x60)" if GameState.time_scale > 1.0 else "꺼짐"))
 	elif event.keycode == KEY_F10:
 		var now := Time.get_ticks_msec()

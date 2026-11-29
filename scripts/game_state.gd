@@ -49,7 +49,7 @@ var turtle_tile := TURTLE_HOME  # 거북 할아버지가 지금 있는 칸 (turt
 var turtle_met := false    # 거북 할아버지와 처음 인사했는지
 var turtle_request := 0    # 몇 번째 부탁인지
 var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0 이 되면 꺼낼 수 있어요
-var time_scale := 1.0      # 테스트용 빨리 감기 (1배 또는 60배)
+var time_scale := 1.0      # 테스트용 배속 (설정의 1/2/4/8배, F9 는 60배). 저장하지 않아서 다시 켜면 1배
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
 var tutorial_done := {}    # 끝낸 안내 단계 {"plant": true, ...}
@@ -96,7 +96,8 @@ func _process(_delta: float) -> void:
 		if real_dt >= 60.0:
 			message.emit("자리를 비운 동안 %d일이 지났어요" % int(real_dt / GameData.SECONDS_PER_DAY))
 	else:
-		_advance(real_dt * time_scale)
+		var k := time_scale if GameData.DEV_SPEED_ENABLED else 1.0
+		_advance(real_dt * k)
 
 	refresh_daily()
 	_autosave_timer += real_dt

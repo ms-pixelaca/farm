@@ -7,6 +7,10 @@ const SECONDS_PER_DAY := 60.0      # 현실 1분 = 게임 1일
 const DAYS_PER_MONTH := 30         # 한 달은 30일
 const START_MONTH := 3             # 새 게임은 봄(3월 1일)부터 시작
 const SEASON_NAMES := {"spring": "봄", "summer": "여름", "autumn": "가을", "winter": "겨울"}
+# 테스트용 배속 (설정 화면의 1배/2배/4배/8배 버튼). 출시할 때는 false 로 바꾸면 버튼이 사라지고 늘 1배예요.
+# 모든 플레이어가 같은 시간을 쓰게 되면 배속은 내 기기에서만 혼자 시험하는 용도예요.
+const DEV_SPEED_ENABLED := true
+const DEV_SPEEDS := [1.0, 2.0, 4.0, 8.0]
 const MAX_OFFLINE_SECONDS := 60.0 * 60.0 * 24.0 * 7.0  # [임시] 앱을 꺼둔 시간은 최대 7일까지만 반영
 
 # ---------- 에너지 ----------
