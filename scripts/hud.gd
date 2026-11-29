@@ -18,6 +18,7 @@ var _energy_bar: ProgressBar
 var _bag_layer: Control
 var _stick: Control      # 왼쪽 아래 조이스틱
 var _bag_counts := {}
+var _bag_grades := {}     # 작물 칸의 등급별 개수 글자
 var _bag_btn: Button
 var _coin_row: Control
 var _goal_btn: Button
@@ -462,6 +463,8 @@ func _process(delta: float) -> void:
 		_weather_icon.texture = load("res://assets/art/weather_%s.png" % w)
 	_date_label.text = "%d년차 · %s · %d월 %d일 · %s %d°C" % [d.farm_year, GameData.SEASON_NAMES[d.season], d.month, d.day,
 			GameData.WEATHER_NAMES[GameState.current_weather()], GameState.temperature()]
+	if GameState.is_monsoon():
+		_date_label.text += " · 장마"
 	if GameState.time_scale > 1.0 and GameData.DEV_SPEED_ENABLED:
 		_date_label.text += " · %d배속" % int(GameState.time_scale)
 
@@ -643,6 +646,20 @@ func _build_bag_window(root: Control) -> void:
 			slot.add_child(count)
 			_bag_counts[id] = count
 			_bag_slots[id] = slot
+			if GameData.CROPS.has(id):
+				var gl := Label.new()  # 등급별 개수 (상/중/하)
+				gl.add_theme_font_size_override("font_size", 14)
+				gl.add_theme_color_override("font_color", INK)
+				gl.add_theme_constant_override("outline_size", 0)
+				var gsb := _round_style(Color(1, 1, 1, 0.9), Color("#c49a68"), 1, 8)
+				gsb.content_margin_left = 4
+				gsb.content_margin_right = 4
+				gl.add_theme_stylebox_override("normal", gsb)
+				gl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+				gl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+				gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				slot.add_child(gl)
+				_bag_grades[id] = gl
 			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			if id == "field":
@@ -667,7 +684,7 @@ func _build_bag_window(root: Control) -> void:
 	box.add_child(_bag_empty)
 	box.move_child(_bag_empty, bag_scroll.get_index())
 	var hint := Label.new()
-	hint.text = "밭이나 장식을 누르면 꺼내서 놓아요. 요리를 누르면 먹어요"
+	hint.text = "밭이나 장식을 누르면 꺼내서 놓아요. 요리를 누르면 먹어요. 작물 왼쪽 위는 등급(상/중/하)별 개수, 요리·부탁엔 하부터 써요"
 	hint.add_theme_font_size_override("font_size", 18)
 	hint.add_theme_color_override("font_color", INK)
 	hint.add_theme_constant_override("outline_size", 0)
@@ -685,6 +702,13 @@ func _update_bag() -> void:
 		var n: int = GameState.inventory.get(id, 0)
 		_bag_counts[id].text = "x%d" % n
 		_bag_slots[id].visible = n > 0
+		if _bag_grades.has(id) and n > 0:
+			var g: Array = GameState.grade_counts(id)
+			var lines := []
+			for k in [2, 1, 0]:
+				if g[k] > 0:
+					lines.append("%s%d" % [GameData.GRADE_NAMES[k], g[k]])
+			_bag_grades[id].text = " ".join(lines)
 		any = any or n > 0
 	_bag_empty.visible = not any
 
@@ -2291,6 +2315,10 @@ func _build_market_window(root: Control) -> void:
 	_mk_go_sell.custom_minimum_size.x = 140
 	_mk_go_sell.pressed.connect(func():
 		_mk_item = _mk_chart_item
+		for key in _sellable_items():  # 작물이면 가장 좋은 등급부터
+			if _mkg_split(key)[0] == _mk_chart_item:
+				_mk_item = key
+				break
 		_mk_qty = 1
 		_set_market_tab(false))
 	foot.add_child(_mk_go_sell)
@@ -2329,11 +2357,46 @@ func _change_bb(ch: float) -> String:
 
 
 func _sellable_items() -> Array:
+	## 팔 수 있는 것. 작물은 등급마다 따로: "turnip#2" (상), "turnip#1" (중), "turnip#0" (하)
 	var out := []
 	for id in GameData.CROP_ORDER + GameData.PRODUCT_ORDER:
-		if GameState.inventory.get(id, 0) > 0:
+		if GameState.inventory.get(id, 0) <= 0:
+			continue
+		if GameData.CROPS.has(id):
+			var g: Array = GameState.grade_counts(id)
+			for k in [2, 1, 0]:
+				if g[k] > 0:
+					out.append("%s#%d" % [id, k])
+		else:
 			out.append(id)
 	return out
+
+
+func _mkg_split(key: String) -> Array:
+	## "turnip#2" -> ["turnip", 2], "egg" -> ["egg", -1]
+	var i := key.find("#")
+	if i < 0:
+		return [key, -1]
+	return [key.substr(0, i), int(key.substr(i + 1))]
+
+
+func _mkg_have(key: String) -> int:
+	var k := _mkg_split(key)
+	if k[1] < 0:
+		return GameState.inventory.get(k[0], 0)
+	return GameState.grade_counts(k[0])[k[1]]
+
+
+func _mkg_price(key: String) -> int:
+	var k := _mkg_split(key)
+	return GameState.sell_price(k[0], 1 if k[1] < 0 else k[1])
+
+
+func _mkg_label(key: String) -> String:
+	var k := _mkg_split(key)
+	if k[1] < 0:
+		return GameData.item_name(k[0])
+	return "%s (%s)" % [GameData.item_name(k[0]), GameData.GRADE_NAMES[k[1]]]
 
 
 func _update_market() -> void:
@@ -2348,7 +2411,7 @@ func _update_market() -> void:
 	var items := _sellable_items()
 	var parts := []
 	for id in items:
-		parts.append("%s:%d" % [id, GameState.inventory[id]])
+		parts.append("%s:%d" % [id, _mkg_have(id)])
 	var sig2 := "s%d|%d|%s|%s" % [day, GameState.level, _mk_item, ",".join(parts)]
 	if sig2 == _mk_sig:
 		return
@@ -2366,18 +2429,19 @@ func _update_market() -> void:
 	_refresh_market_detail()
 
 
-func _market_card(id: String) -> Button:
-	## 팔기 탭의 품목 칸: 그림, 이름, 가진 개수, 오늘 값과 어제보다 몇 %
+func _market_card(key: String) -> Button:
+	## 팔기 탭의 품목 칸: 그림, 이름(작물은 등급), 가진 개수, 오늘 값과 어제보다 몇 %
+	var id: String = _mkg_split(key)[0]
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(190, 104)
-	var sel: bool = id == _mk_item
+	var sel: bool = key == _mk_item
 	var st := _round_style(Color("#fff0c8") if sel else Color.WHITE, Color("#ffb020") if sel else Color("#e8d8b8"), 4 if sel else 2, 18)
 	for k in ["normal", "hover", "pressed"]:
 		b.add_theme_stylebox_override(k, st)
 	b.pressed.connect(func():
 		Sfx.play("click")
-		_mk_item = id
+		_mk_item = key
 		_mk_qty = 1
 		_mk_sig = "")
 	var h := HBoxContainer.new()
@@ -2398,7 +2462,7 @@ func _market_card(id: String) -> Button:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_theme_constant_override("separation", 0)
 	h.add_child(v)
-	var nm := _ink_label("%s x%d" % [GameData.item_name(id), GameState.inventory.get(id, 0)], 20)
+	var nm := _ink_label("%s x%d" % [_mkg_label(key), _mkg_have(key)], 20)
 	v.add_child(nm)
 	var pr := RichTextLabel.new()
 	pr.bbcode_enabled = true
@@ -2409,7 +2473,7 @@ func _market_card(id: String) -> Button:
 	pr.custom_minimum_size.x = 110
 	pr.add_theme_font_size_override("normal_font_size", 17)
 	pr.add_theme_color_override("default_color", INK)
-	pr.text = "%d코인\n%s" % [GameState.sell_price(id), _change_bb(GameState.market_change(id))]
+	pr.text = "%d코인\n%s" % [_mkg_price(key), _change_bb(GameState.market_change(id))]
 	v.add_child(pr)
 	return b
 
@@ -2417,13 +2481,18 @@ func _market_card(id: String) -> Button:
 func _refresh_market_detail() -> void:
 	if _mk_item == "":
 		return
-	var have: int = GameState.inventory.get(_mk_item, 0)
+	var have: int = _mkg_have(_mk_item)
 	_mk_qty = clampi(_mk_qty, 1, maxi(1, have))
-	var price: int = GameState.sell_price(_mk_item)
-	_mk_icon.texture = load("res://assets/art/item_%s.png" % _mk_item)
-	_mk_name.text = GameData.item_name(_mk_item)
+	var price: int = _mkg_price(_mk_item)
+	var k := _mkg_split(_mk_item)
+	_mk_icon.texture = load("res://assets/art/item_%s.png" % k[0])
+	_mk_name.text = _mkg_label(_mk_item)
 	_mk_have.text = "가방에 %d개" % have
-	_mk_price.text = "오늘 시세  개당 [b]%d[/b] 코인\n어제보다 %s" % [price, _change_bb(GameState.market_change(_mk_item))]
+	var gtxt := ""
+	if k[1] >= 0:
+		gtxt = "\n[font_size=18]%s 등급: 시세 x%.1f  (상 x%.1f · 중 x1 · 하 x%.1f)[/font_size]" % [
+				GameData.GRADE_NAMES[k[1]], GameData.GRADE_MULT[k[1]], GameData.GRADE_MULT[2], GameData.GRADE_MULT[0]]
+	_mk_price.text = "오늘 시세  개당 [b]%d[/b] 코인\n어제보다 %s%s" % [price, _change_bb(GameState.market_change(k[0])), gtxt]
 	_mk_count.text = "%d" % _mk_qty
 	_mk_total.text = "받을 코인  %d" % (_mk_qty * price)
 
@@ -2434,7 +2503,7 @@ func _market_add(d: int) -> void:
 
 
 func _market_quick(v: int) -> void:
-	var have: int = GameState.inventory.get(_mk_item, 0)
+	var have: int = _mkg_have(_mk_item)
 	if v == -1:
 		_mk_qty = have
 	elif v == -2:
@@ -2447,7 +2516,8 @@ func _market_quick(v: int) -> void:
 func _market_sell() -> void:
 	if _mk_item == "":
 		return
-	GameState.sell(_mk_item, _mk_qty)
+	var k := _mkg_split(_mk_item)
+	GameState.sell(k[0], _mk_qty, k[1])
 	_mk_qty = 1
 	_mk_sig = ""
 
@@ -3908,12 +3978,14 @@ func _show_menu_mode(mode: String) -> void:
 				var fits: bool = GameState.in_season(id)
 				var ok: bool = GameState.level >= c.unlock_level and fits
 				var label: String = "%s · 에너지 %d" % [c.name, c.plant_cost]
+				var likes: String = "%d~%d° %s" % [c.temp[0], c.temp[1], GameData.water_short(id)]
 				if not fits:
 					label = "%s · %s" % [c.name, GameData.crop_months_text(id)]  # 제철이 아니면 심는 달을 보여 줘요
 				if GameState.level < c.unlock_level:
 					label = "Lv.%d 해금" % c.unlock_level
-				items.append(["item_" + id, label, not ok, "plant:" + id])
+				items.append(["item_" + id, label, not ok, "plant:" + id, "" if GameState.level < c.unlock_level else likes])
 			items.append(["icon_back", "뒤로", false, "back"])
+
 		"crop":
 			_build_status_panel(t)
 			return
@@ -3981,6 +4053,22 @@ func _menu_bubble(item: Array, pos: Vector2) -> void:
 	if item[2]:
 		l.modulate = Color(1, 1, 1, 0.7)
 	_menu_anchor.add_child(l)
+	if item.size() > 4 and item[4] != "":
+		# 씨앗: 좋아하는 온도와 물 (작은 쪽지)
+		var pill := PanelContainer.new()
+		var psb := _round_style(Color(1, 0.97, 0.88, 0.95), Color("#c49a68"), 2, 10)
+		psb.content_margin_left = 6
+		psb.content_margin_right = 6
+		psb.content_margin_top = 0
+		psb.content_margin_bottom = 0
+		pill.add_theme_stylebox_override("panel", psb)
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var l2 := _ink_label(item[4], 13)
+		pill.add_child(l2)
+		_menu_anchor.add_child(pill)
+		pill.position = pos + Vector2(-pill.get_combined_minimum_size().x * 0.5, -66)
+		if item[2]:
+			pill.modulate = Color(1, 1, 1, 0.75)
 
 
 func _on_menu_pick(action: String, dimmed: bool) -> void:
@@ -4033,10 +4121,22 @@ func _build_status_panel(t: Dictionary) -> void:
 	title.add_child(name_l)
 	_status["time"] = _ink_label("", 17)
 	title.add_child(_status.time)
+	_status["grade"] = _ink_label("", 17)
+	title.add_child(_status.grade)
 
 	_status["temp"] = _status_row(box, "온도", Color("#ff9a4a"))
 	_status["water"] = _status_row(box, "물", Color("#4aa8f0"))
 	_status["food"] = _status_row(box, "영양분", Color("#7cc650"))
+	# 막대 위 초록 띠: 이 작물이 좋아하는 범위
+	var tr: Array = c.temp
+	_status_band(_status.temp.bar, _temp_frac(tr[0]), _temp_frac(tr[1]))
+	var wt: Array = GameState.water_type(t.crop)
+	_status_band(_status.water.bar, wt[0] / 100.0, wt[1] / 100.0)
+	_status_band(_status.food.bar, GameData.NUTRIENT_GOOD / 100.0, 1.0)
+	var likes := _ink_label("좋아해요: %d~%d°C · 물 %s" % [tr[0], tr[1], wt[3]], 16)
+	likes.modulate.a = 0.75
+	box.add_child(likes)
+	box.move_child(likes, 1)
 
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 10)
@@ -4049,7 +4149,7 @@ func _build_status_panel(t: Dictionary) -> void:
 	w.add_theme_constant_override("icon_max_width", 36)
 	w.pressed.connect(func():
 		var tt: Dictionary = GameState.get_tile(_menu_tile)
-		_on_menu_pick("water", tt.moisture > GameData.WATER_LASTS * 0.5))
+		_on_menu_pick("water", tt.moisture >= GameData.WATER_MAX_TO_POUR))
 	btns.add_child(w)
 	_status["water_btn"] = w
 	var f := _shop_button("비료 주기")
@@ -4064,6 +4164,25 @@ func _build_status_panel(t: Dictionary) -> void:
 	_status["fert_btn"] = f
 	_status["panel"] = win
 	_update_status()
+
+
+func _temp_frac(temp: float) -> float:
+	## 온도 막대: -10°C ~ 40°C
+	return clampf((temp + 10.0) / 50.0, 0.0, 1.0)
+
+
+func _status_band(bar: ProgressBar, a: float, b: float) -> void:
+	## 막대 위에 "좋아하는 범위"를 초록 테두리 띠로 보여 줘요
+	var band := Panel.new()
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.add_theme_stylebox_override("panel", _round_style(Color(0.3, 0.75, 0.2, 0.18), Color("#3a8a2a"), 2, 6))
+	band.anchor_left = clampf(a, 0.0, 1.0)
+	band.anchor_right = clampf(b, 0.0, 1.0)
+	band.anchor_top = 0.0
+	band.anchor_bottom = 1.0
+	band.offset_top = -3
+	band.offset_bottom = 3
+	bar.add_child(band)
 
 
 func _status_row(box: Control, title: String, color: Color) -> Dictionary:
@@ -4096,37 +4215,51 @@ func _update_status() -> void:
 	var c: Dictionary = GameData.CROPS[t.crop]
 	var left := int(ceil(GameState.time_left(t)))
 	if t.moisture <= 0.0:
-		_status.time.text = "물이 말라서 성장이 멈췄어요"
+		_status.time.text = "흙이 바싹 말라서 성장이 멈췄어요"
 	else:
-		_status.time.text = "다 자라기까지 %d분 %d초" % [left / 60, left % 60]
+		_status.time.text = "다 자라기까지 %d분 %d초 (지금 속도 %d%%)" % [left / 60, left % 60, int(round(GameState.growth_speed(t) * 100.0))]
+	var g := GameState.harvest_grade(t)
+	_status.grade.text = "지금 이대로면 %s 등급 (좋은 조건 %d%%)" % [GameData.GRADE_NAMES[g], int(GameState.good_ratio(t) * 100.0)]
+	_status.grade.add_theme_color_override("font_color", [Color("#b05a3a"), INK, Color("#2f8a2a")][g])
 
 	var temp := GameState.temperature()
 	var r: Array = c.temp
-	_status.temp.bar.value = clamp(float(temp) / 35.0, 0.05, 1.0)
-	if GameState.temp_ok(t.crop):
-		_status.temp.text.text = "%d°C 알맞아요" % temp
-		_status.temp.text.add_theme_color_override("font_color", Color("#3a8a2a"))
-	else:
-		_status.temp.text.text = "%d°C 너무 %s (천천히)" % [temp, "추워요" if temp < r[0] else "더워요"]
-		_status.temp.text.add_theme_color_override("font_color", Color("#d04a3a"))
+	_status.temp.bar.value = _temp_frac(temp)
+	match GameState.temp_state(t.crop):
+		"ok":
+			_status.temp.text.text = "%d°C 알맞아요" % temp
+			_status.temp.text.add_theme_color_override("font_color", Color("#3a8a2a"))
+		var ts:
+			_status.temp.text.text = "%d°C 너무 %s (느려요)" % [temp, "추워요" if ts == "cold" else "더워요"]
+			_status.temp.text.add_theme_color_override("font_color", Color("#d04a3a"))
 
-	var wet: float = t.moisture / GameData.WATER_LASTS
-	_status.water.bar.value = wet
-	if wet <= 0.0:
-		_status.water.text.text = "말랐어요! 물을 줘요"
-		_status.water.text.add_theme_color_override("font_color", Color("#d04a3a"))
-	else:
-		_status.water.text.text = "촉촉해요 (%d초 더)" % int(t.moisture) if wet > 0.5 else "곧 말라요 (%d초)" % int(t.moisture)
-		_status.water.text.add_theme_color_override("font_color", Color("#3a8a2a") if wet > 0.5 else Color("#c08010"))
+	var m: float = t.moisture
+	_status.water.bar.value = m / 100.0
+	match GameState.moisture_state(t):
+		"dry0":
+			_status.water.text.text = "바싹 말랐어요! 물을 줘요"
+			_status.water.text.add_theme_color_override("font_color", Color("#d04a3a"))
+		"dry":
+			_status.water.text.text = "%d 조금 말랐어요 (느려요)" % int(m)
+			_status.water.text.add_theme_color_override("font_color", Color("#c08010"))
+		"wet":
+			_status.water.text.text = "%d 너무 젖었어요 (과습)" % int(m)
+			_status.water.text.add_theme_color_override("font_color", Color("#3a68c8"))
+		_:
+			_status.water.text.text = "%d 알맞아요" % int(m)
+			_status.water.text.add_theme_color_override("font_color", Color("#3a8a2a"))
 
 	_status.food.bar.value = t.nutrient / 100.0
 	if t.nutrient < GameData.NUTRIENT_LOW:
-		_status.food.text.text = "%d%% 부족해요 (천천히)" % t.nutrient
+		_status.food.text.text = "%d%% 부족해요 (느려요)" % t.nutrient
 		_status.food.text.add_theme_color_override("font_color", Color("#d04a3a"))
+	elif t.nutrient < GameData.NUTRIENT_GOOD:
+		_status.food.text.text = "%d%% 조금 모자라요" % t.nutrient
+		_status.food.text.add_theme_color_override("font_color", Color("#c08010"))
 	else:
-		_status.food.text.text = "%d%% 충분해요" % t.nutrient
+		_status.food.text.text = "%d%% 넉넉해요" % t.nutrient
 		_status.food.text.add_theme_color_override("font_color", Color("#3a8a2a"))
-	_status.water_btn.modulate.a = 1.0 if wet <= 0.5 else 0.5
+	_status.water_btn.modulate.a = 1.0 if GameState.water_need(t) else 0.5
 	_status.fert_btn.modulate.a = 1.0 if GameState.inventory.get("fertilizer", 0) > 0 and t.nutrient < 100 else 0.5
 	_status.fert_btn.text = "비료 (%d)" % GameState.inventory.get("fertilizer", 0)
 

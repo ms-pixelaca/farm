@@ -115,7 +115,7 @@ func do_round(active: bool) -> void:
 				gs.till(p)
 			if tile.tilled and crop != "" and act(GameData.CROPS[crop].plant_cost):
 				gs.plant(p, crop)
-		if tile.crop != "" and tile.moisture < GameData.WATER_LASTS * 0.5 and act(GameData.WATER_COST):
+		if tile.crop != "" and gs.water_need(tile) and act(GameData.WATER_COST):
 			gs.water(p)
 	# 부지런한 사람은 남는 에너지로 장애물도 치워요 (밭 근처부터)
 	if active and gs.energy > 25:

@@ -691,7 +691,12 @@ func _draw_ground(p: Vector2i) -> void:
 				_draw_tile_tex(_tex.tile_soil_hard, p, Color(0.9, 0.78, 0.7))
 				return
 			else:
-				tex = _tex.tile_soil_wet if t.moisture > 0.0 else _tex.tile_soil
+				# 흙 수분: 마르면 밝은 흙, 젖으면 짙은 흙, 너무 젖으면(과습) 푸르스름하게
+				var ms := GameState.moisture_state(t)
+				if ms == "wet":
+					_draw_tile_tex(_tex.tile_soil_wet, p, Color(0.78, 0.86, 1.05))
+					return
+				tex = _tex.tile_soil_wet if t.moisture >= 15.0 else _tex.tile_soil
 		"path":
 			tex = _tex.tile_path
 		"water":
@@ -831,9 +836,28 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 		var b := c + Vector2(-34, -132 + bob)
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
 		draw_texture_rect(_tex["item_" + t.crop], Rect2(b + Vector2(6, 2), Vector2(56, 56)), false)
-	elif t.moisture <= 0.0:
-		# 물 필요 표시: 작은 물방울 (원본 그림은 커서 줄여 그려요)
-		draw_texture_rect(_tex.drop, Rect2(c + Vector2(-16, -66 + bob), Vector2(32, 38)), false)
+	else:
+		match GameState.moisture_state(t):
+			"dry0":
+				# 바싹 말라 멈춤: 물방울
+				draw_texture_rect(_tex.drop, Rect2(c + Vector2(-16, -66 + bob), Vector2(32, 38)), false)
+			"dry", "wet":
+				# 조금 마름 / 너무 젖음: 작은 수분 막대 (초록 칸 = 좋아하는 범위, 물색 = 지금 수분)
+				_draw_moist_gauge(c + Vector2(0, -60 + bob), t)
+
+
+func _draw_moist_gauge(c: Vector2, t: Dictionary) -> void:
+	var w := GameState.water_type(t.crop)
+	var r := Rect2(c - Vector2(30, 7), Vector2(60, 14))
+	draw_rect(r.grow(3), Color("#7a4c30"))
+	draw_rect(r, Color(1, 0.97, 0.9))
+	draw_rect(Rect2(r.position.x + r.size.x * w[0] / 100.0, r.position.y, r.size.x * (w[1] - w[0]) / 100.0, r.size.y), Color(0.45, 0.8, 0.35, 0.55))
+	var wet: bool = GameState.moisture_state(t) == "wet"
+	draw_rect(Rect2(r.position, Vector2(r.size.x * t.moisture / 100.0, r.size.y * 0.5 + 1)).grow_individual(0, -3, 0, 0),
+			Color("#3a78d8") if wet else Color("#e0902a"))
+	# 지금 수분 위치 표시
+	var x: float = r.position.x + r.size.x * t.moisture / 100.0
+	draw_line(Vector2(x, r.position.y - 4), Vector2(x, r.end.y + 4), Color("#3a68c8") if wet else Color("#d06010"), 3.0)
 
 
 func _draw_kitchen(c: Vector2) -> void:

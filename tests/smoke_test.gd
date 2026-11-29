@@ -27,6 +27,7 @@ func _ready() -> void:
 	legacy_reset(gs)
 	gs.tutorial_over = true  # 안내 덤(첫 수확 순무)이 개수 확인을 흐리지 않게
 	check(gs.day_index() == int(gs.world_seconds() / 60.0) and gs.farm_start_day == gs.day_index(), "새 게임은 모두가 같은 세상 날짜에서 시작")
+	gs.test_weather = "cloudy"  # 날씨를 흐림으로 고정 (비가 와서 저절로 젖지 않게)
 	gs.total_seconds = 0.0  # 아래 확인은 세상 시계 0일째(1년 3월 1일)를 기준으로 해요
 	gs.farm_start_day = 0
 	check(gs.tiles.size() == gs.MAP_W * gs.MAP_H, "지도 칸 수")
@@ -64,9 +65,13 @@ func _ready() -> void:
 	gs.do_action(f4, "water")
 	gs._advance(100.0)
 	check(absf(gs.tiles[f4].elapsed - 60.0) < 0.01, "영양분 부족: 0.6배 속도")
-	gs.tiles[f4].moisture = 50.0  # 물이 50초 남았을 때
+	var el: float
+	gs.tiles[f4].moisture = 1.0  # 거의 다 마른 흙
 	gs._advance(100.0)
-	check(absf(gs.tiles[f4].elapsed - 90.0) < 0.01 and gs.tiles[f4].moisture == 0.0, "물이 마르면 성장 멈춤")
+	el = gs.tiles[f4].elapsed
+	check(el < 70.0 and gs.tiles[f4].moisture == 0.0, "흙이 바싹 마름")
+	gs._advance(100.0)
+	check(gs.tiles[f4].elapsed == el, "바싹 마르면 성장 멈춤")
 
 	var rock = null
 	for p in gs.tiles:
@@ -171,14 +176,16 @@ func _ready() -> void:
 	gs.do_action(f3, "plant:pumpkin")
 	check(gs.tiles[f3].crop == "pumpkin", "여름에는 호박 심음")
 	gs.do_action(f2, "water")
-	var el: float = gs.tiles[f2].elapsed
+	el = gs.tiles[f2].elapsed
+	gs.tiles[f2].moisture = 50.0
 	gs._advance(10.0)
-	check(gs.temperature() == 28 and gs.temp_ok("potato") and absf(gs.tiles[f2].elapsed - el - 10.0) < 0.01, "여름 28도 감자는 괜찮음")
+	check(gs.temperature() >= 18 and gs.temperature() <= 30 and gs.temp_ok("potato") and absf(gs.tiles[f2].elapsed - el - 10.0) < 0.01, "6월 %d도 감자는 괜찮음" % gs.temperature())
+	gs.total_seconds = 300 * 60.0  # 1월 1일
+	gs.tiles[f3].moisture = 40.0
+	gs.tiles[f2].moisture = 50.0
+	check(gs.temperature() < 8 and gs.temp_ok("potato") and not gs.temp_ok("pumpkin"), "1월 %d도: 감자는 괜찮고 호박은 추움" % gs.temperature())
+	check(gs.growth_speed(gs.tiles[f3]) < 0.7 and gs.growth_speed(gs.tiles[f2]) == 1.0, "추우면 느리게 (호박 %.2f배)" % gs.growth_speed(gs.tiles[f3]))
 	gs.total_seconds = 270 * 60.0
-	gs.tiles[f3].moisture = 100.0
-	el = gs.tiles[f3].elapsed
-	gs._advance(10.0)
-	check(gs.temp_ok("potato") and not gs.temp_ok("pumpkin") and absf(gs.tiles[f3].elapsed - el - 5.0) < 0.01, "겨울 2도: 감자는 괜찮고 호박은 절반 속도")
 	# 저레벨 빈 시기 없음: 순무/감자는 사계절, 호박 4~11월, 배추 12~3월
 	for m in range(1, 13):
 		var lows := 0
@@ -210,7 +217,7 @@ func _ready() -> void:
 	gs.tiles[f3].crop = ""
 	check(gs.load_game() and gs.level == saved_level and gs.tiles[f3].crop == "pumpkin", "저장/불러오기")
 
-	gs.tiles[f2].moisture = 1000.0
+	gs.tiles[f2].moisture = 60.0
 	el = gs.tiles[f2].elapsed
 	gs._last_tick_unix = Time.get_unix_time_from_system() - 600.0
 	gs._process(0.0)
@@ -302,6 +309,7 @@ func _ready() -> void:
 	var rain_day := -1
 	var snow_in_summer := false
 	var counts := {}
+	gs.test_weather = ""
 	for dd in range(1, 360):
 		var w: String = gs.weather_of_day(dd)
 		counts[w] = counts.get(w, 0) + 1
@@ -312,11 +320,97 @@ func _ready() -> void:
 			snow_in_summer = true
 	check(rain_day > 0 and counts.get("snow", 0) > 0 and not snow_in_summer, "비와 눈이 오고, 여름엔 눈이 안 옴 %s" % str(counts))
 	check(gs.weather_of_day(rain_day) == gs.weather_of_day(rain_day), "같은 날은 같은 날씨")
+	gs.test_weather = ""
 	gs.total_seconds = rain_day * 60.0 + 1.0
 	var wf := Vector2i(7, 7)
 	gs.tiles[wf].moisture = 0.0
-	gs._advance(1.0)
-	check(gs.tiles[wf].moisture >= gs.GameData.WATER_LASTS - 2.0, "비 오는 날은 밭이 저절로 젖음")
+	gs._advance(30.0)
+	check(gs.tiles[wf].moisture >= 25.0, "비 오는 날은 밭이 차츰 젖음 (%d)" % int(gs.tiles[wf].moisture))
+	# 장마: 6월 21일 ~ 7월 25일은 비가 거의 매일
+	var mon_rain := 0
+	var mon_days := 0
+	for dd in range(0, 720):
+		if gs.is_monsoon_day(dd):
+			mon_days += 1
+			if gs.weather_of_day(dd) == "rain":
+				mon_rain += 1
+	check(mon_days == 70 and mon_rain > 35, "장마: 2년에 70일, 그중 비 %d일" % mon_rain)
+	# 달마다 기온: 1월은 춥고 8월은 더움 (모든 날)
+	var jan_max := -99
+	var aug_min := 99
+	for dd in range(0, 360):
+		var md: Vector2i = gs.month_day_of(dd)
+		if md.x == 1:
+			jan_max = maxi(jan_max, gs.temperature_of_day(dd))
+		if md.x == 8:
+			aug_min = mini(aug_min, gs.temperature_of_day(dd))
+	check(jan_max <= 3 and aug_min >= 22, "1월 최고 %d도, 8월 최저 %d도" % [jan_max, aug_min])
+	# 제철: 겨울엔 수박 X, 딸기는 11~5월
+	check(not (1 in GameData.crop_months("watermelon")) and 1 in GameData.crop_months("strawberry") and not (8 in GameData.crop_months("strawberry")), "겨울 수박 없음, 딸기 11~5월")
+	check(GameData.crop_months_text("carrot") == "3~4월, 9~11월" and GameData.crop_months_text("strawberry") == "11~5월", "떨어진 달 글: %s" % GameData.crop_months_text("carrot"))
+	# 심는 달이면 대체로 온도가 맞아요: 각 작물의 심는 달 평균 기온이 좋아하는 온도에서 5도 넘게 벗어나지 않게
+	for id in GameData.CROP_ORDER:
+		var bad := []
+		for m in GameData.crop_months(id):
+			var mtemp: int = GameData.MONTH_TEMP[m - 1]
+			var r: Array = GameData.CROPS[id].temp
+			if mtemp < r[0] - 5 or mtemp > r[1] + 5:
+				bad.append(m)
+		check(bad.is_empty(), "%s 심는 달 기온이 맞음 %s" % [GameData.CROPS[id].name, str(bad)])
+	# 수분: 고온건조 작물(수박)은 과습에 느리고, 벼는 흠뻑 젖어도 괜찮아요
+	var tw := {"crop": "watermelon", "moisture": 95.0, "nutrient": 100, "elapsed": 0.0}
+	var tr := {"crop": "rice", "moisture": 95.0, "nutrient": 100, "elapsed": 0.0}
+	var t8 := 8 * 30 * 60 + 60 * 5  # 아무 날 (온도는 아래에서 따로)
+	var tut_was: bool = gs.tutorial_over
+	gs.tutorial_over = true
+	check(gs.moisture_state(tw) == "wet" and gs.growth_speed(tw, 28) < 0.4 and gs.growth_speed(tr, 28) == 1.0, "수박은 과습에 약하고 벼는 괜찮음")
+	tw.moisture = 10.0
+	check(gs.moisture_state(tw) == "dry" and gs.growth_speed(tw, 28) == GameData.DRY_SPEED, "조금 마르면 절반 속도")
+	tw.moisture = 40.0
+	check(gs.condition_good(tw, 28) and not gs.condition_good(tw, 10), "온도·물·영양분 다 좋음 / 추우면 아님")
+	var _t8 = t8
+	gs.tutorial_over = tut_was
+	# 물 주기는 +40: 이미 촉촉한 건조 작물에 또 주면 과습
+	gs.test_weather = "cloudy"
+	var wt := Vector2i(7, 7)
+	gs.tiles[wt].tilled = true
+	gs.tiles[wt].crop = "watermelon"
+	gs.tiles[wt].elapsed = 0.0
+	gs.tiles[wt].moisture = 40.0
+	check(not gs.brush_ok(wt, "water"), "한 번에 물 주기는 촉촉한 수박 밭을 건너뜀")
+	gs.energy = 50
+	gs.water(wt)
+	check(gs.tiles[wt].moisture == 80.0 and gs.moisture_state(gs.tiles[wt]) == "wet", "직접 또 주면 과습")
+	gs.tiles[wt].moisture = 10.0
+	check(gs.brush_ok(wt, "water"), "마른 수박 밭은 물 주기")
+	# 등급: 좋은 조건 비율로 상/중/하, 공판장 값도 달라요
+	gs.tiles[wt].grown = 100.0
+	gs.tiles[wt].good = 90.0
+	check(gs.harvest_grade(gs.tiles[wt]) == 2, "90%% 좋으면 상")
+	gs.tiles[wt].good = 50.0
+	check(gs.harvest_grade(gs.tiles[wt]) == 1, "50%% 좋으면 중")
+	gs.tiles[wt].good = 10.0
+	check(gs.harvest_grade(gs.tiles[wt]) == 0, "10%% 좋으면 하")
+	gs.tiles[wt].good = 90.0
+	gs.tiles[wt].elapsed = GameData.CROPS.watermelon.grow_seconds
+	var wm_before: int = gs.inventory.get("watermelon", 0)
+	gs.grades.erase("watermelon")
+	gs.inventory["watermelon"] = 0
+	gs.harvest(wt)
+	check(gs.inventory.watermelon == 1 and gs.grade_counts("watermelon") == [0, 0, 1], "상 등급 수박 수확")
+	gs.inventory["watermelon"] = 3  # 등급 없이 들어온 2개는 중
+	check(gs.grade_counts("watermelon") == [0, 2, 1], "등급 없이 들어온 건 중")
+	gs.inventory["watermelon"] = 2  # 요리/부탁에 쓰면 낮은 등급부터 빠져요
+	check(gs.grade_counts("watermelon") == [0, 1, 1], "쓰면 낮은 등급부터 빠짐")
+	check(gs.sell_price("watermelon", 2) > gs.sell_price("watermelon", 1) and gs.sell_price("watermelon", 1) > gs.sell_price("watermelon", 0), "상 > 중 > 하 값")
+	var wm_coins: int = gs.coins
+	var hi_price: int = gs.sell_price("watermelon", 2)
+	gs.sell("watermelon", 5, 2)
+	check(gs.coins == wm_coins + hi_price and gs.inventory.watermelon == 1 and gs.grade_counts("watermelon") == [0, 1, 0], "상 등급만 골라 팔기")
+	gs.inventory["watermelon"] = wm_before
+	gs.grades.erase("watermelon")
+	gs.tiles[wt].tilled = true
+	gs.test_weather = ""
 
 	# 레벨 해금표
 	var u2: Array = gs.GameData.level_unlocks(2)

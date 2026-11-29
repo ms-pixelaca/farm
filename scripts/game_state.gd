@@ -41,6 +41,9 @@ var level := 1
 var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
 var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
+var test_weather := ""        # 자동 점검에서만: 날씨를 고정해요
+var grades := {}             # 작물 등급별 개수: {작물: [하, 중, 상]}. grade_counts() 로 읽어요
+var last_harvest_grade := 1
 var brush := ""             # 한 번에 여러 칸: 고른 행동 ("plant:turnip", "water", "till", "fertilize"). 밭을 누르거나 쭉 끌면 해달이 차례로 해요
 var placing_deco := ""      # 가방의 꾸미기 물건을 풀밭에 놓는 중 ("deco_fence" 등)
 var moving_deco := Vector2i(-1, -1)  # 꾸미기에서 고른 장식이 있는 칸
@@ -148,12 +151,6 @@ func _advance(seconds: float, clock := -1.0) -> void:
 	if day_index() != day_before:
 		day_changed.emit(day_index())
 
-	# 비 오는 날은 밭이 저절로 촉촉해져요
-	if current_weather() == "rain":
-		for t in tiles.values():
-			if t.ground == "soil":
-				t.moisture = GameData.WATER_LASTS
-
 	# 에너지 자동 충전
 	var max_e := max_energy()
 	if energy >= max_e:
@@ -186,16 +183,46 @@ func _advance(seconds: float, clock := -1.0) -> void:
 	if seconds >= 10.0:
 		ox_catch_up()
 
-	# 작물 성장: 흙이 촉촉한 동안만 자라요. 온도와 영양분이 안 맞으면 느리게 자라요.
+	# 작물 성장: 온도, 흙 수분, 영양분이 알맞을수록 빨리 자라요. 흙이 바싹 마르면 멈춰요.
+	# 날짜가 바뀌면 날씨와 기온도 바뀌니까 (오래 꺼 둔 뒤에도) 하루씩 잘라서 흘려요.
 	# [임시 결정] 다 자란 작물은 시들지 않고 수확할 때까지 기다려요.
-	for t in tiles.values():
-		if t.ground != "soil":
-			continue
-		var wet_time: float = min(seconds, t.moisture)
-		t.moisture = max(0.0, t.moisture - seconds)
-		if t.crop != "" and wet_time > 0.0:
+	_grow_fields(total_seconds - seconds, seconds)
+
+
+func _grow_fields(start: float, seconds: float) -> void:
+	var clock := start
+	var left := seconds
+	var chunk_min := maxf(2.0, seconds / 3000.0)  # 아주 오래 꺼 뒀어도 너무 잘게 자르지 않게
+	while left > 0.0:
+		var d := int(clock / GameData.SECONDS_PER_DAY)
+		var to_next := (d + 1) * GameData.SECONDS_PER_DAY - clock
+		var step := minf(left, maxf(minf(chunk_min, to_next), 0.01))
+		var weather := weather_of_day(d)
+		var temp := temperature_of_day(d)
+		var rate := moisture_rate(d) / GameData.SECONDS_PER_DAY  # 1초에 바뀌는 수분
+		for t in tiles.values():
+			if t.ground != "soil":
+				continue
+			var m0: float = t.moisture
+			t.moisture = clampf(m0 + rate * step, 0.0, 100.0)
+			if t.crop == "" or is_ready(t):
+				continue
 			var grow: float = GameData.CROPS[t.crop].grow_seconds
-			t.elapsed = min(grow, t.elapsed + wet_time * growth_speed(t))
+			var sp := growth_speed(t, temp)
+			if sp <= 0.0 and rate < 0.0:
+				continue
+			if sp <= 0.0 and m0 <= 0.0:
+				# 바싹 말랐다가 비로 젖기 시작: 젖은 뒤부터 자라요
+				var wet_from := minf(step, 0.01)
+				sp = growth_speed(t, temp)
+				step = step - wet_from
+			t.elapsed = minf(grow, t.elapsed + step * sp)
+			t.grown = float(t.get("grown", 0.0)) + step
+			if condition_good(t, temp):
+				t.good = float(t.get("good", 0.0)) + step
+		clock += step
+		left -= step
+		var _w := weather
 
 
 func day_index() -> int:
@@ -225,15 +252,36 @@ func current_season() -> String:
 	return date_info().season
 
 
+func month_day_of(d: int) -> Vector2i:
+	## 세상 날짜 d 가 몇 월 며칠인지 (x = 월, y = 일)
+	var start_offset := (GameData.START_MONTH - 1) * GameData.DAYS_PER_MONTH
+	var doy := (d + start_offset) % 360
+	return Vector2i(doy / GameData.DAYS_PER_MONTH + 1, doy % GameData.DAYS_PER_MONTH + 1)
+
+
+func is_monsoon_day(d: int) -> bool:
+	## 장마 기간인가요? (6월 하순 ~ 7월 하순)
+	var md := month_day_of(d)
+	var k := md.x * 100 + md.y
+	var a: Array = GameData.MONSOON
+	return k >= a[0][0] * 100 + a[0][1] and k <= a[1][0] * 100 + a[1][1]
+
+
+func is_monsoon() -> bool:
+	return is_monsoon_day(day_index())
+
+
 func weather_of_day(d: int) -> String:
 	## 그날의 날씨. 같은 날은 언제 봐도 같은 날씨예요 (날짜로 정해져요)
+	if test_weather != "":
+		return test_weather  # 자동 점검용
 	var rng := RandomNumberGenerator.new()
 	rng.seed = d * 7919 + 2026
 	var r := rng.randf()
-	var start_offset := (GameData.START_MONTH - 1) * GameData.DAYS_PER_MONTH
-	var month := ((d + start_offset) % 360) / GameData.DAYS_PER_MONTH + 1
-	var season := GameData.season_of_month(month)
+	var season := GameData.season_of_month(month_day_of(d).x)
 	var ch: Array = GameData.WEATHER_CHANCE[season]
+	if is_monsoon_day(d):
+		ch = [GameData.MONSOON_RAIN_CHANCE, 0.2]
 	if r < ch[0]:
 		return "snow" if season == "winter" else "rain"
 	if r < ch[0] + ch[1]:
@@ -245,25 +293,112 @@ func current_weather() -> String:
 	return weather_of_day(day_index())
 
 
+func temperature_of_day(d: int) -> int:
+	## 그날의 기온: 달마다 다르고, 날마다 ±3도, 맑으면 조금 덥고 비/눈이면 조금 서늘해요
+	var rng := RandomNumberGenerator.new()
+	rng.seed = d * 104729 + 77
+	var t: int = GameData.MONTH_TEMP[month_day_of(d).x - 1] + rng.randi_range(-3, 3)
+	match weather_of_day(d):
+		"sunny":
+			t += 2
+		"rain", "snow":
+			t -= 2
+	return t
+
+
 func temperature() -> int:
-	return GameData.SEASON_TEMP[current_season()]
+	return temperature_of_day(day_index())
 
 
-func temp_ok(crop_id: String) -> bool:
+func moisture_rate(d: int) -> float:
+	## 그날 흙 수분이 하루 동안 바뀌는 양 (+ 젖음, - 마름)
+	var w := weather_of_day(d)
+	if w == "rain":
+		return GameData.MONSOON_RAIN_PER_DAY if is_monsoon_day(d) else GameData.RAIN_PER_DAY
+	if w == "snow":
+		return GameData.SNOW_PER_DAY
+	var dry: float = GameData.DRY_PER_DAY_BASE + maxf(0.0, temperature_of_day(d)) * GameData.DRY_PER_DAY_TEMP
+	return -dry * (1.25 if w == "sunny" else 0.75)
+
+
+func water_type(crop_id: String) -> Array:
+	## [좋아하는 수분 최소, 최대, 너무 젖었을 때 속도, 이름]
+	return GameData.WATER_TYPES[GameData.CROPS[crop_id].water]
+
+
+func temp_state(crop_id: String, temp := 999) -> String:
+	## "ok", "cold", "hot" (온실 연구를 하면 늘 ok)
+	if temp == 999:
+		temp = temperature()
 	var r: Array = GameData.CROPS[crop_id].temp
-	return temperature() >= r[0] and temperature() <= r[1]
+	if researched("greenhouse") or (temp >= r[0] and temp <= r[1]):
+		return "ok"
+	return "cold" if temp < r[0] else "hot"
 
 
-func growth_speed(t: Dictionary) -> float:
-	## 1.0 = 보통 속도. 온도, 영양분에 따라 느려져요 (물은 _advance 에서 따로 봐요)
+func temp_ok(crop_id: String, temp := 999) -> bool:
+	return temp_state(crop_id, temp) == "ok"
+
+
+func moisture_state(t: Dictionary) -> String:
+	## "dry0" (바싹 마름, 멈춤), "dry", "ok", "wet" (과습)
+	if t.moisture <= 0.0:
+		return "dry0"
+	if t.crop == "":
+		return "dry" if t.moisture < 20.0 else ("wet" if t.moisture > 90.0 else "ok")
+	var w := water_type(t.crop)
+	if t.moisture < w[0]:
+		return "dry"
+	if t.moisture > w[1]:
+		return "wet"
+	return "ok"
+
+
+func condition_good(t: Dictionary, temp := 999) -> bool:
+	## 온도, 물, 영양분이 모두 좋은가요? (등급을 셀 때 써요)
+	return temp_ok(t.crop, temp) and moisture_state(t) == "ok" and t.nutrient >= GameData.NUTRIENT_GOOD
+
+
+func growth_speed(t: Dictionary, temp := 999) -> float:
+	## 1.0 = 보통 속도. 온도, 흙 수분, 영양분에 따라 느려져요. 바싹 마르면 0
+	if temp == 999:
+		temp = temperature()
 	var speed := 1.0
-	if t.crop != "" and not temp_ok(t.crop) and not researched("greenhouse"):
-		speed *= GameData.TEMP_BAD_SPEED
+	if t.crop != "":
+		if not temp_ok(t.crop, temp):
+			var r: Array = GameData.CROPS[t.crop].temp
+			var off: int = maxi(r[0] - temp, temp - r[1])
+			speed *= GameData.TEMP_NEAR_SPEED if off <= GameData.TEMP_NEAR else GameData.TEMP_FAR_SPEED
+		match moisture_state(t):
+			"dry0":
+				return 0.0
+			"dry":
+				speed *= GameData.DRY_SPEED
+			"wet":
+				speed *= float(water_type(t.crop)[2])
 	if t.nutrient < GameData.NUTRIENT_LOW:
 		speed *= GameData.NUTRIENT_LOW_SPEED
+	elif t.nutrient < GameData.NUTRIENT_GOOD:
+		speed *= GameData.NUTRIENT_MID_SPEED
 	if not tutorial_over:
 		speed *= GameData.TUTORIAL_GROW_SPEED  # 처음 안내 중: 요리를 배우는 동안 순무가 다 자라게
 	return speed
+
+
+func good_ratio(t: Dictionary) -> float:
+	## 심은 뒤 지금까지 온도·물·영양분이 다 좋았던 비율 (0~1)
+	var g: float = float(t.get("grown", 0.0))
+	return 1.0 if g <= 0.0 else clampf(float(t.get("good", 0.0)) / g, 0.0, 1.0)
+
+
+func water_need(t: Dictionary) -> bool:
+	## 물이 필요한 칸인가요? (한 번에 물 주기 붓, 스프링클러, 넓은 물대포는 이런 칸만 줘요)
+	if t.crop != "" and is_ready(t):
+		return false
+	if t.crop == "":
+		return t.moisture < 30.0
+	var w := water_type(t.crop)
+	return t.moisture < float(w[0]) + 10.0 and t.moisture + GameData.WATER_ADD <= float(w[1])
 
 
 func time_left(t: Dictionary) -> float:
@@ -384,7 +519,7 @@ func brush_ok(p: Vector2i, action: String) -> bool:
 		return t.crop == ""
 	match action:
 		"water":
-			return t.moisture <= GameData.WATER_LASTS * 0.5 and (t.crop == "" or not is_ready(t))
+			return water_need(t)
 		"till":
 			return t.crop == "" and not t.tilled
 		"fertilize":
@@ -430,7 +565,10 @@ func harvest(p: Vector2i) -> void:
 		return
 	var cid: String = t.crop
 	var before: int = inventory.get(cid, 0)
+	var grade := harvest_grade(t)
+	grade_counts(cid)  # 등급 수를 가방과 맞춰 두고
 	inventory[cid] = before + 1
+	grades[cid][grade] += 1
 	if not firsts.get(cid, false):
 		firsts[cid] = true
 		if cid != "turnip":
@@ -438,9 +576,12 @@ func harvest(p: Vector2i) -> void:
 	if researched("lucky_harvest") and randf() < 0.25:
 		inventory[cid] += 1
 		message.emit("풍년! %s 하나 더" % crop.name)
-	message.emit("%s 수확! (+%d 경험치)" % [crop.name, crop.xp])
+	message.emit("%s %s 수확! (+%d 경험치)" % [GameData.GRADE_NAMES[grade], crop.name, crop.xp])
+	last_harvest_grade = grade
 	t.crop = ""
 	t.elapsed = 0.0
+	t.grown = 0.0
+	t.good = 0.0
 	t.tilled = false  # 수확하면 흙이 굳어서 다시 갈아야 해요
 	t.nutrient = max(0, t.nutrient - crop.nutrient_use)
 	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
@@ -469,16 +610,18 @@ func water(p: Vector2i) -> void:
 	var t = tiles.get(p)
 	if t == null or t.ground != "soil":
 		return
-	if t.moisture > GameData.WATER_LASTS * 0.5:
-		message.emit("흙이 아직 촉촉해요")
+	if t.moisture >= GameData.WATER_MAX_TO_POUR:
+		message.emit("흙이 이미 흠뻑 젖었어요")
 		return
 	if try_spend(GameData.WATER_COST):
-		t.moisture = GameData.WATER_LASTS
-		if researched("wide_cannon"):  # 넓은 물대포: 위아래 양옆 밭도 같이
+		t.moisture = minf(100.0, t.moisture + GameData.WATER_ADD)
+		if t.crop != "" and moisture_state(t) == "wet":
+			message.emit("물이 너무 많아요! %s 는 촉촉함 %d 까지 좋아해요" % [GameData.CROPS[t.crop].name, water_type(t.crop)[1]])
+		if researched("wide_cannon"):  # 넓은 물대포: 위아래 양옆 밭도 (물이 필요한 칸만)
 			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var n = tiles.get(p + d)
-				if n != null and n.ground == "soil" and n.moisture < GameData.WATER_LASTS:
-					n.moisture = GameData.WATER_LASTS
+				if n != null and n.ground == "soil" and water_need(n):
+					n.moisture = minf(100.0, n.moisture + GameData.WATER_ADD)
 					tile_event.emit(p + d, "water", "")
 		tile_event.emit(p, "water", "+%d XP" % GameData.WATER_XP)
 		tutorial_mark("water")
@@ -569,25 +712,67 @@ func buy(item: String) -> bool:
 	return true
 
 
-func sell(crop_id: String, count: int) -> void:
+func sell(crop_id: String, count: int, grade := -1) -> void:
+	## grade: 0 하, 1 중, 2 상. -1 이면 등급 없는 물건 (또는 낮은 등급부터)
 	var have: int = inventory.get(crop_id, 0)
+	if grade >= 0 and GameData.CROPS.has(crop_id):
+		have = grade_counts(crop_id)[grade]
 	count = mini(count, have)
 	if count <= 0:
 		Sfx.play("nope")
 		message.emit("팔 %s 가 없어요" % GameData.item_name(crop_id))
 		return
-	inventory[crop_id] = have - count
-	var got: int = count * sell_price(crop_id)
+	var got: int = 0
+	var gname := ""
+	if grade >= 0 and GameData.CROPS.has(crop_id):
+		grades[crop_id][grade] -= count
+		got = count * sell_price(crop_id, grade)
+		gname = GameData.GRADE_NAMES[grade] + " "
+	else:
+		got = count * sell_price(crop_id)
+	inventory[crop_id] = inventory.get(crop_id, 0) - count
 	coins += got
 	Sfx.play("coin")
-	message.emit("%s %d개를 팔았어요 (+%d 코인)" % [GameData.item_name(crop_id), count, got])
+	message.emit("%s%s %d개를 팔았어요 (+%d 코인)" % [gname, GameData.item_name(crop_id), count, got])
 	tutorial_mark("sell")
 	quest_event("sell", count)
 
 
-func sell_price(crop_id: String) -> int:
-	## 공판장에서 1개 팔 때 받는 코인: 기본 값 x 오늘 시세 (단골 레벨이면 더 비싸게)
-	return maxi(1, int(round(market_close(crop_id, day_index()))))
+func sell_price(crop_id: String, grade := 1) -> int:
+	## 공판장에서 1개 팔 때 받는 코인: 기본 값 x 오늘 시세 x 등급 (단골 레벨이면 더 비싸게)
+	return maxi(1, int(round(market_close(crop_id, day_index()) * GameData.GRADE_MULT[grade])))
+
+
+# ---------------- 작물 등급 (상/중/하) ----------------
+# 가방에는 작물 수(inventory)만 있고, 등급별 수는 grades 에 따로 적어요.
+# 요리, 부탁, 선물, 너구리에 쓰면 가방 수만 줄어드는데, 그때는 "하"부터 빠진 걸로 쳐요 (좋은 건 남겨 팔게).
+# 등급 없이 들어온 작물 (선물, 옛 저장 등)은 "중"으로 쳐요.
+
+func grade_counts(crop_id: String) -> Array:
+	## [하, 중, 상] 개수. 가방 수와 맞춰서 돌려줘요
+	var total: int = inventory.get(crop_id, 0)
+	var g: Array = grades.get(crop_id, [0, 0, 0])
+	var sum: int = g[0] + g[1] + g[2]
+	var i := 0
+	while sum > total and i < 3:
+		var cut: int = mini(g[i], sum - total)
+		g[i] -= cut
+		sum -= cut
+		i += 1
+	if sum < total:
+		g[1] += total - sum
+	grades[crop_id] = g
+	return g
+
+
+func harvest_grade(t: Dictionary) -> int:
+	## 키우는 동안 온도·물·영양분이 알맞았던 비율로 등급: 상 2, 중 1, 하 0
+	var r := good_ratio(t)
+	if r >= GameData.GRADE_HIGH_RATIO:
+		return 2
+	if r >= GameData.GRADE_MID_RATIO:
+		return 1
+	return 0
 
 
 func base_sell_price(crop_id: String) -> float:
@@ -1651,8 +1836,8 @@ func _run_sprinklers() -> void:
 		for dy in range(-r, r + 1):
 			for dx in range(-r, r + 1):
 				var t = tiles.get(p + Vector2i(dx, dy))
-				if t != null and t.ground == "soil" and t.moisture < GameData.WATER_LASTS * 0.5:
-					t.moisture = GameData.WATER_LASTS
+				if t != null and t.ground == "soil" and water_need(t):  # 작물에 맞게 알아서 (과습은 안 만들어요)
+					t.moisture = minf(100.0, t.moisture + GameData.WATER_ADD)
 
 
 # ---------------- 연구소 ----------------
@@ -2606,7 +2791,7 @@ func collect_animals(home: String) -> int:
 
 func _new_tile(ground: String, obstacle: String) -> Dictionary:
 	return {"ground": ground, "obstacle": obstacle, "crop": "", "elapsed": 0.0,
-			"moisture": 0.0, "tilled": false, "nutrient": 100}
+			"moisture": 0.0, "tilled": false, "nutrient": 100, "grown": 0.0, "good": 0.0}
 
 
 # ---------------- 저장/불러오기 ----------------
@@ -2615,9 +2800,11 @@ func save_game() -> void:
 	var tile_list := []
 	for p in tiles:
 		var t: Dictionary = tiles[p]
-		tile_list.append([p.x, p.y, t.ground, t.obstacle, t.crop, t.elapsed, t.moisture, t.tilled, t.nutrient])
+		tile_list.append([p.x, p.y, t.ground, t.obstacle, t.crop, t.elapsed, t.moisture, t.tilled, t.nutrient, t.grown, t.good])
 	var data := {
 		"version": SAVE_VERSION,
+		"moisture_v2": true,
+		"grades": grades,
 		"saved_at": Time.get_unix_time_from_system(),
 		"total_seconds": total_seconds,
 		"farm_start_day": farm_start_day,
@@ -2757,6 +2944,10 @@ func load_game() -> bool:
 	inventory = {}
 	for k in data.inventory:
 		inventory[k] = int(data.inventory[k])
+	grades = {}
+	var gd = data.get("grades", {})
+	for k in gd:
+		grades[k] = [int(gd[k][0]), int(gd[k][1]), int(gd[k][2])]
 	if not data.has("cooked"):
 		# 옛 저장: 가방에 있거나 화덕에 있거나 찾아낸 요리는 만들어 본 걸로 쳐요
 		for k in GameData.RECIPES:
@@ -2768,6 +2959,11 @@ func load_game() -> bool:
 		t.crop = str(row[4])
 		t.elapsed = float(row[5])
 		t.moisture = float(row[6])
+		if not data.has("moisture_v2"):
+			t.moisture = 60.0 if t.moisture > 0.0 else 0.0  # 옛 저장: 남은 초 -> 0~100 수분
+		if row.size() > 10:
+			t.grown = float(row[9])
+			t.good = float(row[10])
 		t.tilled = bool(row[7])
 		t.nutrient = int(row[8])
 		tiles[Vector2i(int(row[0]), int(row[1]))] = t
