@@ -399,7 +399,7 @@ func _process(delta: float) -> void:
 	if _weather_icon.get_meta("w", "") != w:
 		_weather_icon.set_meta("w", w)
 		_weather_icon.texture = load("res://assets/art/weather_%s.png" % w)
-	_date_label.text = "%d년차 · %s · %d월 %d일 · %s %d°C" % [d.year, GameData.SEASON_NAMES[d.season], d.month, d.day,
+	_date_label.text = "%d년차 · %s · %d월 %d일 · %s %d°C" % [d.farm_year, GameData.SEASON_NAMES[d.season], d.month, d.day,
 			GameData.WEATHER_NAMES[GameState.current_weather()], GameState.temperature()]
 	if GameState.time_scale > 1.0 and GameData.DEV_SPEED_ENABLED:
 		_date_label.text += " · %d배속" % int(GameState.time_scale)

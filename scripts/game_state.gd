@@ -29,7 +29,9 @@ const MARKET_TILE := Vector2i(4, 10)   # 길 끝 공판장 (2x2칸: 4~5, 10~11)
 const POND_TILES := [Vector2i(2, 9), Vector2i(3, 9), Vector2i(2, 10)]  # 집 아래 작은 연못
 const TURTLE_HOME := Vector2i(5, 12)   # 거북 할아버지가 처음 서 있는 곳 (여기서 돌아다녀요)
 
-var total_seconds := 0.0   # 새 게임을 시작한 뒤 흐른 시간(초). 꺼둔 시간도 포함.
+var total_seconds := 0.0   # 세상 시계(초): 기준 시각(GameData.WORLD_EPOCH_UNIX)부터 흐른 현실 시간. 모든 플레이어가 같아요
+var farm_start_day := 0    # 이 농장을 시작한 날 (세상 시계 기준 날짜). "몇 년차"를 셀 때 써요
+var time_offset := 0.0     # 개발용 빨리 감기로 앞당긴 시간(초). 저장하지 않아서 다시 켜면 진짜 시간으로 돌아와요
 var energy := GameData.BASE_MAX_ENERGY
 var energy_timer := 0.0
 var xp := 0
@@ -89,15 +91,18 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	# 현실 시계를 기준으로 시간을 흘려요. 앱이 잠깐 멈췄다 돌아와도(폰 백그라운드) 그만큼 흘러요.
 	var now := Time.get_unix_time_from_system()
-	var real_dt: float = clamp(now - _last_tick_unix, 0.0, GameData.MAX_OFFLINE_SECONDS)
+	var gap: float = maxf(0.0, now - _last_tick_unix)
+	var real_dt: float = minf(gap, GameData.MAX_OFFLINE_SECONDS)  # 작물, 에너지는 최대 7일치만 흘러요
 	_last_tick_unix = now
 	if real_dt > 5.0:
-		_advance(real_dt)  # 꺼둔/멈춘 시간은 빨리 감기 배율을 곱하지 않아요
-		if real_dt >= 60.0:
-			message.emit("자리를 비운 동안 %d일이 지났어요" % int(real_dt / GameData.SECONDS_PER_DAY))
+		_advance(real_dt, world_seconds())  # 꺼둔/멈춘 시간은 빨리 감기 배율을 곱하지 않아요
+		if gap >= 60.0:
+			message.emit("자리를 비운 동안 %d일이 지났어요" % int(gap / GameData.SECONDS_PER_DAY))
 	else:
 		var k := time_scale if GameData.DEV_SPEED_ENABLED else 1.0
-		_advance(real_dt * k)
+		var step := real_dt * k
+		time_offset += step - real_dt  # 배속은 내 기기의 시계만 앞당겨요 (테스트용, 저장 안 함)
+		_advance(step, world_seconds())
 
 	refresh_daily()
 	_autosave_timer += real_dt
@@ -114,9 +119,18 @@ func _notification(what: int) -> void:
 
 # ---------------- 시간 ----------------
 
-func _advance(seconds: float) -> void:
+func world_seconds() -> float:
+	## 지금 세상 시계 (모든 플레이어가 같아요)
+	return maxf(0.0, Time.get_unix_time_from_system() - GameData.WORLD_EPOCH_UNIX + time_offset)
+
+
+func _advance(seconds: float, clock := -1.0) -> void:
+	## seconds 만큼 작물, 에너지, 요리를 흘려요. clock 을 주면 세상 시계를 그 값으로 맞춰요
 	var day_before := day_index()
-	total_seconds += seconds
+	if clock >= 0.0:
+		total_seconds = clock
+	else:
+		total_seconds += seconds
 	if day_index() != day_before:
 		day_changed.emit(day_index())
 
@@ -184,6 +198,7 @@ func date_info() -> Dictionary:
 		"month": month,
 		"day": day_of_year % GameData.DAYS_PER_MONTH + 1,
 		"season": GameData.season_of_month(month),
+		"farm_year": 1 + maxi(0, d - farm_start_day) / 360,  # 내 농장 몇 년차
 	}
 
 
@@ -205,8 +220,6 @@ func weather_of_day(d: int) -> String:
 	var month := ((d + start_offset) % 360) / GameData.DAYS_PER_MONTH + 1
 	var season := GameData.season_of_month(month)
 	var ch: Array = GameData.WEATHER_CHANCE[season]
-	if d == 0:
-		return "sunny"  # 첫날은 맑게
 	if r < ch[0]:
 		return "snow" if season == "winter" else "rain"
 	if r < ch[0] + ch[1]:
@@ -1638,7 +1651,8 @@ func ox_catch_up() -> void:
 # ---------------- 새 게임 ----------------
 
 func new_game() -> void:
-	total_seconds = 0.0
+	total_seconds = world_seconds()
+	farm_start_day = day_index()
 	level = 1
 	xp = 0
 	energy = max_energy()
@@ -1963,6 +1977,7 @@ func save_game() -> void:
 		"version": SAVE_VERSION,
 		"saved_at": Time.get_unix_time_from_system(),
 		"total_seconds": total_seconds,
+		"farm_start_day": farm_start_day,
 		"energy": energy,
 		"energy_timer": energy_timer,
 		"xp": xp,
@@ -2009,7 +2024,14 @@ func load_game() -> bool:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
 	if typeof(data) != TYPE_DICTIONARY or int(data.get("version", 0)) != SAVE_VERSION:
 		return false
-	total_seconds = float(data.total_seconds)
+	# 세상 시계는 저장된 값이 아니라 저장한 순간의 현실 시각으로 맞춰요.
+	# (옛 저장은 사람마다 따로 센 시간이라 버려요. 작물 성장, 꺼둔 시간 반영은 따로 저장돼서 그대로예요)
+	total_seconds = maxf(0.0, float(data.saved_at) - GameData.WORLD_EPOCH_UNIX + time_offset)
+	if data.has("farm_start_day"):
+		farm_start_day = int(data.farm_start_day)
+	else:
+		# 옛 저장: 지금까지 농사지은 날수만큼 거슬러 올라가서 "몇 년차"를 이어 가요
+		farm_start_day = day_index() - int(float(data.total_seconds) / GameData.SECONDS_PER_DAY)
 	energy = int(data.energy)
 	energy_timer = float(data.energy_timer)
 	xp = int(data.xp)

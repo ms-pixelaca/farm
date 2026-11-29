@@ -19,6 +19,9 @@ func _ready() -> void:
 	gs.set_process(false)
 	gs.reset_game()
 	gs.tutorial_over = true  # 안내 덤(첫 수확 순무)이 개수 확인을 흐리지 않게
+	check(gs.day_index() == int(gs.world_seconds() / 60.0) and gs.farm_start_day == gs.day_index(), "새 게임은 모두가 같은 세상 날짜에서 시작")
+	gs.total_seconds = 0.0  # 아래 확인은 세상 시계 0일째(1년 3월 1일)를 기준으로 해요
+	gs.farm_start_day = 0
 	check(gs.tiles.size() == gs.MAP_W * gs.MAP_H, "지도 칸 수")
 	check(gs.energy == 100, "시작 에너지 100")
 	var d = gs.date_info()
@@ -196,10 +199,23 @@ func _ready() -> void:
 	gs.tiles[f3].crop = ""
 	check(gs.load_game() and gs.level == saved_level and gs.tiles[f3].crop == "pumpkin", "저장/불러오기")
 
-	var before: float = gs.total_seconds
+	gs.tiles[f2].moisture = 1000.0
+	el = gs.tiles[f2].elapsed
 	gs._last_tick_unix = Time.get_unix_time_from_system() - 600.0
 	gs._process(0.0)
-	check(absf(gs.total_seconds - before - 600.0) < 2.0, "꺼둔 10분이 반영됨")
+	check(absf(gs.total_seconds - gs.world_seconds()) < 2.0, "켜면 세상 시계(모두 같은 시간)로 맞춰짐")
+	check(gs.tiles[f2].elapsed > el + 1.0, "꺼둔 10분 동안 작물이 자람")
+	check(gs.date_info().farm_year == 1 + (gs.day_index() - gs.farm_start_day) / 360, "몇 년차는 내 농장 시작일 기준")
+
+	# 옛 저장(사람마다 따로 센 시간) 불러오기: 세상 시계로 바꾸고, 지낸 날수는 몇 년차로 이어 가요
+	var old: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(gs.SAVE_PATH))
+	old.erase("farm_start_day")
+	old.total_seconds = 400 * 60.0
+	old.saved_at = Time.get_unix_time_from_system()
+	var fw := FileAccess.open(gs.SAVE_PATH, FileAccess.WRITE)
+	fw.store_string(JSON.stringify(old))
+	fw.close()
+	check(gs.load_game() and absf(gs.total_seconds - gs.world_seconds()) < 2.0 and gs.date_info().farm_year == 2, "옛 저장: 세상 시계로 이어지고 2년차 유지")
 
 	# 확장 땅: 처음엔 잠겨 있고, Lv.4 가 되면 열려요
 	gs.reset_game()
@@ -235,7 +251,6 @@ func _ready() -> void:
 
 	# 날씨
 	gs.reset_game()
-	check(gs.current_weather() == "sunny", "첫날은 맑음")
 	var rain_day := -1
 	var snow_in_summer := false
 	var counts := {}
