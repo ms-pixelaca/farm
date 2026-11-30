@@ -550,7 +550,7 @@ func _process(delta: float) -> void:
 	elif GameState.placing_deco != "":
 		_place_label.text = "%s: 끌거나 눌러서 놓아요 (남은 %d개)" % [GameData.item_name(GameState.placing_deco), GameState.inventory.get(GameState.placing_deco, 0)]
 	elif _place_bar.visible:
-		_place_label.text = "밭: 끌거나 눌러서 놓아요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
+		_place_label.text = "밭: 풀밭을 누르거나 쭉 끌어요 (더 놓을 수 있는 밭 %d칸)" % GameState.fields_left()
 	_update_tile_menu()
 	_update_guide(delta)
 	_update_stick()
@@ -1569,9 +1569,10 @@ func _build_shop_window(root: Control) -> void:
 	var fpage: VBoxContainer = _shop_pages["field"]
 	_shop_section(fpage, "밭은 레벨이 오를수록 더 많이 가질 수 있어요")
 	var buy_field := _shop_row(fpage, "item_field", "field")
-	buy_field.button.text = "받기" if GameData.FIELD_PRICE <= 0 else "%d 코인" % GameData.FIELD_PRICE
+	buy_field.button.text = "놓기" if GameData.FIELD_PRICE <= 0 else "%d 코인" % GameData.FIELD_PRICE
 	buy_field.button.pressed.connect(func():
-		if GameState.buy("field"):
+		# 무료 밭: 한 번 누르면 한도까지 계속 놓을 수 있어요 (가방에 밭이 있으면 그것부터)
+		if GameState.inventory.get("field", 0) > 0 or GameState.buy("field"):
 			_set_shop_open(false)
 			GameState.start_placing_field())
 	var buy_fert := _shop_row(fpage, "item_fertilizer", "fertilizer")
@@ -1743,7 +1744,7 @@ func _shop_button(text: String) -> Button:
 
 func _update_shop() -> void:
 	_shop_rows.coins.text = "코인 %d  " % GameState.coins
-	_shop_rows.field.text = "밭 1칸 (무료)\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
+	_shop_rows.field.text = "밭 (무료, 한 번에 여러 칸)\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
 	_shop_rows.path.text = "흙길 (1칸 %d 코인)\n꾸미기에서 쭉 끌어서 깔고 없애요" % GameData.PATH_PRICE
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameState.fertilizer_amount(), GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
