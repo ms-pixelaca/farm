@@ -2908,7 +2908,7 @@ func can_buy_animal(kind: String, breed := "basic") -> String:
 	if not has_building(info.home):
 		return "%s 을(를) 먼저 지어요" % GameData.BUILDING_NAMES[info.home]
 	if animal_space(kind) <= 0:
-		return "%s 에 자리가 없어요 (%d마리까지)" % [GameData.BUILDING_NAMES[info.home], animal_max(kind)]
+		return "%s에 자리가 없어요 (%d마리까지)" % [GameData.BUILDING_NAMES[info.home], animal_max(kind)]
 	if coins < breed_price(kind, breed):
 		return "코인이 부족해요 (%d 필요)" % breed_price(kind, breed)
 	return ""
@@ -2984,7 +2984,7 @@ func can_breed(mom_id: int, dad_id: int) -> String:
 		if breeding.any(func(b): return int(b.mom) == int(x.id) or int(b.dad) == int(x.id)):
 			return "%s 는 벌써 아기를 기다려요" % x.name
 	if animal_space(m.kind) <= 0:
-		return "%s 에 아기 자리가 없어요. 한 마리를 떠나보내거나 연구로 넓혀요" % GameData.BUILDING_NAMES[GameData.ANIMALS[m.kind].home]
+		return "%s에 아기 자리가 없어요. 한 마리를 떠나보내거나 연구로 넓혀요" % GameData.BUILDING_NAMES[GameData.ANIMALS[m.kind].home]
 	if coins < int(bd.price):
 		return "코인이 부족해요 (%d 필요)" % bd.price
 	return ""

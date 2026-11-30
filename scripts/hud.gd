@@ -347,6 +347,7 @@ func _ready() -> void:
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_theme_font_size_override("font_size", 28)
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.z_index = 100  # 창(짝 고르기, 닭장 등)이 열려 있어도 알림 글이 맨 위에 보이게
 	root.add_child(_toast)
 
 	# ----- 오른쪽: 둥근 버튼들 -----
