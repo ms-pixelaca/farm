@@ -1314,7 +1314,7 @@ func _draw_tractor() -> void:
 	var t: float = GameState.tree_push.t
 	var tree_c := Iso.tile_center(GameState.tree_push.tile) + Vector2(0, 10)
 	var dir := _push_dir()
-	var touch := tree_c + dir * 82.0
+	var touch := tree_c + dir * 95.0
 	var pos := touch
 	var alpha := 1.0
 	var rumble := sin(_time * 50.0) * 1.5
@@ -1332,24 +1332,24 @@ func _draw_tractor() -> void:
 	var face_left := dir.x > 0.0  # 트랙터가 오른쪽에서 오면 왼쪽(나무 쪽)을 봐요
 	pos.y += rumble
 	if _tex.has("tractor"):
-		# 진짜 그림: 480x320 프레임(왼쪽을 봄), 바퀴 아래 가운데가 (240, 296)
+		# 진짜 그림: 480x480 프레임(왼쪽을 봄), 바퀴 아래 가운데가 (240, 470). 연기도 그림에 있어요
 		var tt: Texture2D = _tex.tractor
-		var fr := int(_time * 10.0) % maxi(1, int(tt.get_width() / 480))
+		var fr := int(_time * 8.0) % maxi(1, int(tt.get_width() / 480))
 		draw_set_transform(pos, 0.0, Vector2(1 if face_left else -1, 1))
-		draw_texture_rect_region(tt, Rect2(Vector2(-120, -148), Vector2(240, 160)), Rect2(fr * 480, 0, 480, 320), Color(1, 1, 1, alpha))
+		draw_texture_rect_region(tt, Rect2(Vector2(-120, -235), Vector2(240, 240)), Rect2(fr * 480, 0, 480, 480), Color(1, 1, 1, alpha))
 		draw_set_transform(Vector2.ZERO)
 	else:
 		_draw_tractor_placeholder(pos, face_left, alpha)
-	# 배기구 연기
-	for i in 4:
-		var ph := fmod(_time * 1.6 + i * 0.25, 1.0)
-		var back := 46.0 if face_left else -46.0
-		draw_circle(pos + Vector2(back + (back * 0.3) * ph, -118.0 - ph * 60.0), 7.0 + ph * 10.0, Color(0.9, 0.9, 0.9, (1.0 - ph) * 0.6 * alpha))
+		# 배기구 연기
+		for i in 4:
+			var ph := fmod(_time * 1.6 + i * 0.25, 1.0)
+			var back := 46.0 if face_left else -46.0
+			draw_circle(pos + Vector2(back + (back * 0.3) * ph, -118.0 - ph * 60.0), 7.0 + ph * 10.0, Color(0.9, 0.9, 0.9, (1.0 - ph) * 0.6 * alpha))
 	# 말풍선 글자: 할아버지 "영차~!", 해달 "힘내요, 할아버지!"
 	if t > 0.4 and t < PUSH_FALL + 0.4:
-		_shout(pos + Vector2(0, -190), "영차~ 영차~!", alpha)
+		_shout(pos + Vector2(70, -250), "영차~ 영차~!", alpha)
 	if t > 0.8 and player.cheering():
-		_shout(player.position + Vector2(0, -180 - player.hop), "힘내요, 할아버지!", 1.0)
+		_shout(player.position + Vector2(-70, -180 - player.hop), "힘내요, 할아버지!", 1.0)
 
 
 func _shout(at: Vector2, text: String, alpha: float) -> void:
