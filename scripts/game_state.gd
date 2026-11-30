@@ -429,8 +429,6 @@ func add_xp(amount: int) -> void:
 		var list: Array = GameData.level_unlocks(level)
 		list.pop_back()  # 최대 에너지는 레벨업 창이 따로 보여 줘요
 		var unlock := "새로 열림: " + ", ".join(list)
-		if level >= EXPAND_LEVEL:
-			open_expansion()
 		if not build_by_shop:
 			_unlock_buildings()
 		note_recent("level", "")
@@ -504,7 +502,7 @@ func act_on_tile(p: Vector2i) -> void:
 		open_place.emit(GameData.bkind(t.ground))
 		return
 	if t.ground == "locked":
-		message.emit("구름 너머 새 땅은 Lv.%d 이 되면 열려요" % EXPAND_LEVEL)
+		message.emit("구름 너머 새 땅은 이야기 '%s' 를 시작하면 열려요 (Lv.%d 부터)" % [GameData.STORY[expand_chapter()].title, EXPAND_LEVEL])
 		return
 	if is_deco(t):
 		message.emit("%s 는 '꾸미기'에서 옮기거나 가방에 넣을 수 있어요" % GameData.item_name(t.obstacle))
@@ -1121,6 +1119,8 @@ func current_tip() -> Dictionary:
 				continue  # 아직 안 지은 건물 안내는 지은 다음에
 			if tip.has("research") and not researched(tip.research):
 				continue  # 연구를 마친 뒤에 '사 보게' 안내
+			if tip.id == "expand" and not expansion_open():
+				continue  # 새 땅은 이야기 '숲 너머' 에서 열려요
 			if tip.id == "buy_ox" and ox_owned:
 				tips_done[tip.id] = true
 				continue
@@ -1558,12 +1558,14 @@ func refresh_daily() -> void:
 	quest_bonus_claimed = false
 	quests = []
 	var pool := []
+	var tier := 0 if level < 4 else (1 if level < 7 else 2)
 	for q in GameData.DAILY_QUESTS:
 		if level >= q.level and (not q.has("building") or has_building(q.building)) and (not q.has("animal") or animal_count(q.animal) > 0):
+			if _goal_impossible(str(q.id), 0, int(q.counts[tier])):
+				continue  # 치울 게 없으면 '치우기' 할 일은 안 나와요
 			pool.append(q)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(d)
-	var tier := 0 if level < 4 else (1 if level < 7 else 2)
 	while quests.size() < GameData.DAILY_COUNT and not pool.is_empty():
 		var q: Dictionary = pool.pop_at(rng.randi_range(0, pool.size() - 1))
 		quests.append({"id": q.id, "need": int(q.counts[tier]), "have": 0, "claimed": false})
@@ -1671,7 +1673,44 @@ func story_mark_seen() -> void:
 		return
 	story_seen = true
 	story_have = 0
+	if str(story_current().get("opens", "")) == "east":
+		open_expansion()  # 새 땅은 레벨만으로는 안 열리고, 이야기가 여기까지 와야 열려요 (사용자 2026-11-30)
 	save_game()
+
+
+func expand_chapter() -> int:
+	## 동쪽 새 땅을 여는 이야기 장 번호
+	for i in GameData.STORY.size():
+		if str(GameData.STORY[i].get("opens", "")) == "east":
+			return i
+	return 0
+
+
+func expansion_open() -> bool:
+	return tiles.has(GATE_TILES[0]) and tiles[GATE_TILES[0]].ground != "forest"
+
+
+func obstacles_left() -> int:
+	## 아직 치울 수 있는 잡초, 그루터기, 바위 수 (구름 속 땅은 빼고). 장애물은 다시 생기지 않아요
+	var n := 0
+	for p in tiles:
+		var t = tiles[p]
+		if t.ground != "locked" and GameData.OBSTACLES.has(t.obstacle):
+			n += 1
+	return n
+
+
+func _goal_impossible(goal: String, have: int, need: int) -> bool:
+	## 이미 다 해 버려서 더는 할 수 없는 목표면 true (그러면 다 한 걸로 쳐요, 막히지 않게)
+	match goal:
+		"clear":
+			return have + obstacles_left() < need
+		"research":
+			for r in GameData.RESEARCH:
+				if not research_done.get(r.id, false):
+					return false
+			return true
+	return false
 
 
 func story_progress() -> int:
@@ -1680,6 +1719,8 @@ func story_progress() -> int:
 		return 0
 	if c.goal == "coins":
 		return mini(int(c.need), coins)
+	if story_seen and story_have < int(c.need) and _goal_impossible(str(c.goal), story_have, int(c.need)):
+		return int(c.need)
 	return story_have
 
 
@@ -3559,6 +3600,10 @@ func load_game() -> bool:
 	cooking = {"recipe": str(ck.get("recipe", "")), "left": float(ck.get("left", 0.0))}
 	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.
 	_last_tick_unix = float(data.saved_at)
+	# 이야기가 이미 '숲 너머' 까지 왔는데 땅이 닫혀 있으면 열어 줘요. 이미 열린 땅은 그대로예요
+	var ec := expand_chapter()
+	if not expansion_open() and (story_chapter > ec or (story_chapter == ec and story_seen)):
+		open_expansion()
 	return true
 
 

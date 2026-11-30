@@ -185,7 +185,7 @@ const MAX_LEVEL := 20
 # 밭 수는 FIELD_LIMIT, 최대 에너지는 BASE_MAX_ENERGY + MAX_ENERGY_PER_LEVEL 로 자동으로 계산해요.
 # 그 밖에 따로 열리는 것:
 const FERTILIZER_LEVEL := 2        # 상점에서 비료를 살 수 있어요
-const EXPAND_LEVEL := 4            # 동쪽 숲길 너머 새 땅이 열려요
+const EXPAND_LEVEL := 4            # 이 레벨부터 이야기 '숲 너머' 가 나오고, 그 이야기를 시작하면 동쪽 새 땅이 열려요
 const OX_LEVEL := 5                # 밭 가는 소: 연구소에서 연구하면 수확해서 굳은 밭을 알아서 갈아 줘요
 const LAB_LEVEL := 2               # 연구소가 생겨요
 const OX_TILL_SECONDS := 1.5       # 소가 밭 한 칸을 가는 시간
@@ -235,8 +235,6 @@ static func level_unlocks(lv: int) -> Array:
 			out.append("요리: %s" % RECIPES[id].name)
 	if lv == FERTILIZER_LEVEL:
 		out.append("상점에서 비료 사기")
-	if lv == EXPAND_LEVEL:
-		out.append("동쪽 숲길 너머 새 땅")
 	for kind in BREEDING:
 		if int(BREEDING[kind].level) == lv:
 			out.append("%s 교배 (짝 지어 주기)" % ANIMALS[kind].name)
@@ -830,7 +828,7 @@ const STORY := [
 		"reward": {"coins": 120}, "scene": [
 		["turtle", "닭을 들여 보는 건 어떤가? 매일 조금씩 쌓이는 게 진짜 수익이라네."],
 		["otter:awkward", "배당주 같은 거네요! ...아, 닭한테 그런 말 하면 안 되나."]]},
-	{"level": 4, "title": "숲 너머", "goal": "clear", "need": 10, "goal_text": "잡초, 돌, 그루터기 %d개 치우기",
+	{"level": 4, "title": "숲 너머", "opens": "east", "goal": "clear", "need": 10, "goal_text": "잡초, 돌, 그루터기 %d개 치우기",
 		"reward": {"coins": 150}, "scene": [
 		["otter:happy", "동쪽 숲길이 열렸어요! 땅이 넓어지니 마음도 넓어지는 것 같아요."],
 		["turtle", "새 땅은 손이 많이 간다네. 하나씩 치우다 보면 금방이지."]]},
