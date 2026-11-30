@@ -119,6 +119,8 @@ var _an_id := -1             # 지금 보는 동물 번호
 var _mate_layer: Control     # 짝 고르기 창
 var _mate_box: VBoxContainer
 var _mate_title: Label
+var _mate_id := -1          # 짝 고르기 창의 동물
+var _mate_refresh := 0.0
 var _release_armed := false  # 떠나보내기를 한 번 눌렀나요 (두 번 눌러야 보내요)
 var _edit_bar: PanelContainer   # 꾸미기(건물 옮기기) 막대
 var _root: Control              # 모든 UI 의 뿌리. 폰에서 글씨가 작지 않게 이 층 전체를 _ui_scale 배로 키워요
@@ -548,6 +550,11 @@ func _process(delta: float) -> void:
 			_fill_home()
 	if _animal_layer.visible:
 		_update_animal()
+	if _mate_layer.visible:
+		_mate_refresh -= delta
+		if _mate_refresh <= 0.0:
+			_mate_refresh = 0.25
+			_refresh_mate_rows()  # 남은 시간이 흘러가게 글자만 바꿔요 (누르는 중인 버튼은 그대로)
 	if GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or GameState.placing_building != "":
 		GameState.brush = ""
 	_place_bar.visible = GameState.placing_field or GameState.placing_deco != "" or GameState.brush != "" or GameState.placing_building != ""
@@ -3944,6 +3951,32 @@ func _animal_state_text(a: Dictionary) -> String:
 	return "%s 만드는 중 %d:%02d" % [product, left / 60, left % 60]
 
 
+func _animal_row_text(a: Dictionary) -> String:
+	var state_col := "#3c9a2e" if a.state == "ready" else ("#d0702a" if a.state == "hungry" else "#7a6a5a")
+	return "[color=#%s]%s[/color] · %s\n[color=%s]%s[/color]" % [GameData.GENDER_COLORS[a.gender].to_html(false), GameState.gender_name(a),
+			GameData.PERSONALITIES[a.personality].name, state_col, _animal_state_text(a)]
+
+
+func _refresh_mate_rows() -> void:
+	## 짝 고르기 창: 동물 줄의 상태(만드는 중 3:48 같은 남은 시간)와 짝짓기 버튼을 그 자리에서 고쳐요
+	for line in _mate_box.get_children():
+		if line.get_child_count() < 2 or not line.get_child(0).has_meta("sub"):
+			continue
+		var row: Button = line.get_child(0)
+		var b := GameState.animal_by_id(int(row.get_meta("id")))
+		if b.is_empty():
+			continue
+		var t := _animal_row_text(b)
+		var sub: RichTextLabel = row.get_meta("sub")
+		if sub.text != t:
+			sub.text = t
+		var why := GameState.can_breed(_mate_id, int(b.id))
+		var col: VBoxContainer = line.get_child(1)
+		col.get_child(1).modulate.a = 1.0 if why == "" else 0.5
+		if col.get_child_count() > 2:
+			col.get_child(2).text = why
+
+
 func _animal_row(a: Dictionary) -> Button:
 	## 닭장/축사 창의 한 줄: 그림, 이름, 성별·성격, 상태
 	var b := Button.new()
@@ -3981,9 +4014,9 @@ func _animal_row(a: Dictionary) -> Button:
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub.add_theme_font_size_override("normal_font_size", 17)
 	sub.add_theme_color_override("default_color", Color(0.45, 0.33, 0.25))
-	var state_col := "#3c9a2e" if a.state == "ready" else ("#d0702a" if a.state == "hungry" else "#7a6a5a")
-	sub.text = "[color=#%s]%s[/color] · %s\n[color=%s]%s[/color]" % [GameData.GENDER_COLORS[a.gender].to_html(false), GameState.gender_name(a),
-			GameData.PERSONALITIES[a.personality].name, state_col, _animal_state_text(a)]
+	sub.text = _animal_row_text(a)
+	b.set_meta("sub", sub)
+	b.set_meta("id", int(a.id))
 	col.add_child(sub)
 	var id := int(a.id)
 	b.pressed.connect(func():
@@ -4190,7 +4223,10 @@ func _open_mate(id: int) -> void:
 	if a.state == "baby":
 		GameState.message.emit("%s 는 아직 아기예요" % a.name)
 		return
+	_mate_id = id
+	_mate_refresh = 0.5
 	for c in _mate_box.get_children():
+		_mate_box.remove_child(c)
 		c.queue_free()
 	var bd: Dictionary = GameData.BREEDING[a.kind]
 	_mate_title.text = "%s 의 짝 고르기" % a.name
@@ -4229,11 +4265,10 @@ func _open_mate(id: int) -> void:
 				_animal_layer.visible = false)
 		row.pressed.connect(func(): go.emit_signal("pressed"))
 		col.add_child(go)
-		if why != "":
-			var wl := _ink_label(why, 16)
-			wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			wl.custom_minimum_size.x = 220
-			col.add_child(wl)
+		var wl := _ink_label(why, 16)
+		wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		wl.custom_minimum_size.x = 220
+		col.add_child(wl)
 	if n == 0:
 		_mate_box.add_child(_label("짝이 될 %s 이(가) 없어요. 상점에서 %s 을(를) 데려와요." % [GameData.GENDER_NAMES[a.kind][other], GameData.GENDER_NAMES[a.kind][other]]))
 	_mate_layer.visible = true
