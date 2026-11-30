@@ -46,6 +46,7 @@ var test_weather := ""        # 자동 점검에서만: 날씨를 고정해요
 var grades := {}             # 작물 등급별 개수: {작물: [하, 중, 상]}. grade_counts() 로 읽어요
 var last_harvest_grade := 1
 var brush := ""             # 한 번에 여러 칸: 고른 행동 ("plant:turnip", "water", "till", "fertilize"). 밭을 누르거나 쭉 끌면 해달이 차례로 해요
+var seed_preview := ""      # 씨앗 정보 카드를 보는 중인 작물 (뿌릴 수 있는 밭을 반짝여요, 저장 안 해요)
 var placing_deco := ""      # 가방의 꾸미기 물건을 풀밭에 놓는 중 ("deco_fence" 등)
 var moving_deco := Vector2i(-1, -1)  # 꾸미기에서 고른 장식이 있는 칸
 var path_mode := ""         # 꾸미기: "lay" 흙길 깔기, "remove" 길 없애기 (누르거나 쭉 끌어요)

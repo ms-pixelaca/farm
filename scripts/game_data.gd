@@ -658,20 +658,33 @@ static func crop_months_text(id: String) -> String:
 	return ", ".join(parts)
 
 
-static func water_short(id: String) -> String:
-	## 씨앗 칸에 쓰는 짧은 물 성향
+static func water_feel(id: String) -> String:
+	## 씨앗 카드에 쓰는 쉬운 물 성향 ("물을 싫어해요 (장마에 약해요)")
 	var w: String = CROPS[id].water
+	var t: String
 	if w.begins_with("easy"):
-		return "아무래도"
-	if w.begins_with("dryish"):
-		return "약간 건조"
-	if w.begins_with("dry"):
-		return "건조"
-	if w.begins_with("wet"):
-		return "촉촉"
-	if w == "paddy":
-		return "흠뻑"
-	return "보통"
+		t = "물은 많아도 적어도 괜찮아요" if w == "easy" else "물은 보통이 좋아요"
+	elif w.begins_with("dryish"):
+		t = "물을 조금 싫어해요"
+	elif w.begins_with("dry"):
+		t = "물을 싫어해요"
+	elif w.begins_with("wet"):
+		t = "물을 좋아해요"
+	elif w == "paddy":
+		t = "물을 아주 좋아해요"
+	else:
+		t = "물은 보통이 좋아요"
+	var name: String = WATER_TYPES[w][3]
+	var k := name.find("(")
+	if k >= 0:
+		t += " " + name.substr(k)
+	return t
+
+
+static func grow_days_text(id: String) -> String:
+	## 현실 1분 = 게임 1일
+	var d: float = CROPS[id].grow_seconds / 60.0
+	return "%d일" % int(round(d)) if absf(d - round(d)) < 0.01 else "%.1f일" % d
 
 
 static func season_of_month(month: int) -> String:

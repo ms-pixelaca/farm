@@ -470,7 +470,14 @@ func _draw() -> void:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
 			elif GameState.moving_deco.x >= 0 and GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 1100.0:
 				_draw_diamond(p, Color(1, 1, 0.85, 0.15), true)
-	if GameState.brush != "" and not GameState.edit_mode:
+	if GameState.seed_preview != "" and not GameState.edit_mode:
+		# 씨앗을 고르는 중: 뿌릴 수 있는 밭을 초록 테두리로 반짝반짝
+		var sg := 0.55 + 0.35 * sin(_time * 5.0)
+		for p in GameState.tiles:
+			if _on_screen(p, view) and GameState.brush_ok(p, "plant:" + GameState.seed_preview):
+				_draw_diamond(p, Color(0.6, 1.0, 0.4, 0.3 + 0.1 * sin(_time * 4.0)), true)
+				_draw_diamond(p, Color(0.7, 1.0, 0.35, sg), false, 7.0)
+	elif GameState.brush != "" and not GameState.edit_mode:
 		# 한 번에 여러 칸: 할 수 있는 칸은 살짝 밝게, 줄 선 칸은 노란 테두리
 		for p in GameState.tiles:
 			if GameState.tiles[p].ground == "soil" and _on_screen(p, view):
@@ -870,23 +877,9 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 			"dry0":
 				# 바싹 말라 멈춤: 물방울
 				draw_texture_rect(_tex.drop, Rect2(c + Vector2(-16, -66 + bob), Vector2(32, 38)), false)
-			"dry", "wet":
-				# 조금 마름 / 너무 젖음: 작은 수분 막대 (초록 칸 = 좋아하는 범위, 물색 = 지금 수분)
-				_draw_moist_gauge(c + Vector2(0, -60 + bob), t)
-
-
-func _draw_moist_gauge(c: Vector2, t: Dictionary) -> void:
-	var w := GameState.water_type(t.crop)
-	var r := Rect2(c - Vector2(30, 7), Vector2(60, 14))
-	draw_rect(r.grow(3), Color("#7a4c30"))
-	draw_rect(r, Color(1, 0.97, 0.9))
-	draw_rect(Rect2(r.position.x + r.size.x * w[0] / 100.0, r.position.y, r.size.x * (w[1] - w[0]) / 100.0, r.size.y), Color(0.45, 0.8, 0.35, 0.55))
-	var wet: bool = GameState.moisture_state(t) == "wet"
-	draw_rect(Rect2(r.position, Vector2(r.size.x * t.moisture / 100.0, r.size.y * 0.5 + 1)).grow_individual(0, -3, 0, 0),
-			Color("#3a78d8") if wet else Color("#e0902a"))
-	# 지금 수분 위치 표시
-	var x: float = r.position.x + r.size.x * t.moisture / 100.0
-	draw_line(Vector2(x, r.position.y - 4), Vector2(x, r.end.y + 4), Color("#3a68c8") if wet else Color("#d06010"), 3.0)
+			"dry":
+				# 조금 마름: 작고 흐린 물방울 (자세한 상태는 작물을 누르면 나와요)
+				draw_texture_rect(_tex.drop, Rect2(c + Vector2(-11, -58 + bob), Vector2(22, 26)), false, Color(1, 1, 1, 0.7))
 
 
 func _draw_kitchen(c: Vector2) -> void:
