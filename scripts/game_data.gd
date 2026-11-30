@@ -849,7 +849,7 @@ const STORY := [
 		["owl", "마지막 연구 과제를 주지. 이 농장을 마을에서 가장 풍요롭게 만들어 보게, 부엉."]]},
 ]
 const STORY_DONE_TEXT := "바다와 육지를 잇는 다리가 놓였어요! 해달의 인생 2막은 계속돼요. 앞으로도 즐거운 농장 생활!"
-const SPEAKER_NAMES := {"otter": "해달", "chef": "펠 셰프", "turtle": "거북 할아버지", "seagull": "갈매기의 편지", "raccoon": "너구리 상인",
+const SPEAKER_NAMES := {"otter": "해달", "chef": "펠 셰프", "turtle": "거북 할아버지", "seagull": "갈매기", "raccoon": "너구리 상인",
 		"owl": "부엉이 박사", "beaver": "비버 목수", "squirrel": "다람쥐 꼬마"}
 const RACCOON_TALK := [
 	"헤헤, 좋은 물건 있어요! 도시에서 막 떼 온 거라니까요.",
