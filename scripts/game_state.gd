@@ -53,6 +53,7 @@ var path_mode := ""         # 꾸미기: "lay" 흙길 깔기, "remove" 길 없�
 var edit_mode := false       # 꾸미기: 건물을 눌러서 옮기거나 방향을 바꿔요
 var moving_building := ""    # 꾸미기에서 고른 건물 ("kitchen", "market", "coop", "barn")
 var placing_building := ""   # 상점에서 고른 건물을 지을 풀밭을 고르는 중 (코인은 지을 때 내요)
+var placing_at := Vector2i(-1, -1)  # 지을 건물 미리보기 자리 (2x2 맨 위 칸). 끌어서 옮기고 '여기에 짓기'
 var build_by_shop := true    # 새 방식: 건물은 상점에서 사서 지어요. 옛 저장은 false (레벨이 되면 저절로 생기던 방식 그대로)
 var owl_met := false         # 연구소에서 부엉이 박사와 첫인사를 했는지
 var building_flip := {}      # 건물별 좌우 반전 (true 면 왼쪽을 봐요)
@@ -1119,7 +1120,7 @@ func tip_target() -> Vector2i:
 func tutorial_target() -> Vector2i:
 	## 안내 화살표가 가리킬 칸. 없으면 (-1, -1)
 	if placing_building != "":
-		return building_spot(placing_building)  # 지을 자리 추천
+		return placing_at if placing_at.x >= 0 else building_spot(placing_building)  # 지을 건물 미리보기
 	var step := tutorial_step()
 	if step.is_empty():
 		return tip_target()
@@ -2503,9 +2504,11 @@ const BUILDING_HOME := {
 }
 
 
-func building_spot(kind: String) -> Vector2i:
+func building_spot(kind: String, near := Vector2i(-1, -1)) -> Vector2i:
 	## 이 건물을 지을 추천 자리 (2x2 의 맨 위 칸). 없으면 (-1, -1)
-	var near: Vector2i = BUILDING_HOME[kind]
+	## near 를 주면 그 칸(예: 화면 가운데)에서 가장 가까운 자리
+	if near.x < 0:
+		near = BUILDING_HOME[kind]
 	if can_place_building(near):
 		return near
 	var best := Vector2i(-1, -1)
@@ -2543,12 +2546,13 @@ func start_placing_building(kind: String) -> bool:
 	brush = ""
 	edit_mode = false
 	placing_building = kind
-	message.emit("%s 을(를) 지을 풀밭을 눌러요 (화살표 자리를 추천해요)" % GameData.BUILDING_NAMES[kind])
+	placing_at = Vector2i(-1, -1)  # 화면(farm.gd)이 화면 가운데 가까운 빈자리에 미리보기를 띄워요
+	message.emit("%s 을(를) 끌어서 자리를 고르고 '여기에 짓기'를 눌러요" % GameData.BUILDING_NAMES[kind])
 	return true
 
 
-func place_building(p: Vector2i) -> bool:
-	## 누른 칸 둘레에 2x2 풀밭이 비어 있으면 지어요
+func place_building(p: Vector2i, exact := false) -> bool:
+	## 누른 칸 둘레에 2x2 풀밭이 비어 있으면 지어요 (exact: p 를 맨 위 칸으로 딱 그 자리에)
 	var kind := placing_building
 	if kind == "":
 		return false
@@ -2560,6 +2564,12 @@ func place_building(p: Vector2i) -> bool:
 		return false
 	var at := Vector2i(-999, -999)
 	var spot := building_spot(kind)
+	if exact:
+		spot = p if can_place_building(p) else Vector2i(-1, -1)
+		if spot.x < 0:
+			Sfx.play("nope")
+			message.emit("여기엔 못 지어요. 빈 풀밭 2x2칸으로 끌어 주세요 (다른 건물과는 한 칸 띄워요)")
+			return false
 	if spot.x >= 0 and p in building_cells(spot):
 		at = spot  # 추천 자리(초록 칸) 어디를 눌러도 그 자리에
 	for off in ([] if at.x != -999 else [Vector2i(0, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1)]):
@@ -2573,6 +2583,7 @@ func place_building(p: Vector2i) -> bool:
 	coins -= int(GameData.BUILDING_INFO[kind].price)
 	_set_building(kind, at)
 	placing_building = ""
+	placing_at = Vector2i(-1, -1)
 	Sfx.play("buy")
 	for q in building_cells(at):
 		tile_event.emit(q, "place", "")

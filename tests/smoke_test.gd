@@ -292,6 +292,8 @@ func _ready() -> void:
 	var kspot: Vector2i = gs.tutorial_target()
 	check(kspot == gs.KITCHEN_TILE, "추천 자리는 집 앞")
 	check(not gs.place_building(gs.FIELD_RECT.position), "밭 위에는 못 지음")
+	check(not gs.place_building(gs.FIELD_RECT.position, true) and gs.placing_building == "kitchen", "미리보기가 밭 위면 '여기에 짓기' 안 됨")
+	check(gs.building_spot("kitchen", kspot + Vector2i(3, 0)).x >= 0, "화면 가운데 가까운 빈자리 찾기")
 	check(gs.place_building(kspot + Vector2i(1, 1)) and gs.building_tile("kitchen") == kspot, "누른 칸 둘레 2x2 에 지음")
 	check(gs.coins == c1 - gs.GameData.BUILDING_INFO.kitchen.price and gs.placing_building == "", "부엌 값 냄")
 	check(gs.tutorial_step().id == "cook" and gs.inventory.get("turnip", 0) == 1, "안내 5단계: 요리, 할아버지가 순무 1개")

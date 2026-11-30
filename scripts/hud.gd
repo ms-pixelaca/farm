@@ -84,6 +84,7 @@ var _guide: Control
 var _guide_text: Label
 var _guide_done_time := 0.0
 var _place_done: Button      # 놓기 막대의 '다 했어요/그만두기' 버튼
+var _place_build: Button     # 놓기 막대의 '여기에 짓기' 버튼 (상점에서 산 건물)
 var _guide_ok := ""          # 지금 안내가 "알겠네" 로 넘기는 단계면 그 id
 var _guide_pulse: Control    # 안내 중 반짝이는 화면 버튼
 var _guide_skip: Button
@@ -551,9 +552,12 @@ func _process(delta: float) -> void:
 		GameState.brush = ""
 	_place_bar.visible = GameState.placing_field or GameState.placing_deco != "" or GameState.brush != "" or GameState.placing_building != ""
 	_place_done.text = "그만두기" if GameState.placing_building != "" else "다 했어요"
+	_place_build.visible = GameState.placing_building != ""
 	if GameState.placing_building != "":
-		_place_label.text = "%s: 지을 풀밭을 누르거나 끌어요 (%d 코인)" % [GameData.BUILDING_NAMES[GameState.placing_building],
-				GameData.BUILDING_INFO[GameState.placing_building].price]
+		var ok := GameState.can_place_building(GameState.placing_at)
+		_place_build.disabled = not ok
+		_place_label.text = "%s: 끌어서 자리를 골라요 (%d 코인)" % [GameData.BUILDING_NAMES[GameState.placing_building],
+				GameData.BUILDING_INFO[GameState.placing_building].price] if ok else "여기엔 못 지어요. 빈 풀밭으로 끌어 주세요"
 	elif GameState.brush != "":
 		_place_label.text = "%s: 다른 밭을 누르거나 쭉 끌어요" % GameState.brush_name(GameState.brush)
 	elif GameState.placing_deco != "":
@@ -562,6 +566,19 @@ func _process(delta: float) -> void:
 		_place_label.text = "밭: 풀밭을 누르거나 쭉 끌어요 (더 놓을 수 있는 밭 %d칸)" % GameState.fields_left()
 	_update_tile_menu()
 	_update_guide(delta)
+	if _place_bar.visible:
+		# 왼쪽 아래 할아버지 안내 상자와 겹치면 그 위로 올려요 (놓기 막대의 부모 좌표로 계산)
+		var inv: Transform2D = _place_bar.get_parent().get_global_transform().affine_inverse()
+		var ph: float = (_place_bar.get_parent() as Control).size.y
+		var h := _place_bar.size.y
+		var lift := 20.0
+		if _guide.visible:
+			var gr: Rect2 = inv * _guide.get_global_rect()
+			var bx := _place_bar.position.x
+			if gr.position.x < bx + _place_bar.size.x and bx < gr.end.x and gr.end.y > ph - 20.0 - h:
+				lift = ph - gr.position.y + 12.0
+		_place_bar.offset_bottom = -lift
+		_place_bar.offset_top = -lift - h
 	_update_stick()
 	_fit_windows()
 	var turtle = get_node_or_null("../Turtle")
@@ -2847,7 +2864,7 @@ func _update_guide(delta: float) -> void:
 	elif step.id == "eat" and GameState.energy >= GameState.max_energy():
 		text += "\n(에너지가 가득하면 못 먹어요. 일을 좀 하고 와요)"
 	elif step.id == "build" and GameState.placing_building != "":
-		text = "좋아! 이제 화살표가 가리키는 풀밭을 눌러 부엌을 짓게. 다른 빈 풀밭을 눌러도 된다네."
+		text = "좋아! 부엌을 손가락으로 끌어서 마음에 드는 풀밭에 놓고, '여기에 짓기'를 누르게."
 	elif step.id == "cook_slow" and GameState.cooking.recipe == "" and GameState.inventory.get("turnip", 0) < 2:
 		text += "\n(순무가 2개 필요해요. 모자라면 밭에서 더 키워요)"
 	elif step.id == "collect" and GameState.cooking.recipe != "" and GameState.cooking.left > 0.0:
@@ -4249,6 +4266,13 @@ func _build_place_bar(root: Control) -> void:
 		GameState.placing_building = ""
 		GameState.placing_deco = "")
 	row.add_child(done)
+	var build := _shop_button("여기에 짓기")
+	build.custom_minimum_size.x = 170
+	_place_build = build
+	build.pressed.connect(func():
+		GameState.place_building(GameState.placing_at, true))
+	build.visible = false
+	row.add_child(build)
 	# 오른쪽 아래 (가방 버튼 왼쪽): 왼쪽 아래 거북 할아버지 안내 상자와 안 겹치게
 	_place_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_place_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN

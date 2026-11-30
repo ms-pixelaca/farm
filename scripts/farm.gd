@@ -100,6 +100,12 @@ func _process(delta: float) -> void:
 	for f in _fx:
 		f.t += delta
 	_fx = _fx.filter(func(f): return f.t < 1.2)
+	if GameState.placing_building != "" and GameState.placing_at.x < 0:
+		# 상점에서 건물을 고르면 바로 화면 가운데(가까운 빈 풀밭)에 미리보기를 띄워요
+		var mid := Iso.to_grid(_world(get_viewport().get_visible_rect().size * 0.5))
+		var near := Iso.tile_of(mid - Vector2(0.5, 0.5))
+		var spot := GameState.building_spot(GameState.placing_building, near)
+		GameState.placing_at = spot if spot.x >= 0 else near
 	queue_redraw()
 
 
@@ -121,6 +127,7 @@ const BUILDING_SCALE := {"kitchen": 0.85, "market": 0.85, "coop": 0.95, "barn": 
 var drag_tile := Vector2i(-1, -1)   # 지금 손가락 아래 칸
 var drag_ok := false
 var _last_brush := Vector2.ZERO  # 쭉 끌기: 지난번 손가락 위치 (월드)
+var _ghost_grab := Vector2.ZERO  # 지을 건물 미리보기를 잡은 곳 (건물 가운데에서 떨어진 격자 거리)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -187,8 +194,12 @@ func _start_drag() -> void:
 			and GameState.placing_deco == "" and not GameState.placing_field and GameState.placing_building == "":
 		drag_obj = "harvest"  # 다 자란 작물에서 끌기 시작하면 지나가는 다 자란 작물을 모두 수확
 	elif GameState.placing_building != "":
-		drag_obj = GameState.placing_building  # 상점에서 산 건물: 끌어서 자리를 고르고 놓으면 지어요
-		_drag_off = Vector2i.ZERO
+		drag_obj = GameState.placing_building  # 상점에서 산 건물: 미리보기를 끌어서 자리를 골라요 (짓기는 '여기에 짓기')
+		var a := GameState.placing_at
+		var g0 := Iso.to_grid(_world(_press_pos))
+		_ghost_grab = Vector2.ZERO
+		if a.x >= 0 and t0 in GameState.building_cells(a):
+			_ghost_grab = g0 - (Vector2(a) + Vector2(1, 1))  # 잡은 자리 그대로 따라와요
 	elif GameState.placing_deco != "":
 		drag_obj = GameState.placing_deco
 	elif GameState.placing_field:
@@ -245,7 +256,11 @@ func _update_drag(mouse: Vector2) -> void:
 		player.drag_goal = Iso.to_grid(mouse)
 		return
 	drag_tile = Iso.tile_of(Iso.to_grid(mouse))
-	if drag_obj in GameData.BUILDINGS:
+	if GameState.placing_building != "":
+		# 건물 가운데가 손가락 아래로 따라와요
+		drag_tile = Iso.tile_of(Iso.to_grid(mouse) - _ghost_grab - Vector2(0.5, 0.5))
+		GameState.placing_at = drag_tile
+	elif drag_obj in GameData.BUILDINGS:
 		drag_tile -= _drag_off
 	if drag_obj == "field":
 		drag_ok = GameState.can_place_field(drag_tile)
@@ -265,7 +280,7 @@ func _end_drag() -> void:
 	if obj == "field":
 		GameState.place_field(drag_tile)
 	elif GameState.placing_building != "":
-		GameState.place_building(drag_tile)
+		pass  # 놓은 자리에 미리보기가 남아요. '여기에 짓기'를 눌러야 지어요
 	elif GameState.placing_deco != "":
 		GameState.place_deco(drag_tile)
 	elif obj in GameData.BUILDINGS:
@@ -277,6 +292,14 @@ func _end_drag() -> void:
 
 func _draw_drag_ghost() -> void:
 	## 끄는 물건을 손가락 아래 칸에 반투명하게 그려요. 못 놓는 곳이면 빨갛게
+	if GameState.placing_building != "" and GameState.placing_at.x >= 0:
+		# 상점에서 산 건물: 끄는 동안이 아니어도 늘 미리보기가 보여요
+		var kind := GameState.placing_building
+		var keep := drag_obj
+		drag_obj = kind
+		_draw_ghost_at(GameState.placing_at, GameState.can_place_building(GameState.placing_at, kind))
+		drag_obj = keep
+		return
 	if _dragging and drag_obj != "" and not drag_obj in PAINT_OBJS:
 		_draw_ghost_at(drag_tile, drag_ok and GameState.get_tile(drag_tile) != null)
 
@@ -385,7 +408,13 @@ func _tap(mouse: Vector2) -> void:
 			GameState.move_deco(GameState.moving_deco, tile)
 		return
 	if GameState.placing_building != "":
-		GameState.place_building(tile)  # 상점에서 산 건물: 누른 풀밭에 지어요
+		# 상점에서 산 건물: 미리보기를 누르면 그 자리에 짓고, 다른 곳을 누르면 미리보기가 그리로 옮겨 가요
+		var a := GameState.placing_at
+		if a.x >= 0 and tile in GameState.building_cells(a):
+			GameState.place_building(a, true)
+		else:
+			GameState.placing_at = Iso.tile_of(Iso.to_grid(mouse) - Vector2(0.5, 0.5))
+			Sfx.play("click", -8.0)
 		return
 	if GameState.placing_deco != "":
 		GameState.place_deco(tile)  # 장식 놓는 중: 누른 풀밭에 바로 놓아요
@@ -498,13 +527,9 @@ func _draw() -> void:
 			_draw_diamond(q[0], Color(1, 0.85, 0.3, 0.45), true)
 	if GameState.placing_building != "":
 		# 건물을 지을 수 있는 2x2 자리는 살짝 밝게, 추천 자리는 반짝반짝
-		var spot := GameState.building_spot(GameState.placing_building)
 		for p in GameState.tiles:
 			if _on_screen(p, view) and GameState.can_place_building(p):
 				_draw_diamond(p, Color(1, 1, 0.85, 0.14), true)
-		if spot.x >= 0:
-			for q in GameState.building_cells(spot):
-				_draw_diamond(q, Color(0.5, 1.0, 0.5, 0.3 + 0.15 * sin(_time * 5.0)), true)
 	if GameState.placing_field or GameState.placing_deco != "":
 		for p in GameState.tiles:
 			if GameState.can_place_field(p) and Iso.tile_center(p).distance_to(player.position) < 900.0:
