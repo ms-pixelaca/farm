@@ -31,7 +31,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle", "chef_idle", "chef_talk", "beaver_idle", "squirrel_idle"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle", "chef_idle", "chef_talk", "beaver_idle", "squirrel_idle", "beaver_talk", "squirrel_talk"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	for id in GameData.all_decos():
 		_tex[id] = load("res://assets/art/%s.png" % id)
@@ -1014,11 +1014,12 @@ func _draw_raccoon() -> void:
 
 
 func _draw_neighbor(who: String) -> void:
-	## 비버 목수, 다람쥐 꼬마 (그림: beaver_idle.png, squirrel_idle.png, 320 프레임)
+	## 비버 목수, 다람쥐 꼬마 (그림: beaver_idle/talk.png, squirrel_idle/talk.png, 320 프레임). 대화 중이면 talk 그림
 	var tile: Vector2i = GameState.beaver_tile() if who == "beaver" else GameState.squirrel_tile()
 	var c := Iso.tile_center(tile)
-	var tex: Texture2D = _tex[who + "_idle"]
-	var frame := int(_time * 1.5) % maxi(1, int(tex.get_width() / 320))
+	var talking: bool = GameState.talking_npc == who
+	var tex: Texture2D = _tex[who + ("_talk" if talking else "_idle")]
+	var frame := int(_time * (4.0 if talking else 1.5)) % maxi(1, int(tex.get_width() / 320))
 	var hop := absf(sin(_time * 5.0)) * 6.0 if who == "squirrel" and GameState.talking_npc != "squirrel" and fmod(_time, 4.0) < 1.0 else 0.0
 	var sz := 160.0 if who == "beaver" else 130.0
 	draw_texture_rect_region(tex, Rect2(c + Vector2(-sz * 0.5, -sz * 0.925 - hop), Vector2(sz, sz)), Rect2(frame * 320, 0, 320, 320))
