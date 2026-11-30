@@ -157,10 +157,11 @@ func _advance(seconds: float, clock := -1.0) -> void:
 		energy_timer = 0.0
 	else:
 		energy_timer += seconds
-		var gained := int(energy_timer / GameData.ENERGY_REGEN_SECONDS)
+		var per := energy_regen_seconds()
+		var gained := int(energy_timer / per)
 		if gained > 0:
 			energy = min(max_e, energy + gained)
-			energy_timer -= gained * GameData.ENERGY_REGEN_SECONDS
+			energy_timer -= gained * per
 
 	if cooking.recipe != "":
 		cooking.left = max(0.0, cooking.left - seconds)
@@ -183,7 +184,7 @@ func _advance(seconds: float, clock := -1.0) -> void:
 	if seconds >= 10.0:
 		ox_catch_up()
 
-	# 작물 성장: 온도, 흙 수분, 영양분이 알맞을수록 빨리 자라요. 흙이 바싹 마르면 멈춰요.
+	# 작물 성장: 정해진 시간이면 꼭 다 자라요. 온도, 흙 수분, 영양분이 좋았던 비율로 등급이 정해져요.
 	# 날짜가 바뀌면 날씨와 기온도 바뀌니까 (오래 꺼 둔 뒤에도) 하루씩 잘라서 흘려요.
 	# [임시 결정] 다 자란 작물은 시들지 않고 수확할 때까지 기다려요.
 	_grow_fields(total_seconds - seconds, seconds)
@@ -209,13 +210,6 @@ func _grow_fields(start: float, seconds: float) -> void:
 				continue
 			var grow: float = GameData.CROPS[t.crop].grow_seconds
 			var sp := growth_speed(t, temp)
-			if sp <= 0.0 and rate < 0.0:
-				continue
-			if sp <= 0.0 and m0 <= 0.0:
-				# 바싹 말랐다가 비로 젖기 시작: 젖은 뒤부터 자라요
-				var wet_from := minf(step, 0.01)
-				sp = growth_speed(t, temp)
-				step = step - wet_from
 			t.elapsed = minf(grow, t.elapsed + step * sp)
 			t.grown = float(t.get("grown", 0.0)) + step
 			if condition_good(t, temp):
@@ -359,30 +353,12 @@ func condition_good(t: Dictionary, temp := 999) -> bool:
 	return temp_ok(t.crop, temp) and moisture_state(t) == "ok" and t.nutrient >= GameData.NUTRIENT_GOOD
 
 
-func growth_speed(t: Dictionary, temp := 999) -> float:
-	## 1.0 = 보통 속도. 온도, 흙 수분, 영양분에 따라 느려져요. 바싹 마르면 0
-	if temp == 999:
-		temp = temperature()
-	var speed := 1.0
-	if t.crop != "":
-		if not temp_ok(t.crop, temp):
-			var r: Array = GameData.CROPS[t.crop].temp
-			var off: int = maxi(r[0] - temp, temp - r[1])
-			speed *= GameData.TEMP_NEAR_SPEED if off <= GameData.TEMP_NEAR else GameData.TEMP_FAR_SPEED
-		match moisture_state(t):
-			"dry0":
-				return 0.0
-			"dry":
-				speed *= GameData.DRY_SPEED
-			"wet":
-				speed *= float(water_type(t.crop)[2])
-	if t.nutrient < GameData.NUTRIENT_LOW:
-		speed *= GameData.NUTRIENT_LOW_SPEED
-	elif t.nutrient < GameData.NUTRIENT_GOOD:
-		speed *= GameData.NUTRIENT_MID_SPEED
-	if not tutorial_over:
-		speed *= GameData.TUTORIAL_GROW_SPEED  # 처음 안내 중: 요리를 배우는 동안 순무가 다 자라게
-	return speed
+func growth_speed(t: Dictionary, _temp := 999) -> float:
+	## 작물은 조건과 상관없이 정해진 시간이면 꼭 다 자라요 (사용자 결정 2026-11-30).
+	## 온도, 물, 영양분을 잘 챙기면 등급(상/중/하)이 좋아지고, 못 챙기면 하 등급이 돼요.
+	if t.crop != "" and not tutorial_over:
+		return GameData.TUTORIAL_GROW_SPEED  # 처음 안내 중: 요리를 배우는 동안 순무가 다 자라게
+	return 1.0
 
 
 func good_ratio(t: Dictionary) -> float:
@@ -402,7 +378,7 @@ func water_need(t: Dictionary) -> bool:
 
 
 func time_left(t: Dictionary) -> float:
-	## 지금 조건 그대로라면 다 자랄 때까지 남은 현실 시간(초). 물이 마르는 건 빼고 계산해요
+	## 다 자랄 때까지 남은 현실 시간(초)
 	if t.crop == "":
 		return 0.0
 	return (GameData.CROPS[t.crop].grow_seconds - t.elapsed) / growth_speed(t)
@@ -412,6 +388,11 @@ func time_left(t: Dictionary) -> float:
 
 func max_energy() -> int:
 	return GameData.BASE_MAX_ENERGY + (level - 1) * GameData.MAX_ENERGY_PER_LEVEL + (30 if researched("otter_stamina") else 0)
+
+
+func energy_regen_seconds() -> float:
+	## 에너지 1 이 차는 데 걸리는 현실 시간(초). 최대치가 클수록 빨라서 늘 약 40분이면 꽉 차요
+	return GameData.ENERGY_FULL_SECONDS / float(max_energy())
 
 
 func try_spend(cost: int) -> bool:

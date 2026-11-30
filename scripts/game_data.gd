@@ -20,7 +20,7 @@ const MAX_OFFLINE_SECONDS := 60.0 * 60.0 * 24.0 * 7.0  # [임시] 앱을 꺼둔 
 # ---------- 에너지 ----------
 const BASE_MAX_ENERGY := 100
 const MAX_ENERGY_PER_LEVEL := 10   # [임시] 레벨이 오를 때마다 최대치 +10
-const ENERGY_REGEN_SECONDS := 30.0 # [임시] 현실 30초마다 에너지 1 충전
+const ENERGY_FULL_SECONDS := 2400.0 # 빈 에너지가 꽉 차는 데 약 40분 (어느 레벨이든 같아요, 사용자 결정 2026-11-30)
 const WATER_COST := 1              # [임시] 물 주기
 const TILL_COST := 2               # [임시] 밭 갈기
 const HARVEST_COST := 1            # [임시] 수확
@@ -33,7 +33,8 @@ const OBSTACLES := {
 	"rock": {"name": "바위", "cost": 5, "xp": 5},
 }
 
-# ---------- 작물 [임시: 종류, 시간, 에너지 모두 임시값] ----------
+# ---------- 작물 [임시: 종류, 시간] ----------
+# plant_cost(심기 에너지)는 사용자 확정 2026-11-30: 순무1, 감자2, 호박·배추·Lv6~10 3, Lv11~15 4, Lv16~20 5
 # grow_seconds 는 현실 시간(초). 물을 한 번 주면 그때부터 자라요.
 # 심는 시기: "months" 가 있으면 그 달에만, 없으면 "seasons" 의 계절에만 심어요.
 # 저레벨에 빈 시기가 없게: 순무, 감자는 사계절. 호박은 4~11월, 배추는 12~3월.
@@ -46,60 +47,60 @@ const CROPS := {
 	},
 	"potato": {
 		"name": "감자", "grow_seconds": 180.0, "seasons": ["spring", "summer", "autumn", "winter"],
-		"plant_cost": 3, "xp": 15, "unlock_level": 2,
+		"plant_cost": 2, "xp": 15, "unlock_level": 2,
 		"temp": [-5, 35], "water": "easy2", "nutrient_use": 30, "sell": 20,
 	},
 	"pumpkin": {
 		"name": "호박", "grow_seconds": 900.0, "months": [4, 5, 6, 7, 8, 9, 10, 11],
-		"plant_cost": 5, "xp": 40, "unlock_level": 3,
+		"plant_cost": 3, "xp": 40, "unlock_level": 3,
 		"temp": [8, 35], "water": "dryish", "nutrient_use": 40, "sell": 50,
 	},
 	# 배추: 호박과 짝이에요. 호박이 안 되는 12~3월에 심어요
 	"cabbage": {
 		"name": "배추", "grow_seconds": 900.0, "months": [12, 1, 2, 3],
-		"plant_cost": 5, "xp": 40, "unlock_level": 3,
+		"plant_cost": 3, "xp": 40, "unlock_level": 3,
 		"temp": [-5, 22], "water": "wetish_ok", "nutrient_use": 40, "sell": 50,
 	},
 	# Lv6~10 작물: 오래 자라는 대신 경험치와 코인을 많이 줘요. 심어 두고 딴 일을 하다 와도 돼요
 	"corn": {
 		"name": "옥수수", "grow_seconds": 1200.0, "months": [6, 7, 8],
-		"plant_cost": 2, "xp": 55, "unlock_level": 6,
+		"plant_cost": 3, "xp": 55, "unlock_level": 6,
 		"temp": [15, 33], "water": "normal_weak", "nutrient_use": 30, "sell": 70,
 	},
 	"strawberry": {
 		"name": "딸기", "grow_seconds": 1500.0, "months": [11, 12, 1, 2, 3, 4, 5],
-		"plant_cost": 2, "xp": 70, "unlock_level": 7,
+		"plant_cost": 3, "xp": 70, "unlock_level": 7,
 		"temp": [-8, 25], "water": "wetish", "nutrient_use": 30, "sell": 90,
 	},
 	"watermelon": {
 		"name": "수박", "grow_seconds": 1800.0, "months": [5, 6, 7],
-		"plant_cost": 2, "xp": 85, "unlock_level": 8,
+		"plant_cost": 3, "xp": 85, "unlock_level": 8,
 		"temp": [20, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 120,
 	},
 	"ginseng": {
 		"name": "인삼", "grow_seconds": 1800.0, "months": [9, 10, 11],
-		"plant_cost": 2, "xp": 120, "unlock_level": 10,
+		"plant_cost": 3, "xp": 120, "unlock_level": 10,
 		"temp": [0, 25], "water": "dryish_vweak", "nutrient_use": 40, "sell": 200,
 	},
 	# Lv11~20 작물 [임시]: 40분~1시간. 15부터는 레벨이 천천히 올라요
 	"tomato": {"name": "토마토", "grow_seconds": 2400.0, "months": [5, 6, 7],
-		"plant_cost": 3, "xp": 150, "unlock_level": 11, "temp": [15, 30], "water": "dryish_weak", "nutrient_use": 40, "sell": 230},
+		"plant_cost": 4, "xp": 150, "unlock_level": 11, "temp": [15, 30], "water": "dryish_weak", "nutrient_use": 40, "sell": 230},
 	"carrot": {"name": "당근", "grow_seconds": 2400.0, "months": [3, 4, 9, 10, 11],
-		"plant_cost": 3, "xp": 160, "unlock_level": 12, "temp": [3, 25], "water": "normal", "nutrient_use": 40, "sell": 245},
+		"plant_cost": 4, "xp": 160, "unlock_level": 12, "temp": [3, 25], "water": "normal", "nutrient_use": 40, "sell": 245},
 	"sweet_potato": {"name": "고구마", "grow_seconds": 2400.0, "months": [8, 9],
-		"plant_cost": 3, "xp": 170, "unlock_level": 13, "temp": [18, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 260},
+		"plant_cost": 4, "xp": 170, "unlock_level": 13, "temp": [18, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 260},
 	"pepper": {"name": "고추", "grow_seconds": 2700.0, "months": [7, 8, 9],
-		"plant_cost": 3, "xp": 190, "unlock_level": 14, "temp": [18, 35], "water": "dryish_weak", "nutrient_use": 45, "sell": 285},
+		"plant_cost": 4, "xp": 190, "unlock_level": 14, "temp": [18, 35], "water": "dryish_weak", "nutrient_use": 45, "sell": 285},
 	"rice": {"name": "벼", "grow_seconds": 2700.0, "months": [7, 8, 9],
-		"plant_cost": 3, "xp": 200, "unlock_level": 15, "temp": [18, 35], "water": "paddy", "nutrient_use": 45, "sell": 300},
+		"plant_cost": 4, "xp": 200, "unlock_level": 15, "temp": [18, 35], "water": "paddy", "nutrient_use": 45, "sell": 300},
 	"blueberry": {"name": "블루베리", "grow_seconds": 3000.0, "months": [5, 6, 7],
-		"plant_cost": 4, "xp": 230, "unlock_level": 16, "temp": [5, 30], "water": "wetish", "nutrient_use": 45, "sell": 340},
+		"plant_cost": 5, "xp": 230, "unlock_level": 16, "temp": [5, 30], "water": "wetish", "nutrient_use": 45, "sell": 340},
 	"melon": {"name": "멜론", "grow_seconds": 3300.0, "months": [6, 7],
-		"plant_cost": 4, "xp": 260, "unlock_level": 17, "temp": [20, 35], "water": "dry_vweak", "nutrient_use": 50, "sell": 380},
+		"plant_cost": 5, "xp": 260, "unlock_level": 17, "temp": [20, 35], "water": "dry_vweak", "nutrient_use": 50, "sell": 380},
 	"sunflower": {"name": "해바라기", "grow_seconds": 3300.0, "months": [6, 7, 8],
-		"plant_cost": 4, "xp": 280, "unlock_level": 18, "temp": [15, 35], "water": "dry_ok", "nutrient_use": 50, "sell": 400},
+		"plant_cost": 5, "xp": 280, "unlock_level": 18, "temp": [15, 35], "water": "dry_ok", "nutrient_use": 50, "sell": 400},
 	"grape": {"name": "포도", "grow_seconds": 3600.0, "months": [8, 9],
-		"plant_cost": 4, "xp": 310, "unlock_level": 19, "temp": [15, 32], "water": "dry_weak", "nutrient_use": 50, "sell": 440},
+		"plant_cost": 5, "xp": 310, "unlock_level": 19, "temp": [15, 32], "water": "dry_weak", "nutrient_use": 50, "sell": 440},
 	"peach": {"name": "복숭아", "grow_seconds": 3600.0, "months": [6, 7, 8],
 		"plant_cost": 5, "xp": 340, "unlock_level": 20, "temp": [10, 32], "water": "dryish_vweak", "nutrient_use": 50, "sell": 480},
 }
@@ -109,7 +110,8 @@ const CROP_ORDER := ["turnip", "potato", "pumpkin", "cabbage", "corn", "strawber
 # temp: 잘 자라는 온도(°C). nutrient_use: 수확할 때 밭에서 빠지는 영양분. sell: 상점에 팔 때 코인
 
 # ---------- 작물 상태 [임시] ----------
-# 작물은 온도, 물, 영양분 세 가지를 다 챙겨야 잘 자라요.
+# 작물은 정해진 시간이면 꼭 다 자라요 (사용자 결정 2026-11-30). 온도, 물, 영양분을 잘 챙기면 등급이 좋아요.
+# 아래 *_SPEED 숫자들은 예전 규칙(조건이 나쁘면 느려짐)에 쓰던 값이라 지금은 쓰지 않아요.
 # 온도와 물은 "알맞은 범위"가 좋고 (너무 많아도 나빠요), 영양분은 많을수록 좋아요.
 # 달마다 기온 (1월~12월). 날마다 ±3도 오르내리고, 맑으면 +2, 비/눈이면 -2
 const MONTH_TEMP := [-2, 1, 7, 13, 18, 23, 26, 27, 22, 15, 8, 1]
@@ -124,7 +126,7 @@ const DRY_PER_DAY_TEMP := 0.15
 const RAIN_PER_DAY := 60.0         # 비 오는 날 하루에 차오르는 양
 const MONSOON_RAIN_PER_DAY := 80.0 # 장마 비
 const SNOW_PER_DAY := 6.0          # 눈은 조금씩 녹아 스며요
-const DRY_SPEED := 0.5             # 좋아하는 수분보다 마르면 이 속도 (0이 되면 멈춰요)
+const DRY_SPEED := 0.5             # 좋아하는 수분보다 마르면 이 속도 
 # 물 성향: [좋아하는 수분 최소, 최대, 너무 젖었을 때 속도, 이름]
 const WATER_TYPES := {
 	"easy": [3, 100, 1.0, "아무래도 괜찮아요"],          # 순무: 초보용

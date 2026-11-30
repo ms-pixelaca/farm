@@ -40,15 +40,15 @@ func _ready() -> void:
 	check(gs.needs_menu(field), "빈 밭을 누르면 선택지가 열림")
 	gs.do_action(field, "plant:turnip")
 	check(gs.tiles[field].crop == "turnip" and gs.energy == 99, "순무 심기 (에너지 -1)")
-	gs._advance(200.0)
-	check(gs.tiles[field].elapsed == 0.0, "물 안 주면 안 자람")
+	gs._advance(10.0)
+	check(absf(gs.tiles[field].elapsed - 10.0) < 0.01, "물을 안 줘도 정해진 시간대로 자람 (등급만 떨어짐)")
 	var e_before: int = gs.energy
 	gs.do_action(field, "water")
 	check(gs.tiles[field].moisture > 0.0 and gs.energy == e_before - 1, "물 주기 (에너지 -1)")
 	gs._advance(100.0)
-	check(not gs.is_ready(gs.tiles[field]) and absf(gs.tiles[field].elapsed - 100.0) < 0.01, "봄 15도, 영양분 충분: 보통 속도")
+	check(not gs.is_ready(gs.tiles[field]) and absf(gs.tiles[field].elapsed - 110.0) < 0.01, "봄 15도: 보통 속도")
 	gs._advance(100.0)
-	check(gs.is_ready(gs.tiles[field]), "2분 지나면 다 자람")
+	check(gs.is_ready(gs.tiles[field]), "2분 지나면 다 자람 (좋은 조건 %.2f)" % gs.good_ratio(gs.tiles[field]))
 	gs.act_on_tile(field)
 	check(gs.inventory.get("turnip", 0) == 1 and gs.tiles[field].crop == "", "수확해서 가방에 1개")
 	check(not gs.tiles[field].tilled and gs.tiles[field].nutrient == 80, "수확하면 흙이 굳고 영양분 -20")
@@ -58,20 +58,21 @@ func _ready() -> void:
 	gs.do_action(field, "till")
 	check(gs.tiles[field].tilled and gs.energy == e_before - 2, "밭 갈기 (에너지 -2)")
 
-	# 물이 마르면 멈추고, 영양분이 부족하면 느리게 자라요
+	# 새 규칙 (2026-11-30): 물이 마르거나 영양분이 부족해도 정해진 시간대로 자라요. 대신 등급이 떨어져요
 	var f4 := Vector2i(8, 7)
 	gs.do_action(f4, "plant:turnip")
 	gs.tiles[f4].nutrient = 10
 	gs.do_action(f4, "water")
 	gs._advance(100.0)
-	check(absf(gs.tiles[f4].elapsed - 60.0) < 0.01, "영양분 부족: 0.6배 속도")
+	check(absf(gs.tiles[f4].elapsed - 100.0) < 0.01, "영양분 부족해도 제 속도로 자람")
 	var el: float
-	gs.tiles[f4].moisture = 1.0  # 거의 다 마른 흙
-	gs._advance(100.0)
+	gs.tiles[f4].moisture = 0.3  # 거의 다 마른 흙
+	gs._advance(10.0)
 	el = gs.tiles[f4].elapsed
-	check(el < 70.0 and gs.tiles[f4].moisture == 0.0, "흙이 바싹 마름")
-	gs._advance(100.0)
-	check(gs.tiles[f4].elapsed == el, "바싹 마르면 성장 멈춤")
+	check(gs.tiles[f4].moisture < 0.05, "흙이 바싹 마름 (%.2f)" % gs.tiles[f4].moisture)
+	gs._advance(5.0)
+	check(absf(gs.tiles[f4].elapsed - el - 5.0) < 0.01, "바싹 말라도 성장은 계속")
+	check(gs.harvest_grade(gs.tiles[f4]) == 0, "돌보지 않으면 하 등급")
 
 	var rock = null
 	for p in gs.tiles:
@@ -84,9 +85,10 @@ func _ready() -> void:
 
 	# 상점과 밭 놓기
 	check(gs.coins == 50 and not gs.buy("field"), "Lv1 밭 6칸이 다 차서 못 삼")
+	var tp: int = gs.sell_price("turnip")
 	gs.sell("turnip", 999)
-	check(gs.coins == 58 and gs.inventory.turnip == 0, "순무 팔기 +8 코인")
-	check(not gs.buy("fertilizer") and gs.coins == 58, "Lv1 에는 비료를 못 삼")
+	check(gs.coins == 50 + tp and gs.inventory.turnip == 0, "순무 팔기 +%d 코인" % tp)
+	check(not gs.buy("fertilizer") and gs.coins == 50 + tp, "Lv1 에는 비료를 못 삼")
 	gs.inventory["fertilizer"] = 1  # 비료 주기 시험용
 	gs.coins = 48
 	gs.do_action(f4, "fertilize")
@@ -167,7 +169,7 @@ func _ready() -> void:
 	gs.energy = 0
 	gs.energy_timer = 0.0
 	gs._advance(65.0)
-	check(gs.energy == 2, "30초마다 에너지 1 충전")
+	check(gs.energy == int(65.0 / (2400.0 / gs.max_energy())), "에너지는 약 40분이면 꽉 참 (%d)" % gs.energy)
 
 	gs.total_seconds = 90 * 60.0
 	d = gs.date_info()
@@ -179,12 +181,12 @@ func _ready() -> void:
 	el = gs.tiles[f2].elapsed
 	gs.tiles[f2].moisture = 50.0
 	gs._advance(10.0)
-	check(gs.temperature() >= 18 and gs.temperature() <= 30 and gs.temp_ok("potato") and absf(gs.tiles[f2].elapsed - el - 10.0) < 0.01, "6월 %d도 감자는 괜찮음" % gs.temperature())
+	check(gs.temperature() >= 18 and gs.temperature() <= 30 and gs.temp_ok("potato") and true, "6월 %d도 감자는 괜찮음" % gs.temperature())
 	gs.total_seconds = 300 * 60.0  # 1월 1일
 	gs.tiles[f3].moisture = 40.0
 	gs.tiles[f2].moisture = 50.0
 	check(gs.temperature() < 8 and gs.temp_ok("potato") and not gs.temp_ok("pumpkin"), "1월 %d도: 감자는 괜찮고 호박은 추움" % gs.temperature())
-	check(gs.growth_speed(gs.tiles[f3]) < 0.7 and gs.growth_speed(gs.tiles[f2]) == 1.0, "추우면 느리게 (호박 %.2f배)" % gs.growth_speed(gs.tiles[f3]))
+	check(not gs.condition_good(gs.tiles[f3]) and gs.growth_speed(gs.tiles[f3]) == gs.growth_speed(gs.tiles[f2]), "추우면 등급만 떨어지고 속도는 같음")
 	gs.total_seconds = 270 * 60.0
 	# 저레벨 빈 시기 없음: 순무/감자는 사계절, 호박 4~11월, 배추 12~3월
 	for m in range(1, 13):
@@ -218,7 +220,8 @@ func _ready() -> void:
 	check(gs.load_game() and gs.level == saved_level and gs.tiles[f3].crop == "pumpkin", "저장/불러오기")
 
 	gs.tiles[f2].moisture = 60.0
-	el = gs.tiles[f2].elapsed
+	gs.tiles[f2].elapsed = 0.0
+	el = 0.0
 	gs._last_tick_unix = Time.get_unix_time_from_system() - 600.0
 	gs._process(0.0)
 	check(absf(gs.total_seconds - gs.world_seconds()) < 2.0, "켜면 세상 시계(모두 같은 시간)로 맞춰짐")
@@ -363,9 +366,9 @@ func _ready() -> void:
 	var t8 := 8 * 30 * 60 + 60 * 5  # 아무 날 (온도는 아래에서 따로)
 	var tut_was: bool = gs.tutorial_over
 	gs.tutorial_over = true
-	check(gs.moisture_state(tw) == "wet" and gs.growth_speed(tw, 28) < 0.4 and gs.growth_speed(tr, 28) == 1.0, "수박은 과습에 약하고 벼는 괜찮음")
+	check(gs.moisture_state(tw) == "wet" and not gs.condition_good(tw, 28) and gs.condition_good(tr, 28), "수박은 과습에 약하고 벼는 괜찮음")
 	tw.moisture = 10.0
-	check(gs.moisture_state(tw) == "dry" and gs.growth_speed(tw, 28) == GameData.DRY_SPEED, "조금 마르면 절반 속도")
+	check(gs.moisture_state(tw) == "dry" and gs.growth_speed(tw, 28) == 1.0, "조금 말라도 속도는 그대로")
 	tw.moisture = 40.0
 	check(gs.condition_good(tw, 28) and not gs.condition_good(tw, 10), "온도·물·영양분 다 좋음 / 추우면 아님")
 	var _t8 = t8

@@ -2696,7 +2696,7 @@ func _update_guide(delta: float) -> void:
 	_guide_ok = step.id if step.get("ok", false) else ""
 	_guide_skip.text = "알겠네" if _guide_ok != "" else "안내 건너뛰기"
 	_guide_skip.visible = true
-	var text: String = step.text.replace("{regen}", str(int(GameData.ENERGY_REGEN_SECONDS)))
+	var text: String = step.text.replace("{regen}", str(int(round(GameState.energy_regen_seconds()))))
 	if step.id == "harvest":
 		var tt := GameState.tutorial_target()
 		if tt.x >= 0 and not GameState.is_ready(GameState.tiles[tt]):
@@ -4214,10 +4214,7 @@ func _update_status() -> void:
 		return
 	var c: Dictionary = GameData.CROPS[t.crop]
 	var left := int(ceil(GameState.time_left(t)))
-	if t.moisture <= 0.0:
-		_status.time.text = "흙이 바싹 말라서 성장이 멈췄어요"
-	else:
-		_status.time.text = "다 자라기까지 %d분 %d초 (지금 속도 %d%%)" % [left / 60, left % 60, int(round(GameState.growth_speed(t) * 100.0))]
+	_status.time.text = "다 자라기까지 %d분 %d초 (잘 챙기면 등급이 올라요)" % [left / 60, left % 60]
 	var g := GameState.harvest_grade(t)
 	_status.grade.text = "지금 이대로면 %s 등급 (좋은 조건 %d%%)" % [GameData.GRADE_NAMES[g], int(GameState.good_ratio(t) * 100.0)]
 	_status.grade.add_theme_color_override("font_color", [Color("#b05a3a"), INK, Color("#2f8a2a")][g])
@@ -4230,20 +4227,20 @@ func _update_status() -> void:
 			_status.temp.text.text = "%d°C 알맞아요" % temp
 			_status.temp.text.add_theme_color_override("font_color", Color("#3a8a2a"))
 		var ts:
-			_status.temp.text.text = "%d°C 너무 %s (느려요)" % [temp, "추워요" if ts == "cold" else "더워요"]
+			_status.temp.text.text = "%d°C 너무 %s (등급↓)" % [temp, "추워요" if ts == "cold" else "더워요"]
 			_status.temp.text.add_theme_color_override("font_color", Color("#d04a3a"))
 
 	var m: float = t.moisture
 	_status.water.bar.value = m / 100.0
 	match GameState.moisture_state(t):
 		"dry0":
-			_status.water.text.text = "바싹 말랐어요! 물을 줘요"
+			_status.water.text.text = "바싹 말랐어요! 물을 줘요 (등급↓)"
 			_status.water.text.add_theme_color_override("font_color", Color("#d04a3a"))
 		"dry":
-			_status.water.text.text = "%d 조금 말랐어요 (느려요)" % int(m)
+			_status.water.text.text = "%d 조금 말랐어요 (등급↓)" % int(m)
 			_status.water.text.add_theme_color_override("font_color", Color("#c08010"))
 		"wet":
-			_status.water.text.text = "%d 너무 젖었어요 (과습)" % int(m)
+			_status.water.text.text = "%d 너무 젖었어요 (등급↓)" % int(m)
 			_status.water.text.add_theme_color_override("font_color", Color("#3a68c8"))
 		_:
 			_status.water.text.text = "%d 알맞아요" % int(m)
@@ -4251,7 +4248,7 @@ func _update_status() -> void:
 
 	_status.food.bar.value = t.nutrient / 100.0
 	if t.nutrient < GameData.NUTRIENT_LOW:
-		_status.food.text.text = "%d%% 부족해요 (느려요)" % t.nutrient
+		_status.food.text.text = "%d%% 부족해요 (등급↓)" % t.nutrient
 		_status.food.text.add_theme_color_override("font_color", Color("#d04a3a"))
 	elif t.nutrient < GameData.NUTRIENT_GOOD:
 		_status.food.text.text = "%d%% 조금 모자라요" % t.nutrient
@@ -4644,7 +4641,7 @@ func start_tour() -> void:
 func _show_tour_page() -> void:
 	var step: Dictionary = _tour_steps[_tour_page]
 	var last := _tour_page == _tour_steps.size() - 1
-	var text: String = step.text.replace("{regen}", str(int(GameData.ENERGY_REGEN_SECONDS)))
+	var text: String = step.text.replace("{regen}", str(int(round(GameState.energy_regen_seconds()))))
 	if last and GameState.tutorial_over:
 		text = GameData.UI_TOUR_REPLAY_END  # 설정에서 다시 볼 때는 밭으로 가자는 말 대신
 	_tour_text.text = text
