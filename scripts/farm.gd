@@ -605,6 +605,9 @@ func _draw() -> void:
 		if tt.x >= 0:
 			_draw_guide_arrow(tt)
 
+	# 5-2) 다 된 연구가 있는데 연구소가 화면 밖이면 화면 가장자리에 연구소 쪽 화살표
+	_draw_lab_edge_arrow()
+
 	# 6) 행동 효과와 떠오르는 글자
 	for f in _fx:
 		_draw_fx(f)
@@ -631,6 +634,49 @@ func _draw_guide_arrow(p: Vector2i) -> void:
 	var cells: Array = GameState.building_cells(GameState.building_tile(t.ground)) if GameData.is_bld(t.ground) else [p]
 	for q in cells:
 		_draw_diamond(q, Color(1.0, 0.9, 0.3, 0.5 + 0.4 * sin(_time * 6.0)), false)
+
+
+func _draw_lab_edge_arrow() -> void:
+	if GameState.skill_scene_pending() == "" or not GameState.owl_met or not GameState.has_building("lab"):
+		return
+	var target := Iso.to_screen(GameState.building_center("lab")) + Vector2(0, -90)
+	var xf := get_viewport().get_canvas_transform()
+	var vr := get_viewport().get_visible_rect()
+	var sp := xf * target  # 화면 좌표
+	# 화면 위 글자판·오른쪽 버튼·아래 조이스틱을 피해 안쪽에 그려요 (1600x900 기준 → 화면 높이에 맞춰)
+	var u := vr.size.y / 900.0
+	var inner := Rect2(vr.position + Vector2(110, 240) * u, vr.size - Vector2(110 + 210, 240 + 90) * u)
+	if inner.grow(90.0 * u).has_point(sp):
+		return  # 화면에 잘 보이면 연구소 위 느낌표로 충분해요
+	# 가운데에서 연구소 쪽으로 가다가 화면 가장자리(안쪽)에서 멈춰요
+	var mid2 := inner.get_center()
+	var dir := (sp - mid2).normalized()
+	var tx := INF
+	var ty := INF
+	if absf(dir.x) > 0.001:
+		tx = ((inner.end.x if dir.x > 0 else inner.position.x) - mid2.x) / dir.x
+	if absf(dir.y) > 0.001:
+		ty = ((inner.end.y if dir.y > 0 else inner.position.y) - mid2.y) / dir.y
+	var edge := mid2 + dir * minf(tx, ty) - dir * absf(sin(_time * 5.0)) * 10.0
+	var inv := xf.affine_inverse()
+	var k := u * 1.2 / xf.get_scale().x  # 화면 크기 그대로 보이게
+	var c := inv * edge
+	draw_set_transform(c, dir.angle(), Vector2(k, k))
+	var pts := PackedVector2Array([Vector2(34, 0), Vector2(0, -28), Vector2(0, -13), Vector2(-28, -13),
+			Vector2(-28, 13), Vector2(0, 13), Vector2(0, 28)])
+	var outline := pts.duplicate()
+	outline.append(pts[0])
+	draw_colored_polygon(pts, Color(1.0, 0.76, 0.18))
+	draw_polyline(outline, Color(0.29, 0.18, 0.13), 4.0, true)
+	draw_set_transform(c, 0.0, Vector2(k, k))
+	# 화살표 뒤에 연구소 그림을 작게
+	var back := -dir * 62.0
+	draw_circle(back, 34, Color(1, 1, 1, 0.95))
+	draw_arc(back, 34, 0, TAU, 32, Color(1.0, 0.71, 0.18), 4.0, true)
+	var lt: Texture2D = _tex["lab"]
+	var ls := lt.get_size() * (54.0 / maxf(lt.get_width(), lt.get_height()))
+	draw_texture_rect(lt, Rect2(back - ls / 2.0, ls), false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_diamond(p: Vector2i, col: Color, filled: bool, width := 4.0) -> void:
@@ -1136,7 +1182,14 @@ func _draw_lab_bubble(c: Vector2) -> void:
 	## 연구소 위: 연구 중이면 플라스크와 남은 시간, 새 연구가 있으면 느낌표
 	var b := Vector2(c.x - 34, _roof_y("lab", c) - 66 + sin(_time * 3.0) * 4.0)
 	var rn: Dictionary = GameState.research_now
-	if rn.id != "":
+	if GameState.skill_scene_pending() != "":
+		# 다 된 연구: 금빛 느낌표가 통통 튀어요 (누르면 부엉이 박사 설명)
+		var g := b + Vector2(34, 34 - absf(sin(_time * 5.0)) * 10.0)
+		draw_circle(g, 32, Color(1, 1, 1, 0.35 + 0.25 * sin(_time * 6.0)))
+		draw_circle(g, 27, Color(1.0, 0.76, 0.18))
+		draw_arc(g, 27, 0, TAU, 32, Color(0.29, 0.18, 0.13), 3.0, true)
+		draw_string(_font, g + Vector2(-30, 16), "!", HORIZONTAL_ALIGNMENT_CENTER, 60, 42, Color.WHITE)
+	elif rn.id != "":
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
 		var left := int(ceil(rn.left))
 		draw_string(_font, b + Vector2(0, 42), "%d:%02d" % [left / 60, left % 60], HORIZONTAL_ALIGNMENT_CENTER, 68, 20, Color(0.36, 0.2, 0.1))

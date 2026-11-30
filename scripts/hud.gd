@@ -11,6 +11,7 @@ const INK := Color(0.29, 0.18, 0.13)
 
 var _date_label: Label
 var _weather_icon: TextureRect
+var _lab_notice: Button          # 날씨 밑 '연구가 다 되었어요' 알림
 var _level_label: Label
 var _xp_bar: ProgressBar
 var _energy_label: Label
@@ -342,6 +343,33 @@ func _ready() -> void:
 	_date_label.add_theme_constant_override("outline_size", 0)
 	date_row.add_child(_date_label)
 
+	# ----- 날씨 밑: 연구 완료 알림 (누르면 연구소로) -----
+	_lab_notice = Button.new()
+	_lab_notice.focus_mode = Control.FOCUS_NONE
+	_lab_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_lab_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_lab_notice.position.y = 72
+	_lab_notice.custom_minimum_size = Vector2(0, 50)
+	_lab_notice.add_theme_font_size_override("font_size", 24)
+	_lab_notice.add_theme_color_override("font_color", INK)
+	_lab_notice.add_theme_color_override("font_hover_color", INK)
+	_lab_notice.add_theme_color_override("font_pressed_color", INK)
+	_lab_notice.add_theme_constant_override("icon_max_width", 40)
+	_lab_notice.add_theme_constant_override("outline_size", 0)
+	_lab_notice.add_theme_constant_override("h_separation", 10)
+	_lab_notice.icon = _story_face_texture("owl")
+	var lnb := _round_style(Color("#fff3c4"), Color("#ffb52e"), 3, 25)
+	lnb.content_margin_left = 14
+	lnb.content_margin_right = 20
+	for st in ["normal", "hover", "pressed"]:
+		_lab_notice.add_theme_stylebox_override(st, lnb)
+	_lab_notice.pressed.connect(func():
+		Sfx.play("click")
+		_close_tile_menu()
+		_open_lab())
+	_main_hud.add_child(_lab_notice)
+	_lab_notice.visible = false
+
 	# ----- 알림 메시지 -----
 	_toast = Label.new()
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -489,6 +517,8 @@ func _process(delta: float) -> void:
 		_date_label.text += " · 장마"
 	if GameState.time_scale > 1.0 and GameData.DEV_SPEED_ENABLED:
 		_date_label.text += " · %d배속" % int(GameState.time_scale)
+
+	_update_lab_notice()
 
 	var xpp := GameState.xp_progress()
 	if xpp.y == 0:
@@ -1461,7 +1491,8 @@ func _pick_choice(more: Array) -> void:
 
 
 func _maybe_show_story() -> void:
-	if _story.visible or (not GameState.story_scene_pending() and GameState.skill_scene_pending() == ""):
+	# 연구 완료 장면은 저절로 띄우지 않아요. 연구소(또는 날씨 밑 알림)를 누르면 부엉이 박사가 설명해요
+	if _story.visible or not GameState.story_scene_pending():
 		return
 	if _guide_done_time > 0.0:
 		return  # 안내를 막 마쳤으면 할아버지 마지막 인사를 먼저 읽게 해요
@@ -1470,11 +1501,7 @@ func _maybe_show_story() -> void:
 			or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
 			or GameState.placing_deco != "" or GameState.placing_building != "" or _result_layer.visible or _lab_layer.visible:
 		return
-	var sk := GameState.skill_scene_pending()
-	if sk != "":
-		show_skill_scene(sk)
-	else:
-		show_story()
+	show_story()
 
 
 func show_skill_scene(id: String) -> void:
@@ -3408,6 +3435,12 @@ func _open_lab() -> void:
 		_show_story_page()
 		_story.visible = true
 		return
+	var sk := GameState.skill_scene_pending()
+	if sk != "":
+		# 다 된 연구가 있으면 부엉이 박사 설명부터 들어요
+		_lab_layer.visible = false
+		show_skill_scene(sk)
+		return
 	# 연구 중인 탭, 아니면 지금 연구할 수 있는 게 있는 탭으로 열어요
 	var rn_id: String = GameState.research_now.id
 	if rn_id != "":
@@ -5041,6 +5074,26 @@ func _on_day_changed(day: int) -> void:
 		show_message("비가 와요! 밭이 저절로 촉촉해져요")
 	elif w == "snow" and GameState.weather_of_day(day - 1) != "snow":
 		show_message("눈이 와요!")
+
+
+func _update_lab_notice() -> void:
+	## 다 됐는데 아직 설명을 안 들은 연구가 있으면 날씨 밑에 알림을 띄워요
+	var sk := GameState.skill_scene_pending()
+	var show := sk != "" and GameState.owl_met
+	if show:
+		var t := "%s 연구가 다 되었어요!  눌러서 보기" % GameState.research_info(sk).name
+		if _lab_notice.text != t:
+			_lab_notice.text = t
+		if not _lab_notice.visible:
+			_lab_notice.visible = true
+			_lab_notice.pivot_offset = _lab_notice.size / 2.0
+			_lab_notice.scale = Vector2(0.6, 0.6)
+			create_tween().tween_property(_lab_notice, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_lab_notice.modulate.a = 0.85 + 0.15 * sin(Time.get_ticks_msec() / 250.0)
+	else:
+		_lab_notice.visible = false
+	# 알림이 있으면 짧은 글 알림은 그 밑으로 내려요
+	_toast.position.y = 150 if _lab_notice.visible and _main_hud.visible else 76
 
 
 func show_message(text: String) -> void:
