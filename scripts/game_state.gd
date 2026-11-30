@@ -46,6 +46,7 @@ var test_weather := ""        # 자동 점검에서만: 날씨를 고정해요
 var grades := {}             # 작물 등급별 개수: {작물: [하, 중, 상]}. grade_counts() 로 읽어요
 var last_harvest_grade := 1
 var brush := ""             # 한 번에 여러 칸: 고른 행동 ("plant:turnip", "water", "till", "fertilize"). 밭을 누르거나 쭉 끌면 해달이 차례로 해요
+var seed_preview := ""      # 씨앗 정보 카드를 보는 중인 작물 (뿌릴 수 있는 밭을 반짝여요, 저장 안 해요)
 var placing_deco := ""      # 가방의 꾸미기 물건을 풀밭에 놓는 중 ("deco_fence" 등)
 var moving_deco := Vector2i(-1, -1)  # 꾸미기에서 고른 장식이 있는 칸
 var path_mode := ""         # 꾸미기: "lay" 흙길 깔기, "remove" 길 없애기 (누르거나 쭉 끌어요)
@@ -91,6 +92,8 @@ var raccoon_visit := -1    # 너구리가 몇 번째로 온 건지 (바뀌면 �
 var raccoon_sold := {}     # 이번에 너구리에게서 산 개수 {"energy_candy": 1}
 var raccoon_bought := 0    # 이번에 너구리가 사 간 찾는 물건 개수
 var tips_done := {}        # 끝낸 새 기능 안내 {"coop": true, ...}
+var tours_seen := {}       # 본 상황 안내 {"shop": true, ...} (GameData.CONTEXT_TOURS)
+var last_built := ""       # 방금 지은 건물 (꾸미기 안내에서 이름을 불러요, 저장 안 함)
 var quest_date := ""       # 하루 퀘스트를 만든 현실 날짜 "2026-11-28"
 var quests := []           # [{"id": "harvest", "need": 5, "have": 0, "claimed": false}]
 var quest_bonus_claimed := false
@@ -971,8 +974,22 @@ func paint_path(p: Vector2i) -> bool:
 	return false
 
 
+func fields_left() -> int:
+	## 지금 더 놓을 수 있는 밭 칸 수 (가방 속 밭 + 한도까지 더 받을 수 있는 무료 밭)
+	var free := maxi(0, field_limit() - fields_owned()) if GameData.FIELD_PRICE <= 0 else 0
+	return inventory.get("field", 0) + free
+
+
+func _refill_field() -> bool:
+	## 밭이 무료면, 놓는 동안 가방이 비어도 한도까지 저절로 한 칸씩 더 받아요
+	if GameData.FIELD_PRICE > 0 or fields_owned() >= field_limit():
+		return false
+	inventory["field"] = inventory.get("field", 0) + 1
+	return true
+
+
 func start_placing_field() -> bool:
-	if inventory.get("field", 0) <= 0:
+	if inventory.get("field", 0) <= 0 and not _refill_field():
 		message.emit("가방에 밭이 없어요. 상점에서 사요")
 		return false
 	placing_field = true
@@ -996,8 +1013,13 @@ func place_field(p: Vector2i) -> bool:
 	t.nutrient = 100
 	t.moisture = 0.0
 	inventory.field -= 1
-	if inventory.field <= 0:
+	if inventory.field <= 0 and not _refill_field():
+		# 한도까지 다 놓았어요
 		placing_field = false
+		var next := ""
+		if level < GameData.MAX_LEVEL:
+			next = " Lv.%d 이 되면 %d칸까지 늘어나요" % [level + 1, GameData.FIELD_LIMIT[level]]
+		message.emit("밭을 %d칸 모두 놓았어요!%s" % [field_limit(), next])
 	tile_event.emit(p, "place", "")
 	return true
 
@@ -2310,6 +2332,8 @@ func new_game() -> void:
 	intro_seen = false
 	tutorial_done = {}
 	tips_done = {}
+	tours_seen = {}
+	last_built = ""
 	story_chapter = 0
 	story_seen = false
 	story_have = 0
@@ -2553,6 +2577,7 @@ func place_building(p: Vector2i) -> bool:
 	for q in building_cells(at):
 		tile_event.emit(q, "place", "")
 	message.emit("%s 을(를) 지었어요!" % GameData.BUILDING_NAMES[kind])
+	last_built = kind
 	tip_mark("build_" + kind)
 	if kind == "kitchen":
 		tutorial_mark("build")
@@ -3110,6 +3135,7 @@ func save_game() -> void:
 		"build_by_shop": build_by_shop,
 		"owl_met": owl_met,
 		"tips_done": tips_done,
+		"tours_seen": tours_seen,
 		"story_chapter": story_chapter,
 		"story_seen": story_seen,
 		"story_have": story_have,
@@ -3260,6 +3286,15 @@ func load_game() -> bool:
 	_place_buildings()
 	owl_met = bool(data.get("owl_met", research_done.size() > 1 or research_now.id != ""))
 	turtle_met = bool(data.get("turtle_met", false))
+	tours_seen = {}
+	if data.has("tours_seen"):
+		var ts = data.get("tours_seen", {})
+		if ts is Dictionary:
+			for k in ts:
+				tours_seen[str(k)] = true
+	elif turtle_met:
+		for k in GameData.CONTEXT_TOURS:
+			tours_seen[k] = true  # 옛 저장: 화면 안내를 이미 다 봤어요
 	turtle_request = int(data.get("turtle_request", 0))
 	friends = {}
 	var fr = data.get("friends", {})

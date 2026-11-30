@@ -200,6 +200,24 @@ const MARKET_MAX := 1.4
 const MARKET_CHART_DAYS := 30              # 시세 차트에 보이는 날 수
 
 
+static func levelup_news(lv: int) -> Dictionary:
+	## 레벨업 창에 보여 줄 것만 (사용자 요청 2026-11-30): 새 작물, 새 연구, 새 요리.
+	## 건물, 비료, 밭 수 같은 건 거북 할아버지가 필요할 때 알려 줘요. 전체 목록은 level_unlocks (해금표 창)
+	var crops := []
+	for id in CROP_ORDER:
+		if CROPS[id].unlock_level == lv:
+			crops.append(id)
+	var research := []
+	for r in RESEARCH:
+		if r.level == lv and r.level > 1:
+			research.append(r)
+	var dishes := []
+	for id in RECIPE_ORDER:
+		if RECIPES[id].unlock_level == lv and not RECIPES[id].get("secret", false):
+			dishes.append(id)
+	return {"crops": crops, "research": research, "dishes": dishes}
+
+
 static func level_unlocks(lv: int) -> Array:
 	## 이 레벨이 되면 새로 열리는 것들 (글 목록). 해금표 창과 레벨업 창이 같이 써요
 	var out := []
@@ -551,7 +569,48 @@ const TUTORIAL := [
 # 그 밖의 이름은 "tour_이름" 그룹에 든 노드를 찾아요 (예: 조이스틱 노드를 "tour_joystick" 그룹에 넣으면 나와요).
 # 찾을 수 없는 target 단계는 건너뛰어요. target 이 "" 이면 강조 없이 말만.
 # {regen} 은 에너지가 1 차는 초로 바뀌어요.
+# 처음에는 꼭 필요한 것(레벨, 에너지, 코인)만 알려 줘요 (사용자 요청 2026-11-30).
+# 상점, 꾸미기, 할 일, 가방, 날씨는 필요해질 때 CONTEXT_TOURS 로 하나씩 알려 줘요.
 const UI_TOUR := [
+	{"target": "level", "text": "왼쪽 위 파란 막대는 레벨일세. 농사짓고 요리하고 부탁을 들어주면 경험치가 차고, 가득 차면 레벨이 오른다네. 레벨이 오르면 새 작물과 건물이 열리지."},
+	{"target": "energy", "text": "노란 번개는 에너지일세. 씨 뿌리기, 물 주기, 잡초 치우기처럼 일을 할 때마다 조금씩 줄어든다네. 다 떨어지면 일을 못 하니 잘 살피게."},
+	{"target": "coin", "text": "그 아래 금화는 코인일세. 작물을 팔거나 부탁을 들어주면 생기고, 이것저것 살 때 쓴다네."},
+	{"target": "", "text": "나머지는 그때그때 알려 주겠네. 자, 밭으로 가서 순무부터 심어 보세! 무엇을 할지는 왼쪽 아래에서 내가 하나씩 알려 주지."},
+]
+
+# 필요할 때 한 번씩 나오는 화면 안내. 거북 할아버지가 상황에 맞는 말로 시작해요.
+# 언제 나오는지는 hud.gd _context_tour_now() 에서 정해요. 본 것은 GameState.tours_seen 에 저장.
+# {fields} 는 지금 가질 수 있는 밭 수, {building} 은 방금 지은 건물 이름, {weather} 는 "비가" 나 "눈이".
+const CONTEXT_TOURS := {
+	# 처음 안내에서 부엌을 지을 때 (또는 밭이 늘었을 때 아직 안 봤으면 같이)
+	"shop": [
+		{"target": "shop", "text": "건물은 여기 '상점'에서 산다네. 오른쪽 맨 위 버튼일세."},
+		{"target": "shop", "text": "상점에는 건물, 밭, 동물, 꾸미기 칸이 있다네. 레벨이 오르면 살 수 있는 것이 늘어나지. 산 건물과 밭은 빈 풀밭에 놓으면 된다네."},
+	],
+	# 레벨이 올라 밭을 더 가질 수 있게 됐을 때
+	"field": [
+		{"target": "shop", "text": "밭이 모자라지는 않나? 6개 해 가지고 부자가 될 수 있겠냐? 허허. 레벨이 올라서 이제 밭을 {fields}개까지 가질 수 있다네. 상점의 '밭' 칸에서 공짜로 받아 가게."},
+	],
+	# 처음 안내가 끝난 뒤 건물을 새로 지었을 때
+	"edit": [
+		{"target": "edit", "text": "{building} 위치를 변경하고 싶나? 여기 '꾸미기'를 누르면 건물과 장식을 손가락으로 끌어서 옮기고, 방향도 바꿀 수 있다네."},
+	],
+	# 처음 안내가 끝난 뒤 받을 보상이 생겼을 때 (빨간 점)
+	"daily": [
+		{"target": "daily", "text": "어이 해달이, '할 일'에 빨간 점이 떴구먼! 여기엔 오늘의 할 일 3개와 출석 선물, 이야기 목표가 있다네. 빨간 점이 뜨면 받을 보상이 있다는 뜻이니 꼭 눌러 보게."},
+	],
+	# 처음 안내에서 요리를 먹을 때
+	"bag": [
+		{"target": "bag", "text": "다 된 요리는 여기 가방에 들어간다네. 거둔 작물과 장식도 다 여기 있지. 요리를 누르면 바로 먹을 수 있네."},
+	],
+	# 처음 안내가 끝난 뒤 처음 비나 눈이 올 때
+	"date": [
+		{"target": "date", "text": "오늘은 {weather} 오는구먼! 가운데 위에 날짜와 날씨가 나온다네. 여기선 1분이 하루, 30일이 한 달이지. 비 오는 날엔 밭에 물을 안 줘도 된다네."},
+	],
+}
+
+# 설정에서 '화면 안내 다시 보기'를 누르면 모두 보여 줘요
+const UI_TOUR_REPLAY := [
 	{"target": "level", "text": "왼쪽 위 파란 막대는 레벨일세. 농사짓고 요리하고 부탁을 들어주면 경험치가 차고, 가득 차면 레벨이 오른다네. 레벨이 오르면 새 작물이 열리고, 새 건물을 지을 수 있지. 막대를 누르면 무엇이 열리는지 볼 수 있네."},
 	{"target": "energy", "text": "노란 번개는 에너지일세. 씨 뿌리기, 물 주기, 잡초 치우기처럼 일을 할 때마다 조금씩 줄어든다네. 다 떨어지면 일을 못 하니 잘 살피게."},
 	{"target": "coin", "text": "그 아래 금화는 코인일세. 작물을 공판장에 팔거나 부탁을 들어주면 생기고, 상점에서 건물이나 밭, 장식을 살 때 쓴다네. 공판장 값은 날마다 바뀌니 잘 보고 팔게."},
@@ -585,8 +644,7 @@ const OWL_HELLO := [
 # ---------- 새 기능 안내 (처음 안내를 마친 뒤, 그 레벨이 되면 하나씩) ----------
 # target: 화살표가 가리킬 곳. 해 보면 저절로 끝나고, "알겠네" 를 눌러도 끝나요.
 const FEATURE_TIPS := [
-	{"id": "daily", "level": 1, "target": "", "text": "오른쪽 '할 일' 버튼을 눌러 보게. 날마다 할 일 3개와 출석 선물이 기다린다네."},
-	{"id": "edit", "level": 1, "target": "", "text": "'꾸미기' 버튼을 누르면 지은 건물을 원하는 자리로 옮기고 방향도 바꿀 수 있다네."},
+	# 할 일, 꾸미기 안내는 CONTEXT_TOURS 로 옮겼어요 (필요할 때 화면을 짚어 줘요)
 	{"id": "build_lab", "level": 2, "target": "shop", "build": "lab", "text": "레벨 2가 됐구먼! 내 친구 부엉이 박사가 이 마을에서 연구를 하고 싶어 한다네. 상점에서 '연구소'를 지어 주게."},
 	{"id": "lab", "level": 2, "target": "lab", "text": "연구소가 생겼구먼! 연구소를 눌러 부엉이 박사를 만나 보게. 인사를 나누고 '끓이기'를 배워 두면 수프를 끓일 수 있다네."},
 	{"id": "build_market", "level": 2, "target": "shop", "build": "market", "text": "남는 작물이 쌓이면 팔아야지. 상점에서 '공판장'을 지으면 작물을 팔아 코인을 벌 수 있다네. 값은 날마다 바뀐다네."},
@@ -658,20 +716,33 @@ static func crop_months_text(id: String) -> String:
 	return ", ".join(parts)
 
 
-static func water_short(id: String) -> String:
-	## 씨앗 칸에 쓰는 짧은 물 성향
+static func water_feel(id: String) -> String:
+	## 씨앗 카드에 쓰는 쉬운 물 성향 ("물을 싫어해요 (장마에 약해요)")
 	var w: String = CROPS[id].water
+	var t: String
 	if w.begins_with("easy"):
-		return "아무래도"
-	if w.begins_with("dryish"):
-		return "약간 건조"
-	if w.begins_with("dry"):
-		return "건조"
-	if w.begins_with("wet"):
-		return "촉촉"
-	if w == "paddy":
-		return "흠뻑"
-	return "보통"
+		t = "물은 많아도 적어도 괜찮아요" if w == "easy" else "물은 보통이 좋아요"
+	elif w.begins_with("dryish"):
+		t = "물을 조금 싫어해요"
+	elif w.begins_with("dry"):
+		t = "물을 싫어해요"
+	elif w.begins_with("wet"):
+		t = "물을 좋아해요"
+	elif w == "paddy":
+		t = "물을 아주 좋아해요"
+	else:
+		t = "물은 보통이 좋아요"
+	var name: String = WATER_TYPES[w][3]
+	var k := name.find("(")
+	if k >= 0:
+		t += " " + name.substr(k)
+	return t
+
+
+static func grow_days_text(id: String) -> String:
+	## 현실 1분 = 게임 1일
+	var d: float = CROPS[id].grow_seconds / 60.0
+	return "%d일" % int(round(d)) if absf(d - round(d)) < 0.01 else "%.1f일" % d
 
 
 static func season_of_month(month: int) -> String:

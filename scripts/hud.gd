@@ -103,6 +103,8 @@ var _menu_anchor: Control  # 칸 위치를 따라다니는 상자
 var _menu_tile := Vector2i(-1, -1)
 var _menu_mode := ""       # "field", "seeds", "crop"
 var _status := {}          # 상태 창 글자와 막대
+var _seed_pick := ""       # 씨앗 고르기에서 누른 작물 (정보 카드가 떠요)
+var _seed_card: Control
 var _levelup: Control
 var _levels_layer: Control   # 레벨 해금표 창
 var _home_layer: Control     # 닭장/축사 창
@@ -134,6 +136,7 @@ var _levels_box: VBoxContainer
 var _levels_scroll: ScrollContainer
 var _levelup_title: Label
 var _levelup_text: Label
+var _levelup_news: VBoxContainer  # 새로 열린 작물 / 연구 / 요리
 var _intro: Control
 var _intro_text: Label
 var _intro_hint: Label
@@ -175,6 +178,10 @@ var _tour_next: Button
 var _tour_skip: Button
 var _tour_steps: Array = []   # 이번에 보여 줄 단계 (찾을 수 없는 버튼은 빼고)
 var _tour_page := 0
+var _tour_kind := ""         # "open" 첫 안내, "replay" 설정에서 다시 보기, "context" 필요할 때 나오는 안내
+var _tour_vars := {}         # 상황 안내 글에 넣을 말 ({fields}, {building}, {weather})
+var _built_wait := 0.0       # 건물을 지은 뒤 조금 있다가 꾸미기 안내
+var _tour_rest := 0.0        # 상황 안내가 끝난 뒤 다음 안내까지 쉬는 시간 (줄줄이 나오지 않게)
 var _tour_targets := {}       # 이름 -> 강조할 Control
 
 const INTRO_SCENES := [  # 프롤로그 《해달의 첫 밭》. 사진 n 장 = assets/art/intro/intro_n.png, "photo": 0 이면 사진은 그대로 두고 글만
@@ -352,6 +359,8 @@ func _ready() -> void:
 		GameState.placing_field = false
 		GameState.edit_mode = not GameState.edit_mode
 		GameState.tip_mark("edit")
+		if GameState.tutorial_over:
+			GameState.tours_seen["edit"] = true  # 이미 써 봤으면 안내는 안 해도 돼요
 		GameState.placing_deco = ""
 		GameState.placing_building = ""
 		GameState.path_mode = ""
@@ -550,7 +559,7 @@ func _process(delta: float) -> void:
 	elif GameState.placing_deco != "":
 		_place_label.text = "%s: 끌거나 눌러서 놓아요 (남은 %d개)" % [GameData.item_name(GameState.placing_deco), GameState.inventory.get(GameState.placing_deco, 0)]
 	elif _place_bar.visible:
-		_place_label.text = "밭: 끌거나 눌러서 놓아요 (남은 밭 %d)" % GameState.inventory.get("field", 0)
+		_place_label.text = "밭: 풀밭을 누르거나 쭉 끌어요 (더 놓을 수 있는 밭 %d칸)" % GameState.fields_left()
 	_update_tile_menu()
 	_update_guide(delta)
 	_update_stick()
@@ -758,12 +767,15 @@ func _build_levelup(root: Control) -> void:
 	_levelup_title.add_theme_color_override("font_color", Color("#ffb020"))
 	_levelup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_levelup_title)
+	_levelup_news = VBoxContainer.new()
+	_levelup_news.add_theme_constant_override("separation", 8)
+	_levelup_news.custom_minimum_size.x = 480
+	box.add_child(_levelup_news)
 	_levelup_text = Label.new()
-	_levelup_text.add_theme_color_override("font_color", INK)
+	_levelup_text.add_theme_font_size_override("font_size", 18)
+	_levelup_text.add_theme_color_override("font_color", Color("#a08a70"))
 	_levelup_text.add_theme_constant_override("outline_size", 0)
 	_levelup_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_levelup_text.custom_minimum_size.x = 440
-	_levelup_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_levelup_text)
 	var ok := _shop_button("확인")
 	ok.custom_minimum_size = Vector2(220, 60)
@@ -891,16 +903,61 @@ func _confetti() -> void:
 	get_tree().create_timer(3.5).timeout.connect(cp.queue_free)
 
 
-func _on_leveled_up(level: int, unlock_text: String) -> void:
+func _on_leveled_up(level: int, _unlock_text: String) -> void:
 	_confetti()
 	_levelup_title.text = "레벨 업! Lv.%d" % level
 	var max_e := GameState.max_energy()
-	_levelup_text.text = "%s\n최대 에너지 %d, 에너지 가득! 코인 +%d" % [unlock_text, max_e, level * GameData.LEVELUP_COINS]
+	_fill_levelup_news(level)
+	_levelup_text.text = "에너지 가득! (최대 %d)   코인 +%d" % [max_e, level * GameData.LEVELUP_COINS]
 	_levelup.visible = true
 	_levelup.pivot_offset = _levelup.size * 0.5
 	_levelup.scale = Vector2(0.6, 0.6)
 	var tw := create_tween()
 	tw.tween_property(_levelup, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _fill_levelup_news(level: int) -> void:
+	## 새로 열린 작물, 연구, 요리만 그림과 이름으로 (씨앗, 건물, 밭 수 같은 말은 빼요)
+	for c in _levelup_news.get_children():
+		c.queue_free()
+	var news := GameData.levelup_news(level)
+	var groups := [
+		["새로 열린 작물", news.crops.map(func(id): return ["res://assets/art/item_%s.png" % id, GameData.CROPS[id].name])],
+		["새로 열린 연구", news.research.map(func(r): return ["res://assets/art/dish_%s.png" % r.get("skill", ""), r.name])],
+		["새로 열린 요리", news.dishes.map(func(id): return ["res://assets/art/item_%s.png" % id, GameData.RECIPES[id].name])],
+	]
+	for g in groups:
+		if g[1].is_empty():
+			continue
+		var head := Label.new()
+		head.text = g[0]
+		head.add_theme_font_size_override("font_size", 20)
+		head.add_theme_color_override("font_color", Color("#a07050"))
+		head.add_theme_constant_override("outline_size", 0)
+		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_levelup_news.add_child(head)
+		var row := HFlowContainer.new()
+		row.alignment = FlowContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("h_separation", 18)
+		_levelup_news.add_child(row)
+		for it in g[1]:
+			var chip := HBoxContainer.new()
+			chip.add_theme_constant_override("separation", 6)
+			row.add_child(chip)
+			if ResourceLoader.exists(it[0]):
+				var icon := TextureRect.new()
+				icon.texture = load(it[0])
+				icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				icon.custom_minimum_size = Vector2(52, 52)
+				chip.add_child(icon)
+			var name_l := _ink_label(str(it[1]), 24)
+			name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			chip.add_child(name_l)
+	if _levelup_news.get_child_count() == 0:
+		var l := _ink_label("농장이 한 뼘 더 자랐어요!", 22)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_levelup_news.add_child(l)
 
 
 func _build_intro(root: Control) -> void:
@@ -1583,9 +1640,10 @@ func _build_shop_window(root: Control) -> void:
 	var fpage: VBoxContainer = _shop_pages["field"]
 	_shop_section(fpage, "밭은 레벨이 오를수록 더 많이 가질 수 있어요")
 	var buy_field := _shop_row(fpage, "item_field", "field")
-	buy_field.button.text = "받기" if GameData.FIELD_PRICE <= 0 else "%d 코인" % GameData.FIELD_PRICE
+	buy_field.button.text = "놓기" if GameData.FIELD_PRICE <= 0 else "%d 코인" % GameData.FIELD_PRICE
 	buy_field.button.pressed.connect(func():
-		if GameState.buy("field"):
+		# 무료 밭: 한 번 누르면 한도까지 계속 놓을 수 있어요 (가방에 밭이 있으면 그것부터)
+		if GameState.inventory.get("field", 0) > 0 or GameState.buy("field"):
 			_set_shop_open(false)
 			GameState.start_placing_field())
 	var buy_fert := _shop_row(fpage, "item_fertilizer", "fertilizer")
@@ -1757,7 +1815,7 @@ func _shop_button(text: String) -> Button:
 
 func _update_shop() -> void:
 	_shop_rows.coins.text = "코인 %d  " % GameState.coins
-	_shop_rows.field.text = "밭 1칸 (무료)\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
+	_shop_rows.field.text = "밭 (무료, 한 번에 여러 칸)\n가진 밭 %d / %d칸" % [GameState.fields_owned(), GameState.field_limit()]
 	_shop_rows.path.text = "흙길 (1칸 %d 코인)\n꾸미기에서 쭉 끌어서 깔고 없애요" % GameData.PATH_PRICE
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameState.fertilizer_amount(), GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
@@ -2013,7 +2071,7 @@ func _build_settings_window(root: Control) -> void:
 	var tour := _shop_button("화면 안내 다시 보기")
 	tour.pressed.connect(func():
 		_settings_layer.visible = false
-		start_tour())
+		start_tour(true))
 	box.add_child(tour)
 	var ver := _ink_label("해달 농장 %s" % ProjectSettings.get_setting("application/config/version", ""), 18)
 	ver.add_theme_color_override("font_color", Color("#a08a70"))
@@ -2056,6 +2114,8 @@ func _build_daily_window(root: Control) -> void:
 
 func _open_daily() -> void:
 	GameState.tip_mark("daily")
+	if GameState.tutorial_over:
+		GameState.tours_seen["daily"] = true
 	GameState.refresh_daily()
 	_fill_daily()
 	_daily_layer.visible = true
@@ -2734,6 +2794,7 @@ func _update_guide(delta: float) -> void:
 	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
+	_maybe_context_tour(busy, step, delta)
 	if step.is_empty():
 		if _tutorial_running:
 			# 방금 다 끝냈어요: 할아버지와 셰프가 마지막 인사를 해요 (건너뛰었으면 짧게)
@@ -2796,6 +2857,39 @@ func _update_guide(delta: float) -> void:
 	_guide_text.text = text
 	_guide.visible = not busy or (step.id == "build" and GameState.placing_building != "")
 	_pulse_ui(str(step.get("ui", "")) if _guide.visible and GameState.placing_building == "" else "")
+
+
+func _maybe_context_tour(busy: bool, step: Dictionary, delta: float) -> void:
+	## 필요해진 순간에 거북 할아버지가 화면을 짚어 줘요 (한 번씩만)
+	if GameState.last_built != "" and GameState.tutorial_over:
+		_built_wait += delta
+	if busy or GameState.placing_building != "" or not GameState.intro_seen:
+		return
+	_tour_rest = maxf(0.0, _tour_rest - delta)
+	var seen: Dictionary = GameState.tours_seen
+	if not step.is_empty():
+		# 처음 안내 중: 할아버지(셰프) 이야기가 끝난 다음에
+		var talked: bool = not NpcData.TUTORIAL_TALK.has(step.id) or GameState.tutorial_talked.get(step.id, false)
+		if not talked:
+			return
+		if step.id == "build" and not seen.has("shop"):
+			start_context_tour(["shop"])
+		elif step.id == "eat" and not seen.has("bag"):
+			start_context_tour(["bag"])
+		return
+	if not GameState.tutorial_over or _guide_done_time > 0.0 or _tour_rest > 0.0:
+		return
+	if GameState.level >= 2 and GameState.field_limit() > GameData.FIELD_LIMIT[0] and not seen.has("field"):
+		var ids := ["field"]
+		if not seen.has("shop"):
+			ids.append("shop")
+		start_context_tour(ids, {"fields": GameState.field_limit()})
+	elif GameState.last_built != "" and _built_wait > 2.5 and not seen.has("edit"):
+		start_context_tour(["edit"], {"building": GameData.BUILDING_NAMES[GameState.last_built]})
+	elif GameState.daily_alert() and not seen.has("daily"):
+		start_context_tour(["daily"])
+	elif GameState.current_weather() in ["rain", "snow"] and not seen.has("date"):
+		start_context_tour(["date"], {"weather": "눈이" if GameState.current_weather() == "snow" else "비가"})
 
 
 func _pulse_ui(target: String) -> void:
@@ -4194,6 +4288,10 @@ func _show_menu_mode(mode: String) -> void:
 	for c in _menu_anchor.get_children():
 		c.queue_free()
 	_status = {}
+	_seed_card = null
+	if mode != "seeds":
+		_seed_pick = ""
+	GameState.seed_preview = _seed_pick
 	var t: Dictionary = GameState.get_tile(_menu_tile)
 	var items := []  # [아이콘, 글자, 흐리게?, 행동]
 	match mode:
@@ -4218,13 +4316,14 @@ func _show_menu_mode(mode: String) -> void:
 				var fits: bool = GameState.in_season(id)
 				var ok: bool = GameState.level >= c.unlock_level and fits
 				var label: String = "%s · 에너지 %d" % [c.name, c.plant_cost]
-				var likes: String = "%d~%d° %s" % [c.temp[0], c.temp[1], GameData.water_short(id)]
 				if not fits:
 					label = "%s · %s" % [c.name, GameData.crop_months_text(id)]  # 제철이 아니면 심는 달을 보여 줘요
 				if GameState.level < c.unlock_level:
 					label = "Lv.%d 해금" % c.unlock_level
-				items.append(["item_" + id, label, not ok, "plant:" + id, "" if GameState.level < c.unlock_level else likes])
+				items.append(["item_" + id, label, not ok, "plant:" + id, id == _seed_pick])
 			items.append(["icon_back", "뒤로", false, "back"])
+			if _seed_pick != "":
+				_build_seed_card(_seed_pick)
 
 		"crop":
 			_build_status_panel(t)
@@ -4293,22 +4392,16 @@ func _menu_bubble(item: Array, pos: Vector2) -> void:
 	if item[2]:
 		l.modulate = Color(1, 1, 1, 0.7)
 	_menu_anchor.add_child(l)
-	if item.size() > 4 and item[4] != "":
-		# 씨앗: 좋아하는 온도와 물 (작은 쪽지)
-		var pill := PanelContainer.new()
-		var psb := _round_style(Color(1, 0.97, 0.88, 0.95), Color("#c49a68"), 2, 10)
-		psb.content_margin_left = 6
-		psb.content_margin_right = 6
-		psb.content_margin_top = 0
-		psb.content_margin_bottom = 0
-		pill.add_theme_stylebox_override("panel", psb)
-		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var l2 := _ink_label(item[4], 13)
-		pill.add_child(l2)
-		_menu_anchor.add_child(pill)
-		pill.position = pos + Vector2(-pill.get_combined_minimum_size().x * 0.5, -66)
-		if item[2]:
-			pill.modulate = Color(1, 1, 1, 0.75)
+	if item.size() > 4 and item[4]:
+		# 고른 씨앗: 초록 테두리로 크게
+		var pst := _round_style(Color(0.93, 1, 0.88, 1), Color("#3a9a2a"), 7, 50)
+		pst.set_content_margin_all(8)
+		pst.shadow_color = Color(0.2, 0.6, 0.1, 0.35)
+		pst.shadow_size = 10
+		for k in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(k, pst)
+		b.size = Vector2(104, 104)
+		b.position = pos - Vector2(52, 52)
 
 
 func _on_menu_pick(action: String, dimmed: bool) -> void:
@@ -4322,6 +4415,19 @@ func _on_menu_pick(action: String, dimmed: bool) -> void:
 	if action == "back":
 		_show_menu_mode("field")
 		return
+	if _menu_mode == "seeds" and action.begins_with("plant:"):
+		# 씨앗을 누르면 바로 심지 않고 정보 카드를 보여 줘요. 한 번 더 누르거나 '뿌리기'로 심어요
+		var sid := action.substr(6)
+		if GameState.level < GameData.CROPS[sid].unlock_level:
+			GameState.do_action(_menu_tile, action)  # 잠긴 씨앗: 안 되는 이유만
+			return
+		if sid != _seed_pick:
+			_seed_pick = sid
+			_show_menu_mode("seeds")
+			return
+		if dimmed:
+			GameState.do_action(_menu_tile, action)
+			return
 	var tile := _menu_tile
 	_close_tile_menu()
 	if dimmed:
@@ -4332,18 +4438,115 @@ func _on_menu_pick(action: String, dimmed: bool) -> void:
 			GameState.brush = action  # 이어서 다른 밭을 누르거나 쭉 끌면 같은 일을 해요
 
 
+
+# ---------- 씨앗 정보 카드 ----------
+
+func _build_seed_card(id: String) -> void:
+	## 씨앗을 누르면 뜨는 카드: 잘 자라는 온도, 물, 자라는 날, 심는 달 + 뿌리기 버튼
+	var c: Dictionary = GameData.CROPS[id]
+	var ok: bool = GameState.in_season(id)
+	var card := PanelContainer.new()
+	var sb := _round_style(Color("#fff7e4"), Color("#7a4c30"), 4, 22)
+	sb.set_content_margin_all(14)
+	sb.shadow_color = Color(0, 0, 0, 0.2)
+	sb.shadow_size = 8
+	card.add_theme_stylebox_override("panel", sb)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_menu_anchor.add_child(card)
+	_seed_card = card
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	card.add_child(box)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	box.add_child(head)
+	var ic := TextureRect.new()
+	ic.texture = load("res://assets/art/item_%s.png" % id)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.custom_minimum_size = Vector2(44, 44)
+	head.add_child(ic)
+	head.add_child(_ink_label("%s 씨앗" % c.name, 26))
+	var wt: Array = GameState.water_type(id)
+	_seed_line(box, "icon_temperature", "%d~%d도에서 잘 자라요" % [c.temp[0], c.temp[1]], "")
+	_seed_line(box, "icon_water", GameData.water_feel(id), "수분 %d~%d 정도가 좋아요" % [wt[0], wt[1]])
+	_seed_line(box, "icon_seed", "자라는 데 %s 걸려요" % GameData.grow_days_text(id), "")
+	if c.has("months"):
+		_seed_line(box, "icon_quest", "%s에 심어요" % GameData.crop_months_text(id), "" if ok else "지금은 심을 수 없는 달이에요")
+	else:
+		_seed_line(box, "icon_quest", "언제든 심을 수 있어요", "")
+	var btn := _shop_button("뿌리기 (에너지 %d)" % c.plant_cost)
+	btn.icon = load("res://assets/art/icon_seed.png")
+	btn.expand_icon = true
+	btn.add_theme_constant_override("icon_max_width", 34)
+	btn.custom_minimum_size = Vector2(0, 54)
+	if not ok:
+		btn.modulate.a = 0.5
+	btn.pressed.connect(_on_menu_pick.bind("plant:" + id, not ok))
+	btn.add_to_group("tour_seed_plant")
+	box.add_child(btn)
+	var hint := _ink_label("초록색 밭을 누르거나 쭉 끌어도 뿌려요" if ok else "", 15)
+	hint.modulate.a = 0.7
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.visible = ok
+	box.add_child(hint)
+
+
+func _seed_line(box: Control, icon: String, text: String, sub: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	var ic := TextureRect.new()
+	ic.texture = load("res://assets/art/%s.png" % icon)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.custom_minimum_size = Vector2(30, 30)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(ic)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", -2)
+	row.add_child(col)
+	col.add_child(_ink_label(text, 20))
+	if sub != "":
+		var l := _ink_label(sub, 16)
+		l.modulate.a = 0.7
+		col.add_child(l)
+
+
+func _place_seed_card(vp: Vector2) -> void:
+	## 카드는 씨앗 동그라미들 옆 (오른쪽, 안 되면 왼쪽, 안 되면 위)에 둬요. 화면 밖으로는 안 나가요
+	var card: Control = _seed_card
+	card.reset_size()
+	var sz := card.size
+	var a := _menu_anchor.position
+	var half := 0.0
+	for ch in _menu_anchor.get_children():
+		if ch is Button:
+			half = maxf(half, absf(ch.position.x + ch.size.x * 0.5) + ch.size.x * 0.5)
+	var y := -170.0 - sz.y * 0.5
+	var cands := [Vector2(half + 16, y), Vector2(-half - 16 - sz.x, y), Vector2(-sz.x * 0.5, -230.0 - sz.y)]
+	var pick: Vector2 = cands[0]
+	for cpos in cands:
+		var g: Vector2 = a + cpos
+		if g.x >= 8 and g.y >= 8 and g.x + sz.x <= vp.x - 8 and g.y + sz.y <= vp.y - 8:
+			pick = cpos
+			break
+	var gp: Vector2 = a + pick
+	gp.x = clampf(gp.x, 8, vp.x - sz.x - 8)
+	gp.y = clampf(gp.y, 8, vp.y - sz.y - 8)
+	card.position = gp - a
+
 func _build_status_panel(t: Dictionary) -> void:
-	## 자라는 작물의 상태 창: 온도, 물, 영양분 + 물 주기, 비료 주기 버튼
+	## 자라는 작물의 상태 창: 온도, 물, 영양분을 아이콘 + 알맞은 범위 막대로 + 물 주기, 비료 주기 버튼
 	var c: Dictionary = GameData.CROPS[t.crop]
 	var win := PanelContainer.new()
-	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 4, 24)
+	var sb := _round_style(Color("#fff7e4"), Color("#7a4c30"), 4, 24)
 	sb.set_content_margin_all(16)
 	sb.shadow_color = Color(0, 0, 0, 0.2)
 	sb.shadow_size = 8
 	win.add_theme_stylebox_override("panel", sb)
 	_menu_anchor.add_child(win)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 8)
 	win.add_child(box)
 
 	var head := HBoxContainer.new()
@@ -4352,31 +4555,41 @@ func _build_status_panel(t: Dictionary) -> void:
 	var icon := TextureRect.new()
 	icon.texture = load("res://assets/art/item_%s.png" % t.crop)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.custom_minimum_size = Vector2(48, 48)
+	icon.custom_minimum_size = Vector2(52, 52)
 	head.add_child(icon)
 	var title := VBoxContainer.new()
 	title.add_theme_constant_override("separation", 0)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	var name_l := _ink_label(c.name, 26)
-	title.add_child(name_l)
+	title.add_child(_ink_label(c.name, 26))
 	_status["time"] = _ink_label("", 17)
+	_status.time.modulate.a = 0.8
 	title.add_child(_status.time)
-	_status["grade"] = _ink_label("", 17)
-	title.add_child(_status.grade)
+	# 예상 등급: 오른쪽에 동그란 도장
+	var gp := PanelContainer.new()
+	gp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(gp)
+	var gl := _ink_label("", 19)
+	gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gp.add_child(gl)
+	_status["grade_pill"] = gp
+	_status["grade"] = gl
 
-	_status["temp"] = _status_row(box, "온도", Color("#ff9a4a"))
-	_status["water"] = _status_row(box, "물", Color("#4aa8f0"))
-	_status["food"] = _status_row(box, "영양분", Color("#7cc650"))
-	# 막대 위 초록 띠: 이 작물이 좋아하는 범위
+	_status["temp"] = _status_row(box, "icon_temperature", "온도")
+	_status["water"] = _status_row(box, "icon_water", "물")
+	_status["food"] = _status_row(box, "icon_nutrient", "영양분")
 	var tr: Array = c.temp
-	_status_band(_status.temp.bar, _temp_frac(tr[0]), _temp_frac(tr[1]))
+	_status.temp.gauge.set_meta("lo", _temp_frac(tr[0]))
+	_status.temp.gauge.set_meta("hi", _temp_frac(tr[1]))
 	var wt: Array = GameState.water_type(t.crop)
-	_status_band(_status.water.bar, wt[0] / 100.0, wt[1] / 100.0)
-	_status_band(_status.food.bar, GameData.NUTRIENT_GOOD / 100.0, 1.0)
-	var likes := _ink_label("좋아해요: %d~%d°C · 물 %s" % [tr[0], tr[1], wt[3]], 16)
-	likes.modulate.a = 0.75
-	box.add_child(likes)
-	box.move_child(likes, 1)
+	_status.water.gauge.set_meta("lo", wt[0] / 100.0)
+	_status.water.gauge.set_meta("hi", wt[1] / 100.0)
+	_status.food.gauge.set_meta("lo", GameData.NUTRIENT_GOOD / 100.0)
+	_status.food.gauge.set_meta("hi", 1.0)
+	_status["tip"] = _ink_label("", 15)
+	_status.tip.modulate.a = 0.7
+	_status.tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_status.tip)
 
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 10)
@@ -4385,7 +4598,7 @@ func _build_status_panel(t: Dictionary) -> void:
 	var w := _shop_button("물 주기")
 	w.icon = load("res://assets/art/icon_water.png")
 	w.expand_icon = true
-	w.custom_minimum_size = Vector2(150, 52)
+	w.custom_minimum_size = Vector2(170, 52)
 	w.add_theme_constant_override("icon_max_width", 36)
 	w.pressed.connect(func():
 		var tt: Dictionary = GameState.get_tile(_menu_tile)
@@ -4395,7 +4608,7 @@ func _build_status_panel(t: Dictionary) -> void:
 	var f := _shop_button("비료 주기")
 	f.icon = load("res://assets/art/icon_fertilizer.png")
 	f.expand_icon = true
-	f.custom_minimum_size = Vector2(150, 52)
+	f.custom_minimum_size = Vector2(170, 52)
 	f.add_theme_constant_override("icon_max_width", 36)
 	f.pressed.connect(func():
 		var dim: bool = GameState.inventory.get("fertilizer", 0) <= 0
@@ -4411,40 +4624,89 @@ func _temp_frac(temp: float) -> float:
 	return clampf((temp + 10.0) / 50.0, 0.0, 1.0)
 
 
-func _status_band(bar: ProgressBar, a: float, b: float) -> void:
-	## 막대 위에 "좋아하는 범위"를 초록 테두리 띠로 보여 줘요
-	var band := Panel.new()
-	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	band.add_theme_stylebox_override("panel", _round_style(Color(0.3, 0.75, 0.2, 0.18), Color("#3a8a2a"), 2, 6))
-	band.anchor_left = clampf(a, 0.0, 1.0)
-	band.anchor_right = clampf(b, 0.0, 1.0)
-	band.anchor_top = 0.0
-	band.anchor_bottom = 1.0
-	band.offset_top = -3
-	band.offset_bottom = 3
-	bar.add_child(band)
-
-
-func _status_row(box: Control, title: String, color: Color) -> Dictionary:
+func _status_row(box: Control, icon: String, title: String) -> Dictionary:
+	## 한 줄: [아이콘] 이름 ........ [알맞아요] / 아래에 알맞은 범위(초록)와 지금 위치(동그라미)를 보여 주는 막대
+	var card := PanelContainer.new()
+	var csb := _round_style(Color(1, 1, 1, 0.7), Color(0.48, 0.3, 0.19, 0.25), 2, 14)
+	csb.content_margin_left = 10
+	csb.content_margin_right = 12
+	csb.content_margin_top = 5
+	csb.content_margin_bottom = 5
+	card.add_theme_stylebox_override("panel", csb)
+	box.add_child(card)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	box.add_child(row)
-	var name_l := _ink_label(title, 19)
-	name_l.custom_minimum_size.x = 64
-	row.add_child(name_l)
-	var bar := ProgressBar.new()
-	bar.max_value = 1.0
-	bar.step = 0.0
-	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(130, 20)
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.add_theme_stylebox_override("background", _round_style(Color(0.3, 0.2, 0.12, 0.25), Color(0, 0, 0, 0), 0, 10))
-	bar.add_theme_stylebox_override("fill", _round_style(color, Color(0, 0, 0, 0), 0, 10))
-	row.add_child(bar)
-	var val := _ink_label("", 18)
-	val.custom_minimum_size.x = 190
-	row.add_child(val)
-	return {"bar": bar, "text": val}
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+	var ic := TextureRect.new()
+	ic.texture = load("res://assets/art/%s.png" % icon)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.custom_minimum_size = Vector2(32, 32)
+	row.add_child(ic)
+	var name_box := VBoxContainer.new()
+	name_box.add_theme_constant_override("separation", 0)
+	name_box.custom_minimum_size.x = 84
+	name_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(name_box)
+	name_box.add_child(_ink_label(title, 20))
+	var sub := _ink_label("", 15)
+	sub.modulate.a = 0.75
+	name_box.add_child(sub)
+	var gauge := Control.new()
+	gauge.custom_minimum_size = Vector2(190, 24)
+	gauge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gauge.set_meta("lo", 0.0)
+	gauge.set_meta("hi", 1.0)
+	gauge.set_meta("val", 0.0)
+	gauge.set_meta("col", Color("#3a8a2a"))
+	gauge.draw.connect(_draw_gauge.bind(gauge))
+	row.add_child(gauge)
+	var pill := PanelContainer.new()
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(pill)
+	var pl := Label.new()
+	pl.add_theme_font_size_override("font_size", 18)
+	pl.add_theme_color_override("font_color", Color.WHITE)
+	pl.add_theme_constant_override("outline_size", 0)
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pill.custom_minimum_size.x = 132
+	pill.add_child(pl)
+	return {"gauge": gauge, "pill": pill, "pill_label": pl, "text": sub}
+
+
+func _draw_gauge(g: Control) -> void:
+	var w := g.size.x
+	var h := 12.0
+	var y := (g.size.y - h) * 0.5
+	var track := _round_style(Color(0.48, 0.3, 0.19, 0.16), Color(0, 0, 0, 0), 0, 6)
+	track.draw(g.get_canvas_item(), Rect2(0, y, w, h))
+	var lo: float = g.get_meta("lo")
+	var hi: float = g.get_meta("hi")
+	var zone := _round_style(Color(0.45, 0.8, 0.3, 0.75), Color(0, 0, 0, 0), 0, 6)
+	zone.draw(g.get_canvas_item(), Rect2(w * lo, y, maxf(w * (hi - lo), 6.0), h))
+	var x := clampf(w * float(g.get_meta("val")), 9.0, w - 9.0)
+	var col: Color = g.get_meta("col")
+	g.draw_circle(Vector2(x, g.size.y * 0.5), 10.0, Color.WHITE)
+	g.draw_circle(Vector2(x, g.size.y * 0.5), 7.0, col)
+	g.draw_arc(Vector2(x, g.size.y * 0.5), 10.0, 0, TAU, 24, INK, 2.0, true)
+
+
+func _set_status_row(r: Dictionary, val: float, state: String, good: int, sub: String) -> void:
+	## good: 2 알맞아요(초록), 1 조금(주황), 0 나빠요(빨강), -1 너무 젖음(파랑)
+	var col: Color = {2: Color("#3a9a2a"), 1: Color("#e0902a"), 0: Color("#d04a3a"), -1: Color("#3a78d8")}[good]
+	r.gauge.set_meta("val", val)
+	r.gauge.set_meta("col", col)
+	r.gauge.queue_redraw()
+	r.pill_label.text = state
+	var psb := _round_style(col, Color(0, 0, 0, 0), 0, 14)
+	psb.content_margin_left = 12
+	psb.content_margin_right = 12
+	psb.content_margin_top = 2
+	psb.content_margin_bottom = 2
+	r.pill.add_theme_stylebox_override("panel", psb)
+	r.text.text = sub
 
 
 func _update_status() -> void:
@@ -4454,48 +4716,48 @@ func _update_status() -> void:
 		return
 	var c: Dictionary = GameData.CROPS[t.crop]
 	var left := int(ceil(GameState.time_left(t)))
-	_status.time.text = "다 자라기까지 %d분 %d초 (잘 챙기면 등급이 올라요)" % [left / 60, left % 60]
+	_status.time.text = "다 자라기까지 %d분 %d초" % [left / 60, left % 60]
 	var g := GameState.harvest_grade(t)
-	_status.grade.text = "지금 이대로면 %s 등급 (좋은 조건 %d%%)" % [GameData.GRADE_NAMES[g], int(GameState.good_ratio(t) * 100.0)]
-	_status.grade.add_theme_color_override("font_color", [Color("#b05a3a"), INK, Color("#2f8a2a")][g])
+	var gcol: Color = [Color("#d04a3a"), Color("#e0902a"), Color("#3a9a2a")][g]
+	_status.grade.text = "%s 등급으로\n예상돼요" % GameData.GRADE_NAMES[g]
+	_status.grade.add_theme_color_override("font_color", gcol)
+	var gsb := _round_style(Color(1, 1, 1, 0.9), gcol, 3, 16)
+	gsb.content_margin_left = 12
+	gsb.content_margin_right = 12
+	gsb.content_margin_top = 4
+	gsb.content_margin_bottom = 4
+	_status.grade_pill.add_theme_stylebox_override("panel", gsb)
 
 	var temp := GameState.temperature()
 	var r: Array = c.temp
-	_status.temp.bar.value = _temp_frac(temp)
+	var tsub := "%d°C" % temp
 	match GameState.temp_state(t.crop):
 		"ok":
-			_status.temp.text.text = "%d°C 알맞아요" % temp
-			_status.temp.text.add_theme_color_override("font_color", Color("#3a8a2a"))
+			_set_status_row(_status.temp, _temp_frac(temp), "알맞아요", 2, tsub)
 		var ts:
-			_status.temp.text.text = "%d°C 너무 %s (등급↓)" % [temp, "추워요" if ts == "cold" else "더워요"]
-			_status.temp.text.add_theme_color_override("font_color", Color("#d04a3a"))
+			_set_status_row(_status.temp, _temp_frac(temp), "너무 추워요" if ts == "cold" else "너무 더워요", 0, tsub)
 
 	var m: float = t.moisture
-	_status.water.bar.value = m / 100.0
+	var wt: Array = GameState.water_type(t.crop)
+	var wsub := "수분 %d" % int(m)
 	match GameState.moisture_state(t):
 		"dry0":
-			_status.water.text.text = "바싹 말랐어요! 물을 줘요 (등급↓)"
-			_status.water.text.add_theme_color_override("font_color", Color("#d04a3a"))
+			_set_status_row(_status.water, 0.0, "바싹 말랐어요", 0, wsub)
 		"dry":
-			_status.water.text.text = "%d 조금 말랐어요 (등급↓)" % int(m)
-			_status.water.text.add_theme_color_override("font_color", Color("#c08010"))
+			_set_status_row(_status.water, m / 100.0, "목말라요", 1, wsub)
 		"wet":
-			_status.water.text.text = "%d 너무 젖었어요 (등급↓)" % int(m)
-			_status.water.text.add_theme_color_override("font_color", Color("#3a68c8"))
+			_set_status_row(_status.water, m / 100.0, "너무 젖었어요", -1, wsub)
 		_:
-			_status.water.text.text = "%d 알맞아요" % int(m)
-			_status.water.text.add_theme_color_override("font_color", Color("#3a8a2a"))
+			_set_status_row(_status.water, m / 100.0, "알맞아요", 2, wsub)
 
-	_status.food.bar.value = t.nutrient / 100.0
+	var nsub := "%d%%" % t.nutrient
 	if t.nutrient < GameData.NUTRIENT_LOW:
-		_status.food.text.text = "%d%% 부족해요 (등급↓)" % t.nutrient
-		_status.food.text.add_theme_color_override("font_color", Color("#d04a3a"))
+		_set_status_row(_status.food, t.nutrient / 100.0, "부족해요", 0, nsub)
 	elif t.nutrient < GameData.NUTRIENT_GOOD:
-		_status.food.text.text = "%d%% 조금 모자라요" % t.nutrient
-		_status.food.text.add_theme_color_override("font_color", Color("#c08010"))
+		_set_status_row(_status.food, t.nutrient / 100.0, "조금 모자라요", 1, nsub)
 	else:
-		_status.food.text.text = "%d%% 넉넉해요" % t.nutrient
-		_status.food.text.add_theme_color_override("font_color", Color("#3a8a2a"))
+		_set_status_row(_status.food, t.nutrient / 100.0, "넉넉해요", 2, nsub)
+	_status.tip.text = "동그라미가 초록 칸 안에 있으면 등급이 올라가요" if g < 2 else "아주 잘 크고 있어요!"
 	_status.water_btn.modulate.a = 1.0 if GameState.water_need(t) else 0.5
 	_status.fert_btn.modulate.a = 1.0 if GameState.inventory.get("fertilizer", 0) > 0 and t.nutrient < 100 else 0.5
 	_status.fert_btn.text = "비료 (%d)" % GameState.inventory.get("fertilizer", 0)
@@ -4522,13 +4784,21 @@ func _update_tile_menu() -> void:
 	var world := Iso.tile_center(_menu_tile)
 	var screen: Vector2 = _to_ui(get_viewport().get_canvas_transform() * world)
 	var vp := _root.size
-	_menu_anchor.position = Vector2(clamp(screen.x, 260, vp.x - 260), clamp(screen.y, 300, vp.y - 40))
+	var top := 380.0 if _menu_mode == "seeds" else 300.0  # 씨앗은 두 줄이라 위가 잘리지 않게
+	_menu_anchor.position = Vector2(clamp(screen.x, 260, vp.x - 260), clamp(screen.y, top, vp.y - 40))
 	if _menu_mode == "crop" and _status.has("panel"):
 		_update_status()
 		if _status.has("panel"):
 			var p: Control = _status.panel
 			p.reset_size()
-			p.position = Vector2(-p.size.x * 0.5, -p.size.y - 70)
+			var pp := Vector2(-p.size.x * 0.5, -p.size.y - 70)
+			if _menu_anchor.position.y + pp.y < 8:
+				pp.y = 60.0  # 위에 자리가 없으면 칸 아래로
+			var gx := clampf(_menu_anchor.position.x + pp.x, 8, vp.x - p.size.x - 8)
+			var gy := clampf(_menu_anchor.position.y + pp.y, 8, vp.y - p.size.y - 8)
+			p.position = Vector2(gx, gy) - _menu_anchor.position
+	elif _menu_mode == "seeds" and _seed_card != null:
+		_place_seed_card(vp)
 	elif _menu_mode == "field":
 		var t: Dictionary = GameState.get_tile(_menu_tile)
 		if t.ground != "soil" or t.crop != "":
@@ -4539,6 +4809,9 @@ func _close_tile_menu() -> void:
 	_menu_tile = Vector2i(-1, -1)
 	_menu_mode = ""
 	_status = {}
+	_seed_pick = ""
+	_seed_card = null
+	GameState.seed_preview = ""
 	for c in _menu_anchor.get_children():
 		c.queue_free()
 	_menu_layer.visible = false
@@ -4865,12 +5138,32 @@ func _tour_target(id: String) -> Control:
 	return c
 
 
-func start_tour() -> void:
-	## 화면 안내 시작. 첫 인사 뒤, 또는 설정에서 다시 보기
+func start_tour(replay := false) -> void:
+	## 화면 안내 시작. 첫 인사 뒤(레벨, 에너지, 코인만), 또는 설정에서 다시 보기(전부)
+	_tour_kind = "replay" if replay else "open"
+	_tour_vars = {}
+	_run_tour(GameData.UI_TOUR_REPLAY if replay else GameData.UI_TOUR)
+
+
+func start_context_tour(ids: Array, vars := {}) -> void:
+	## 필요할 때 한 번씩 나오는 안내 (상점, 꾸미기, 할 일...). 본 것으로 저장해요
+	var steps: Array = []
+	for id in ids:
+		steps.append_array(GameData.CONTEXT_TOURS[id])
+		GameState.tours_seen[id] = true
+	GameState.save_game()
+	_tour_kind = "context"
+	_tour_vars = vars
+	_run_tour(steps)
+
+
+func _run_tour(src: Array) -> void:
 	_tour_steps = []
-	for step in GameData.UI_TOUR:
+	for step in src:
 		if step.target == "" or _tour_target(step.target) != null:
 			_tour_steps.append(step)
+	if _tour_steps.is_empty():
+		return
 	_tour_page = 0
 	_close_tile_menu()
 	GameState.brush = ""
@@ -4882,11 +5175,18 @@ func _show_tour_page() -> void:
 	var step: Dictionary = _tour_steps[_tour_page]
 	var last := _tour_page == _tour_steps.size() - 1
 	var text: String = step.text.replace("{regen}", str(int(round(GameState.energy_regen_seconds()))))
-	if last and GameState.tutorial_over:
+	for k in _tour_vars:
+		text = text.replace("{%s}" % k, str(_tour_vars[k]))
+	if last and _tour_kind == "replay" and step.target == "":
 		text = GameData.UI_TOUR_REPLAY_END  # 설정에서 다시 볼 때는 밭으로 가자는 말 대신
 	_tour_text.text = text
-	_tour_count.text = "%d / %d" % [_tour_page + 1, _tour_steps.size()]
-	_tour_next.text = ("닫기" if GameState.tutorial_over else "밭으로 가기") if last else "다음"
+	_tour_count.text = "%d / %d" % [_tour_page + 1, _tour_steps.size()] if _tour_steps.size() > 1 else ""
+	var done_text := "알겠네"
+	if _tour_kind == "replay":
+		done_text = "닫기"
+	elif _tour_kind == "open" and not GameState.tutorial_over:
+		done_text = "밭으로 가기"
+	_tour_next.text = done_text if last else "다음"
 	_tour_skip.visible = not last
 	Sfx.play("page", -6.0)
 	_place_tour()
@@ -4926,3 +5226,5 @@ func _tour_next_page() -> void:
 
 func _end_tour() -> void:
 	_tour_layer.visible = false
+	if _tour_kind == "context":
+		_tour_rest = 12.0
