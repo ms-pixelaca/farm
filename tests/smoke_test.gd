@@ -108,9 +108,26 @@ func _ready() -> void:
 	if gs.tiles[spot].ground != "grass":
 		spot = Vector2i(12, 3)  # 닭장이 그 자리에 생겼으면 옆 칸
 	gs.tiles[spot].obstacle = ""
-	check(gs.place_field(spot) and gs.tiles[spot].ground == "soil" and not gs.tiles[spot].tilled and not gs.placing_field, "풀밭에 밭 놓기 (갈아야 함)")
+	check(gs.place_field(spot) and gs.tiles[spot].ground == "soil" and not gs.tiles[spot].tilled and gs.placing_field, "풀밭에 밭 놓기 (갈아야 함, 한도까지 계속 놓기)")
+	gs.placing_field = false
+	var bag_before: int = gs.inventory.field
 	gs.pick_up_field(spot)
-	check(gs.tiles[spot].ground == "grass" and gs.inventory.field == 1, "밭 거두기 -> 가방")
+	check(gs.tiles[spot].ground == "grass" and gs.inventory.field == bag_before + 1, "밭 거두기 -> 가방")
+	gs.inventory.field = 1
+	# 연속 놓기: 한 번 시작하면 한도까지 계속, 한도에서 저절로 끝
+	var saved_fields: Dictionary = gs.inventory.duplicate()
+	gs.inventory.field = 0
+	check(gs.start_placing_field() and gs.fields_left() == gs.field_limit() - gs.fields_owned() + 1, "밭 놓기 시작 (무료 밭 저절로 받기)")
+	var placed: Array = []
+	for q in gs.tiles.keys():
+		if gs.placing_field and gs.can_place_field(q):
+			gs.place_field(q)
+			placed.append(q)
+	check(not gs.placing_field and gs.fields_owned() == gs.field_limit(), "한도까지 연속으로 놓고 저절로 끝 (%d칸)" % placed.size())
+	for q in placed:
+		gs.tiles[q].ground = "grass"
+		gs.tiles[q].tilled = false
+	gs.inventory = saved_fields
 
 	gs.do_action(f2, "plant:potato")
 	check(gs.tiles[f2].crop == "potato", "Lv2 이상이면 감자 심음")

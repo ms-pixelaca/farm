@@ -167,6 +167,9 @@ func _cancel_drag() -> void:
 	player.drag_goal = Vector2.INF
 
 
+const PAINT_OBJS := ["brush", "harvest", "path", "field_paint"]  # 쭉 끌면 지나가는 칸마다 하는 것들
+
+
 func _start_drag() -> void:
 	_dragging = true
 	drag_obj = ""
@@ -189,7 +192,7 @@ func _start_drag() -> void:
 	elif GameState.placing_deco != "":
 		drag_obj = GameState.placing_deco
 	elif GameState.placing_field:
-		drag_obj = "field"
+		drag_obj = "field_paint"  # 밭 놓는 중: 쭉 끌면 지나가는 풀밭마다 밭을 깔아요
 	elif GameState.edit_mode and tt != null:
 		if tt.ground in GameData.BUILDINGS:
 			drag_obj = tt.ground
@@ -204,7 +207,7 @@ func _start_drag() -> void:
 	if drag_obj != "":
 		Sfx.play("click")
 	_last_brush = _world(_press_pos)
-	if drag_obj == "brush" or drag_obj == "harvest" or drag_obj == "path":
+	if drag_obj in PAINT_OBJS:
 		_brush_at(_last_brush)
 
 
@@ -217,6 +220,11 @@ func _brush_at(world: Vector2) -> void:
 	if drag_obj == "path":
 		GameState.paint_path(t)
 		return
+	if drag_obj == "field_paint":
+		if GameState.placing_field and GameState.can_place_field(t):
+			GameState.place_field(t)
+			Sfx.play("place", -6.0)
+		return
 	if drag_obj == "harvest":
 		var bt := _bubble_tile(world)
 		if bt.x > -999:
@@ -226,7 +234,7 @@ func _brush_at(world: Vector2) -> void:
 
 
 func _update_drag(mouse: Vector2) -> void:
-	if drag_obj == "brush" or drag_obj == "harvest" or drag_obj == "path":
+	if drag_obj in PAINT_OBJS:
 		# 손가락이 빨리 지나가도 칸을 놓치지 않게 촘촘히 확인해요
 		var steps := int(ceil(_last_brush.distance_to(mouse) / 16.0))
 		for i in range(1, steps + 1):
@@ -252,7 +260,7 @@ func _end_drag() -> void:
 	player.drag_goal = Vector2.INF
 	var obj := drag_obj
 	drag_obj = ""
-	if obj == "" or obj == "brush" or obj == "harvest" or obj == "path":
+	if obj == "" or obj in PAINT_OBJS:
 		return
 	if obj == "field":
 		GameState.place_field(drag_tile)
@@ -269,7 +277,7 @@ func _end_drag() -> void:
 
 func _draw_drag_ghost() -> void:
 	## 끄는 물건을 손가락 아래 칸에 반투명하게 그려요. 못 놓는 곳이면 빨갛게
-	if _dragging and drag_obj != "" and drag_obj != "brush" and drag_obj != "harvest" and drag_obj != "path":
+	if _dragging and drag_obj != "" and not drag_obj in PAINT_OBJS:
 		_draw_ghost_at(drag_tile, drag_ok and GameState.get_tile(drag_tile) != null)
 
 
