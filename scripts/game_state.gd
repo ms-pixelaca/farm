@@ -92,6 +92,8 @@ var raccoon_visit := -1    # 너구리가 몇 번째로 온 건지 (바뀌면 �
 var raccoon_sold := {}     # 이번에 너구리에게서 산 개수 {"energy_candy": 1}
 var raccoon_bought := 0    # 이번에 너구리가 사 간 찾는 물건 개수
 var tips_done := {}        # 끝낸 새 기능 안내 {"coop": true, ...}
+var tours_seen := {}       # 본 상황 안내 {"shop": true, ...} (GameData.CONTEXT_TOURS)
+var last_built := ""       # 방금 지은 건물 (꾸미기 안내에서 이름을 불러요, 저장 안 함)
 var quest_date := ""       # 하루 퀘스트를 만든 현실 날짜 "2026-11-28"
 var quests := []           # [{"id": "harvest", "need": 5, "have": 0, "claimed": false}]
 var quest_bonus_claimed := false
@@ -2311,6 +2313,8 @@ func new_game() -> void:
 	intro_seen = false
 	tutorial_done = {}
 	tips_done = {}
+	tours_seen = {}
+	last_built = ""
 	story_chapter = 0
 	story_seen = false
 	story_have = 0
@@ -2554,6 +2558,7 @@ func place_building(p: Vector2i) -> bool:
 	for q in building_cells(at):
 		tile_event.emit(q, "place", "")
 	message.emit("%s 을(를) 지었어요!" % GameData.BUILDING_NAMES[kind])
+	last_built = kind
 	tip_mark("build_" + kind)
 	if kind == "kitchen":
 		tutorial_mark("build")
@@ -3111,6 +3116,7 @@ func save_game() -> void:
 		"build_by_shop": build_by_shop,
 		"owl_met": owl_met,
 		"tips_done": tips_done,
+		"tours_seen": tours_seen,
 		"story_chapter": story_chapter,
 		"story_seen": story_seen,
 		"story_have": story_have,
@@ -3261,6 +3267,15 @@ func load_game() -> bool:
 	_place_buildings()
 	owl_met = bool(data.get("owl_met", research_done.size() > 1 or research_now.id != ""))
 	turtle_met = bool(data.get("turtle_met", false))
+	tours_seen = {}
+	if data.has("tours_seen"):
+		var ts = data.get("tours_seen", {})
+		if ts is Dictionary:
+			for k in ts:
+				tours_seen[str(k)] = true
+	elif turtle_met:
+		for k in GameData.CONTEXT_TOURS:
+			tours_seen[k] = true  # 옛 저장: 화면 안내를 이미 다 봤어요
 	turtle_request = int(data.get("turtle_request", 0))
 	friends = {}
 	var fr = data.get("friends", {})

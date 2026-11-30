@@ -136,6 +136,7 @@ var _levels_box: VBoxContainer
 var _levels_scroll: ScrollContainer
 var _levelup_title: Label
 var _levelup_text: Label
+var _levelup_news: VBoxContainer  # 새로 열린 작물 / 연구 / 요리
 var _intro: Control
 var _intro_text: Label
 var _intro_hint: Label
@@ -177,6 +178,10 @@ var _tour_next: Button
 var _tour_skip: Button
 var _tour_steps: Array = []   # 이번에 보여 줄 단계 (찾을 수 없는 버튼은 빼고)
 var _tour_page := 0
+var _tour_kind := ""         # "open" 첫 안내, "replay" 설정에서 다시 보기, "context" 필요할 때 나오는 안내
+var _tour_vars := {}         # 상황 안내 글에 넣을 말 ({fields}, {building}, {weather})
+var _built_wait := 0.0       # 건물을 지은 뒤 조금 있다가 꾸미기 안내
+var _tour_rest := 0.0        # 상황 안내가 끝난 뒤 다음 안내까지 쉬는 시간 (줄줄이 나오지 않게)
 var _tour_targets := {}       # 이름 -> 강조할 Control
 
 const INTRO_SCENES := [  # 프롤로그 《해달의 첫 밭》. 사진 n 장 = assets/art/intro/intro_n.png, "photo": 0 이면 사진은 그대로 두고 글만
@@ -354,6 +359,8 @@ func _ready() -> void:
 		GameState.placing_field = false
 		GameState.edit_mode = not GameState.edit_mode
 		GameState.tip_mark("edit")
+		if GameState.tutorial_over:
+			GameState.tours_seen["edit"] = true  # 이미 써 봤으면 안내는 안 해도 돼요
 		GameState.placing_deco = ""
 		GameState.placing_building = ""
 		GameState.path_mode = ""
@@ -760,12 +767,15 @@ func _build_levelup(root: Control) -> void:
 	_levelup_title.add_theme_color_override("font_color", Color("#ffb020"))
 	_levelup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_levelup_title)
+	_levelup_news = VBoxContainer.new()
+	_levelup_news.add_theme_constant_override("separation", 8)
+	_levelup_news.custom_minimum_size.x = 480
+	box.add_child(_levelup_news)
 	_levelup_text = Label.new()
-	_levelup_text.add_theme_color_override("font_color", INK)
+	_levelup_text.add_theme_font_size_override("font_size", 18)
+	_levelup_text.add_theme_color_override("font_color", Color("#a08a70"))
 	_levelup_text.add_theme_constant_override("outline_size", 0)
 	_levelup_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_levelup_text.custom_minimum_size.x = 440
-	_levelup_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_levelup_text)
 	var ok := _shop_button("확인")
 	ok.custom_minimum_size = Vector2(220, 60)
@@ -893,16 +903,61 @@ func _confetti() -> void:
 	get_tree().create_timer(3.5).timeout.connect(cp.queue_free)
 
 
-func _on_leveled_up(level: int, unlock_text: String) -> void:
+func _on_leveled_up(level: int, _unlock_text: String) -> void:
 	_confetti()
 	_levelup_title.text = "레벨 업! Lv.%d" % level
 	var max_e := GameState.max_energy()
-	_levelup_text.text = "%s\n최대 에너지 %d, 에너지 가득! 코인 +%d" % [unlock_text, max_e, level * GameData.LEVELUP_COINS]
+	_fill_levelup_news(level)
+	_levelup_text.text = "에너지 가득! (최대 %d)   코인 +%d" % [max_e, level * GameData.LEVELUP_COINS]
 	_levelup.visible = true
 	_levelup.pivot_offset = _levelup.size * 0.5
 	_levelup.scale = Vector2(0.6, 0.6)
 	var tw := create_tween()
 	tw.tween_property(_levelup, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _fill_levelup_news(level: int) -> void:
+	## 새로 열린 작물, 연구, 요리만 그림과 이름으로 (씨앗, 건물, 밭 수 같은 말은 빼요)
+	for c in _levelup_news.get_children():
+		c.queue_free()
+	var news := GameData.levelup_news(level)
+	var groups := [
+		["새로 열린 작물", news.crops.map(func(id): return ["res://assets/art/item_%s.png" % id, GameData.CROPS[id].name])],
+		["새로 열린 연구", news.research.map(func(r): return ["res://assets/art/dish_%s.png" % r.get("skill", ""), r.name])],
+		["새로 열린 요리", news.dishes.map(func(id): return ["res://assets/art/item_%s.png" % id, GameData.RECIPES[id].name])],
+	]
+	for g in groups:
+		if g[1].is_empty():
+			continue
+		var head := Label.new()
+		head.text = g[0]
+		head.add_theme_font_size_override("font_size", 20)
+		head.add_theme_color_override("font_color", Color("#a07050"))
+		head.add_theme_constant_override("outline_size", 0)
+		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_levelup_news.add_child(head)
+		var row := HFlowContainer.new()
+		row.alignment = FlowContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("h_separation", 18)
+		_levelup_news.add_child(row)
+		for it in g[1]:
+			var chip := HBoxContainer.new()
+			chip.add_theme_constant_override("separation", 6)
+			row.add_child(chip)
+			if ResourceLoader.exists(it[0]):
+				var icon := TextureRect.new()
+				icon.texture = load(it[0])
+				icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				icon.custom_minimum_size = Vector2(52, 52)
+				chip.add_child(icon)
+			var name_l := _ink_label(str(it[1]), 24)
+			name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			chip.add_child(name_l)
+	if _levelup_news.get_child_count() == 0:
+		var l := _ink_label("농장이 한 뼘 더 자랐어요!", 22)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_levelup_news.add_child(l)
 
 
 func _build_intro(root: Control) -> void:
@@ -2001,7 +2056,7 @@ func _build_settings_window(root: Control) -> void:
 	var tour := _shop_button("화면 안내 다시 보기")
 	tour.pressed.connect(func():
 		_settings_layer.visible = false
-		start_tour())
+		start_tour(true))
 	box.add_child(tour)
 	var ver := _ink_label("해달 농장 %s" % ProjectSettings.get_setting("application/config/version", ""), 18)
 	ver.add_theme_color_override("font_color", Color("#a08a70"))
@@ -2044,6 +2099,8 @@ func _build_daily_window(root: Control) -> void:
 
 func _open_daily() -> void:
 	GameState.tip_mark("daily")
+	if GameState.tutorial_over:
+		GameState.tours_seen["daily"] = true
 	GameState.refresh_daily()
 	_fill_daily()
 	_daily_layer.visible = true
@@ -2722,6 +2779,7 @@ func _update_guide(delta: float) -> void:
 	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
+	_maybe_context_tour(busy, step, delta)
 	if step.is_empty():
 		if _tutorial_running:
 			# 방금 다 끝냈어요: 할아버지와 셰프가 마지막 인사를 해요 (건너뛰었으면 짧게)
@@ -2784,6 +2842,39 @@ func _update_guide(delta: float) -> void:
 	_guide_text.text = text
 	_guide.visible = not busy or (step.id == "build" and GameState.placing_building != "")
 	_pulse_ui(str(step.get("ui", "")) if _guide.visible and GameState.placing_building == "" else "")
+
+
+func _maybe_context_tour(busy: bool, step: Dictionary, delta: float) -> void:
+	## 필요해진 순간에 거북 할아버지가 화면을 짚어 줘요 (한 번씩만)
+	if GameState.last_built != "" and GameState.tutorial_over:
+		_built_wait += delta
+	if busy or GameState.placing_building != "" or not GameState.intro_seen:
+		return
+	_tour_rest = maxf(0.0, _tour_rest - delta)
+	var seen: Dictionary = GameState.tours_seen
+	if not step.is_empty():
+		# 처음 안내 중: 할아버지(셰프) 이야기가 끝난 다음에
+		var talked: bool = not NpcData.TUTORIAL_TALK.has(step.id) or GameState.tutorial_talked.get(step.id, false)
+		if not talked:
+			return
+		if step.id == "build" and not seen.has("shop"):
+			start_context_tour(["shop"])
+		elif step.id == "eat" and not seen.has("bag"):
+			start_context_tour(["bag"])
+		return
+	if not GameState.tutorial_over or _guide_done_time > 0.0 or _tour_rest > 0.0:
+		return
+	if GameState.level >= 2 and GameState.field_limit() > GameData.FIELD_LIMIT[0] and not seen.has("field"):
+		var ids := ["field"]
+		if not seen.has("shop"):
+			ids.append("shop")
+		start_context_tour(ids, {"fields": GameState.field_limit()})
+	elif GameState.last_built != "" and _built_wait > 2.5 and not seen.has("edit"):
+		start_context_tour(["edit"], {"building": GameData.BUILDING_NAMES[GameState.last_built]})
+	elif GameState.daily_alert() and not seen.has("daily"):
+		start_context_tour(["daily"])
+	elif GameState.current_weather() in ["rain", "snow"] and not seen.has("date"):
+		start_context_tour(["date"], {"weather": "눈이" if GameState.current_weather() == "snow" else "비가"})
 
 
 func _pulse_ui(target: String) -> void:
@@ -5032,12 +5123,32 @@ func _tour_target(id: String) -> Control:
 	return c
 
 
-func start_tour() -> void:
-	## 화면 안내 시작. 첫 인사 뒤, 또는 설정에서 다시 보기
+func start_tour(replay := false) -> void:
+	## 화면 안내 시작. 첫 인사 뒤(레벨, 에너지, 코인만), 또는 설정에서 다시 보기(전부)
+	_tour_kind = "replay" if replay else "open"
+	_tour_vars = {}
+	_run_tour(GameData.UI_TOUR_REPLAY if replay else GameData.UI_TOUR)
+
+
+func start_context_tour(ids: Array, vars := {}) -> void:
+	## 필요할 때 한 번씩 나오는 안내 (상점, 꾸미기, 할 일...). 본 것으로 저장해요
+	var steps: Array = []
+	for id in ids:
+		steps.append_array(GameData.CONTEXT_TOURS[id])
+		GameState.tours_seen[id] = true
+	GameState.save_game()
+	_tour_kind = "context"
+	_tour_vars = vars
+	_run_tour(steps)
+
+
+func _run_tour(src: Array) -> void:
 	_tour_steps = []
-	for step in GameData.UI_TOUR:
+	for step in src:
 		if step.target == "" or _tour_target(step.target) != null:
 			_tour_steps.append(step)
+	if _tour_steps.is_empty():
+		return
 	_tour_page = 0
 	_close_tile_menu()
 	GameState.brush = ""
@@ -5049,11 +5160,18 @@ func _show_tour_page() -> void:
 	var step: Dictionary = _tour_steps[_tour_page]
 	var last := _tour_page == _tour_steps.size() - 1
 	var text: String = step.text.replace("{regen}", str(int(round(GameState.energy_regen_seconds()))))
-	if last and GameState.tutorial_over:
+	for k in _tour_vars:
+		text = text.replace("{%s}" % k, str(_tour_vars[k]))
+	if last and _tour_kind == "replay" and step.target == "":
 		text = GameData.UI_TOUR_REPLAY_END  # 설정에서 다시 볼 때는 밭으로 가자는 말 대신
 	_tour_text.text = text
-	_tour_count.text = "%d / %d" % [_tour_page + 1, _tour_steps.size()]
-	_tour_next.text = ("닫기" if GameState.tutorial_over else "밭으로 가기") if last else "다음"
+	_tour_count.text = "%d / %d" % [_tour_page + 1, _tour_steps.size()] if _tour_steps.size() > 1 else ""
+	var done_text := "알겠네"
+	if _tour_kind == "replay":
+		done_text = "닫기"
+	elif _tour_kind == "open" and not GameState.tutorial_over:
+		done_text = "밭으로 가기"
+	_tour_next.text = done_text if last else "다음"
 	_tour_skip.visible = not last
 	Sfx.play("page", -6.0)
 	_place_tour()
@@ -5093,3 +5211,5 @@ func _tour_next_page() -> void:
 
 func _end_tour() -> void:
 	_tour_layer.visible = false
+	if _tour_kind == "context":
+		_tour_rest = 12.0
