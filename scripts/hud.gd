@@ -3954,8 +3954,11 @@ func _animal_state_text(a: Dictionary) -> String:
 
 func _animal_row_text(a: Dictionary) -> String:
 	var state_col := "#3c9a2e" if a.state == "ready" else ("#d0702a" if a.state == "hungry" else "#7a6a5a")
-	return "[color=#%s]%s[/color] · %s\n[color=%s]%s[/color]" % [GameData.GENDER_COLORS[a.gender].to_html(false), GameState.gender_name(a),
-			GameData.PERSONALITIES[a.personality].name, state_col, _animal_state_text(a)]
+	# 희귀 기운(숨은 희귀 유전자 하나)도 목록에서 바로 보여요: ✧색 = 색 희귀종, ✧무늬 = 무늬 희귀종 쪽
+	var rg: Array = [] if GameState.is_rare(a) else GameState.rare_genes(a)
+	var rare_txt := "" if rg.is_empty() else " [color=#b070d0]✧%s[/color]" % "·".join(rg.map(func(g): return GameData.GENE_NAMES[g]))
+	return "[color=#%s]%s[/color] · %s%s\n[color=%s]%s[/color]" % [GameData.GENDER_COLORS[a.gender].to_html(false), GameState.gender_name(a),
+			GameData.PERSONALITIES[a.personality].name, rare_txt, state_col, _animal_state_text(a)]
 
 
 func _refresh_mate_rows() -> void:
@@ -4184,6 +4187,7 @@ func _update_animal() -> void:
 	var rg: Array = GameState.rare_genes(a)
 	if not rg.is_empty() and not GameState.is_rare(a):
 		info_text += "\n[color=#b070d0]✧ 희귀 기운: %s[/color]" % ", ".join(rg.map(func(g): return GameData.GENE_NAMES[g]))
+		info_text += "\n[color=#9a7ab0][font_size=17]같은 기운끼리 만나면 %s[/font_size][/color]" % ", ".join(rg.map(func(g): return GameData.ANIMAL_BREEDS[a.kind][GameData.RARE_BY_GENES[a.kind][g]].name))
 	if int(a.gen) > 0:
 		info_text += "\n%d대손" % (int(a.gen) + 1)
 	if _an.info.text != info_text:
