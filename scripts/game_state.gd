@@ -2461,11 +2461,12 @@ func new_game() -> void:
 			elif FIELD_RECT.has_point(p):
 				ground = "soil"
 			elif (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10):
-				ground = "path"  # 집 문에서 밭까지 길
+				ground = "grass"  # 예전엔 집 문에서 밭까지 길. 이제 새 게임은 길 없이 시작 (사용자 요청 2026-11-30). 장애물 없는 풀밭
 			elif p in POND_TILES:
 				ground = "water"
 			var obstacle := ""
-			if ground == "grass" or ground == "locked":
+			var was_path := (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10)
+			if (ground == "grass" and not was_path) or ground == "locked":
 				# 확장 땅은 장애물이 빽빽, 아래쪽과 오른쪽은 많고, 집 주변은 조금만
 				var wild := y >= 12 or (x >= 13 and y >= 6)
 				var chance := 0.05
