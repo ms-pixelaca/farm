@@ -396,9 +396,31 @@ const FREE_COOK_TALK := [
 # 닭장(Lv3)과 축사(Lv5)는 레벨이 되면 농장에 생겨요. 동물은 그 건물 창에서 사요.
 # 배고픈 동물에게 먹이를 주면(에너지) seconds 뒤에 달걀/우유를 줘요. 거두면 경험치.
 const ANIMALS := {
-	"chicken": {"name": "닭", "home": "coop", "price": 50, "max": 6, "product": "egg", "seconds": 300.0, "feed_cost": 1, "xp": 4, "unlock_level": 3},
-	"cow": {"name": "젖소", "home": "barn", "price": 150, "max": 3, "product": "milk", "seconds": 600.0, "feed_cost": 2, "xp": 10, "unlock_level": 5},
+	"chicken": {"name": "닭", "home": "coop", "price": 50, "max": 4, "product": "egg", "seconds": 300.0, "feed_cost": 1, "xp": 4, "unlock_level": 3},
+	"cow": {"name": "젖소", "home": "barn", "price": 150, "max": 2, "product": "milk", "seconds": 600.0, "feed_cost": 2, "xp": 10, "unlock_level": 5},
 }
+# 집 크기 (사용자 요청 2026-11-30): 닭장 하나에 닭 4마리, 축사 하나에 젖소 2마리 (ANIMALS 의 max).
+# 닭장과 축사는 상점에서 몇 개든 더 지을 수 있어요 (더 지은 건물은 칸에 "coop#2" 처럼 번호가 붙어요).
+const MULTI_BUILDINGS := ["coop", "barn"]
+# 밖에 나와 돌아다니는 동물 수 (사용자 요청): 농장 전체에서 닭 4마리, 젖소 4마리. 나머지는 집 안에서 쉬어요 (생산은 똑같이 해요)
+const ROAM_MAX := {"coop": 4, "barn": 4}
+
+
+static func bkind(g: String) -> String:
+	## "coop#2" -> "coop" (건물 종류)
+	return g.get_slice("#", 0)
+
+
+static func is_bld(g: String) -> bool:
+	return bkind(g) in BUILDINGS
+
+
+static func bname(g: String) -> String:
+	## 건물 이름. 더 지은 건물은 "닭장 2"
+	var n: String = BUILDING_NAMES.get(bkind(g), g)
+	return n + (" " + g.get_slice("#", 1) if g.contains("#") else "")
+
+
 const PRODUCTS := {"egg": {"name": "달걀", "sell": 15}, "milk": {"name": "우유", "sell": 35}}
 const PRODUCT_ORDER := ["egg", "milk"]
 

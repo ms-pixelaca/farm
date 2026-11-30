@@ -606,6 +606,27 @@ func _ready() -> void:
 	check(gs.animals[3].breed in ["brown", "basic"], "보통 아기는 엄마나 아빠 품종")
 	var rel0: int = gs.coins
 	check(gs.release_animal(int(baby.id)) and gs.coins == rel0 + 600, "희귀종 떠나보내면 600 코인")
+	# 집 크기와 밖에 내보내기 (닭장 하나에 4, 축사 하나에 2, 밖에는 닭 4·젖소 4)
+	check(GameData.ANIMALS.chicken.max == 4 and GameData.ANIMALS.cow.max == 2, "닭장 하나에 닭 4, 축사 하나에 젖소 2마리")
+	gs.coins = 5000
+	var cmax: int = gs.animal_max("chicken")
+	gs.build_by_shop = true
+	check(gs.can_build("coop") == "" and gs.start_placing_building("coop") and gs.placing_building == "coop#2", "닭장을 하나 더 짓기 (coop#2)")
+	var sp2: Vector2i = gs.building_spot("coop#2")
+	check(sp2.x >= 0 and gs.place_building(sp2, true) and gs.building_count("coop") == 2 and gs.animal_max("chicken") == cmax + 4, "닭장 2개면 닭 4마리 더")
+	check(gs.is_blocked(sp2) and GameData.bname("coop#2") == "닭장 2", "둘째 닭장도 길을 막고 이름은 닭장 2")
+	gs.build_by_shop = false
+	while gs.animal_space("chicken") > 0:
+		gs.buy_animal("chicken")
+	check(gs.roaming_count("coop") == 4, "밖에는 닭 4마리까지만")
+	var inside: Dictionary = gs.animals.filter(func(x): return x.kind == "chicken" and not x.out)[0]
+	check(not gs.set_animal_out(int(inside.id), true), "밖이 꽉 차면 못 내보냄")
+	var outside: Dictionary = gs.animals.filter(func(x): return x.kind == "chicken" and x.out)[0]
+	check(gs.set_animal_out(int(outside.id), false) and gs.set_animal_out(int(inside.id), true) and inside.out and not outside.out, "골라서 바꿔 내보내기")
+	gs.save_game()
+	gs.load_game()
+	check(not gs.animal_by_id(int(outside.id)).out and gs.building_count("coop") == 2 and gs.has_building("coop#2"), "밖/안과 둘째 닭장이 저장됨")
+
 	# 쟁기 소 품종
 	gs.ox_owned = true
 	gs.research_done["ox"] = true
@@ -851,7 +872,7 @@ func _ready() -> void:
 		gs.tiles[p].moisture = 0.0
 	gs.water(f0)
 	check(gs.tiles[f0 + Vector2i(1, 0)].moisture > 0.0, "넓은 물대포: 옆 밭도 젖음")
-	check(gs.animal_max("chicken") == 8 and gs.fertilizer_amount() == 80, "넓은 닭장, 좋은 비료")
+	check(gs.animal_max("chicken") == 4 * gs.building_count("coop") + 2 and gs.fertilizer_amount() == 80, "넓은 닭장, 좋은 비료")
 	check(gs.max_energy() == GameData.BASE_MAX_ENERGY + 19 * GameData.MAX_ENERGY_PER_LEVEL + 30, "해달 체력 단련")
 	gs.coins = 500
 	check(gs.buy_deco("deco_sprinkler"), "스프링클러 사기")

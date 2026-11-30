@@ -532,7 +532,7 @@ func _process(delta: float) -> void:
 		elif GameState.path_mode == "remove":
 			_edit_hint.text = "길 없애기 · 길을 누르거나 쭉 끌면 풀밭이 돼요"
 		elif mb != "":
-			_edit_hint.text = "%s 고름 · 끌어서 옮기거나 방향을 바꿔요" % GameData.BUILDING_NAMES[mb]
+			_edit_hint.text = "%s 고름 · 끌어서 옮기거나 방향을 바꿔요" % GameData.bname(mb)
 		elif md.x >= 0 and GameState.is_deco(GameState.get_tile(md)):
 			_edit_hint.text = "%s 고름 · 끌어서 옮기거나 가방에 넣어요" % GameData.item_name(GameState.tiles[md].obstacle)
 		else:
@@ -564,8 +564,8 @@ func _process(delta: float) -> void:
 	if GameState.placing_building != "":
 		var ok := GameState.can_place_building(GameState.placing_at)
 		_place_build.disabled = not ok
-		_place_label.text = "%s: 끌어서 자리를 골라요 (%d 코인)" % [GameData.BUILDING_NAMES[GameState.placing_building],
-				GameData.BUILDING_INFO[GameState.placing_building].price] if ok else "여기엔 못 지어요. 빈 풀밭으로 끌어 주세요"
+		_place_label.text = "%s: 끌어서 자리를 골라요 (%d 코인)" % [GameData.bname(GameState.placing_building),
+				GameData.BUILDING_INFO[GameData.bkind(GameState.placing_building)].price] if ok else "여기엔 못 지어요. 빈 풀밭으로 끌어 주세요"
 	elif GameState.brush != "":
 		_place_label.text = "%s: 다른 밭을 누르거나 쭉 끌어요" % GameState.brush_name(GameState.brush)
 	elif GameState.placing_deco != "":
@@ -1883,8 +1883,12 @@ func _update_shop() -> void:
 	for kind in GameData.BUILDING_ORDER:
 		var bi: Dictionary = GameData.BUILDING_INFO[kind]
 		var b: Button = _shop_rows["btn_bld_" + kind]
-		var built := GameState.has_building(kind)
+		var multi: bool = kind in GameData.MULTI_BUILDINGS
+		var built := GameState.has_building(kind) and not multi
 		var state: String = "지었어요" if built else ("Lv.%d 해금" % bi.level if GameState.level < int(bi.level) else bi.desc)
+		if multi and GameState.has_building(kind):
+			var an: Dictionary = GameData.ANIMALS["chicken" if kind == "coop" else "cow"]
+			state = "%d개 있어요 · 하나 더 지으면 %s %d마리 더" % [GameState.building_count(kind), an.name, an.max]
 		_shop_rows["bld_" + kind].text = "%s\n%s" % [GameData.BUILDING_NAMES[kind], state]
 		b.text = "완료" if built else "%d 코인" % bi.price
 		b.disabled = built
@@ -1924,6 +1928,7 @@ func _update_shop() -> void:
 			_shop_rows[key].text = "%s %s\n%s" % [bi.name, gr.star, state]
 			_shop_rows[key].get_parent().get_child(0).modulate = _breed_tint(kind, br)
 			var ab: Button = _shop_rows["btn_" + key]
+			ab.disabled = false
 			ab.text = "가득" if GameState.animal_space(kind) <= 0 and GameState.has_building(a.home) else "%d 코인" % GameState.breed_price(kind, br)
 			ab.modulate.a = 1.0 if GameState.can_buy_animal(kind, br) == "" else 0.5
 	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
@@ -2926,7 +2931,7 @@ func _maybe_context_tour(busy: bool, step: Dictionary, delta: float) -> void:
 			ids.append("shop")
 		start_context_tour(ids, {"fields": GameState.field_limit()})
 	elif GameState.last_built != "" and _built_wait > 2.5 and not seen.has("edit"):
-		start_context_tour(["edit"], {"building": GameData.BUILDING_NAMES[GameState.last_built]})
+		start_context_tour(["edit"], {"building": GameData.bname(GameState.last_built)})
 	elif GameState.daily_alert() and not seen.has("daily"):
 		start_context_tour(["daily"])
 	elif GameState.current_weather() in ["rain", "snow"] and not seen.has("date"):
@@ -3855,7 +3860,8 @@ func _fill_home() -> void:
 		for a in list:
 			if a.state == "hungry":
 				feed_cost += GameState.animal_feed_cost(a)
-		var line := _label("%s %d/%d마리 · 배고파요 %d · 다 됐어요 %d%s" % [info.name, list.size(), GameState.animal_max(kind), h, r,
+		var line := _label("%s %d/%d마리 (건물 %d개) · 밖 %d/%d · 배고파요 %d · 다 됐어요 %d%s" % [info.name, list.size(), GameState.animal_max(kind), GameState.building_count(home),
+				GameState.roaming_count(home), GameData.ROAM_MAX[home], h, r,
 				(" · 다음 %s %d분 뒤" % [GameData.PRODUCTS[info.product].name, int(ceil(soon / 60.0))]) if soon < 1e8 else ""])
 		_home_box.add_child(line)
 		# 한 마리씩: 누르면 그 동물 창 (이름 바꾸기, 성격, 성별)
@@ -3866,6 +3872,11 @@ func _fill_home() -> void:
 		_home_box.add_child(grid)
 		for a in list:
 			grid.add_child(_animal_row(a))
+		if list.size() > GameState.animal_max(kind):
+			var over := _label("자리보다 %d마리 많아요. 상점에서 %s을(를) 하나 더 짓기 전엔 더 들일 수 없어요" % [list.size() - GameState.animal_max(kind), GameData.BUILDING_NAMES[home]])
+			over.add_theme_color_override("font_color", Color("#c0602a"))
+			over.add_theme_font_size_override("font_size", 18)
+			_home_box.add_child(over)
 		# 교배 중인 아기
 		var bd: Dictionary = GameData.BREEDING[kind]
 		for b in GameState.breeding:
@@ -3957,8 +3968,9 @@ func _animal_row_text(a: Dictionary) -> String:
 	# 희귀 기운(숨은 희귀 유전자 하나)도 목록에서 바로 보여요: ✧색 = 색 희귀종, ✧무늬 = 무늬 희귀종 쪽
 	var rg: Array = [] if GameState.is_rare(a) else GameState.rare_genes(a)
 	var rare_txt := "" if rg.is_empty() else " [color=#b070d0]✧%s[/color]" % "·".join(rg.map(func(g): return GameData.GENE_NAMES[g]))
-	return "[color=#%s]%s[/color] · %s%s\n[color=%s]%s[/color]" % [GameData.GENDER_COLORS[a.gender].to_html(false), GameState.gender_name(a),
-			GameData.PERSONALITIES[a.personality].name, rare_txt, state_col, _animal_state_text(a)]
+	var where := "" if a.get("out", true) else "[color=#8a7a6a]집 안 · [/color]"
+	return "[color=#%s]%s[/color] · %s%s\n%s[color=%s]%s[/color]" % [GameData.GENDER_COLORS[a.gender].to_html(false), GameState.gender_name(a),
+			GameData.PERSONALITIES[a.personality].name, rare_txt, where, state_col, _animal_state_text(a)]
 
 
 func _refresh_mate_rows() -> void:
@@ -4137,6 +4149,13 @@ func _build_animal_window(root: Control) -> void:
 		if GameState.release_animal(_an_id):
 			_animal_layer.visible = false)
 	row2.add_child(_an.release)
+	_an.roam = _shop_button("밖에 내보내기")
+	_an.roam.custom_minimum_size.x = 170
+	_an.roam.pressed.connect(func():
+		var a := GameState.animal_by_id(_an_id)
+		if not a.is_empty():
+			GameState.set_animal_out(_an_id, not a.get("out", true)))
+	row2.add_child(_an.roam)
 	_an.home = _shop_button("닭장 보기")
 	_an.home.custom_minimum_size.x = 130
 	_an.home.pressed.connect(func():
@@ -4199,6 +4218,10 @@ func _update_animal() -> void:
 	_an.feed.modulate.a = 1.0 if a.state == "hungry" else 0.5
 	_an.collect.text = "달걀 줍기" if a.kind == "chicken" else "우유 짜기"
 	_an.collect.modulate.a = 1.0 if a.state == "ready" else 0.5
+	var is_out: bool = a.get("out", true)
+	_an.roam.text = "집에 들이기" if is_out else "밖에 내보내기"
+	var home2: String = GameData.ANIMALS[a.kind].home
+	_an.roam.modulate.a = 1.0 if is_out or GameState.roaming_count(home2) < int(GameData.ROAM_MAX[home2]) else 0.5
 	_an.mate.visible = GameState.breeding_unlocked(a.kind)
 	_an.mate.modulate.a = 1.0 if a.state != "baby" and float(a.get("rest", 0.0)) <= 0.0 else 0.5
 	_an.release.text = ("정말요? (+%d 코인)" % GameState.release_price(a)) if _release_armed else "떠나보내기"
