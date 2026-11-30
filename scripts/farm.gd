@@ -962,6 +962,24 @@ func _bk(name: String) -> float:
 	return BUILDING_SCALE.get(name, 0.85) / 0.5
 
 
+var _roof_cache := {}
+
+
+func _roof_y(name: String, c: Vector2) -> float:
+	## 건물 그림에서 지붕 꼭대기(투명하지 않은 맨 위)의 화면 y. 말풍선을 지붕 바로 위에 띄울 때 써요
+	if not _roof_cache.has(name):
+		var top := 0.0
+		var img: Image = (_tex[name] as Texture2D).get_image()
+		if img != null:
+			if img.is_compressed():
+				img.decompress()
+			top = float(img.get_used_rect().position.y)
+		_roof_cache[name] = top
+	var tex: Texture2D = _tex[name]
+	var sc: float = BUILDING_SCALE.get(name, 0.85)
+	return c.y - (tex.get_size().y * sc - 68.0 * sc) + float(_roof_cache[name]) * sc
+
+
 func _draw_building(name: String, c: Vector2) -> void:
 	## 2x2칸 건물 (c = 2x2칸 한가운데)
 	_draw_building_tex(name, c, Color.WHITE)
@@ -1069,7 +1087,7 @@ func _draw_turtle() -> void:
 
 
 func _draw_animal(i: int) -> void:
-	## 닭, 젖소 (임시 그림은 왼쪽을 봐요). 다 되면 머리 위에 달걀/우유, 배고프면 모이 말풍선
+	## 닭, 젖소 (임시 그림은 왼쪽을 봐요). 배고프면 머리 위에 모이 말풍선
 	var w: Dictionary = animals.walkers[i]
 	var c: Vector2 = animals.screen_pos(i)
 	var pose := "_walk" if w.walking else "_idle"
@@ -1102,18 +1120,16 @@ func _draw_animal(i: int) -> void:
 			var r := 4.0 + 3.0 * absf(sin(ph * 2.0))
 			draw_line(sp - Vector2(r, 0), sp + Vector2(r, 0), Color(1, 0.95, 0.5, 0.9), 2.0)
 			draw_line(sp - Vector2(0, r), sp + Vector2(0, r), Color(1, 0.95, 0.5, 0.9), 2.0)
+	# 달걀/우유 말풍선은 닭장/축사 위에만 띄워요. 동물 위에는 배고플 때만
 	var b := c + Vector2(-24, -top - 52 + sin(_time * 3.0 + i) * 3.0)
-	if a.state == "ready":
-		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(48, 56)), false)
-		draw_texture_rect(_tex["item_" + GameData.ANIMALS[w.kind].product], Rect2(b + Vector2(5, 2), Vector2(38, 38)), false)
-	elif a.state == "hungry":
+	if a.state == "hungry":
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(48, 56)), false, Color(1, 1, 1, 0.85))
 		draw_texture_rect(_tex.icon_seed, Rect2(b + Vector2(7, 4), Vector2(34, 34)), false)
 
 
 func _draw_lab_bubble(c: Vector2) -> void:
 	## 연구소 위: 연구 중이면 플라스크와 남은 시간, 새 연구가 있으면 느낌표
-	var b := c + Vector2(-34, -190 * _bk("lab") + sin(_time * 3.0) * 4.0)
+	var b := Vector2(c.x - 34, _roof_y("lab", c) - 66 + sin(_time * 3.0) * 4.0)
 	var rn: Dictionary = GameState.research_now
 	if rn.id != "":
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
@@ -1136,7 +1152,7 @@ func _draw_home_bubble(home: String, c: Vector2) -> void:
 			product = info.product
 	if n == 0:
 		return
-	var b := c + Vector2(-34, -190 * _bk(home) + sin(_time * 3.0) * 4.0)
+	var b := Vector2(c.x - 34, _roof_y(home, c) - 66 + sin(_time * 3.0) * 4.0)
 	draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
 	draw_texture_rect(_tex["item_" + product], Rect2(b + Vector2(8, 4), Vector2(52, 52)), false)
 	draw_string(_font, b + Vector2(44, 70), "%d" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.36, 0.2, 0.1))

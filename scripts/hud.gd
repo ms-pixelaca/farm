@@ -1669,7 +1669,7 @@ func _build_shop_window(root: Control) -> void:
 
 	# 동물: GameData.ANIMALS 에 품종을 더하면 여기에 저절로 줄이 생겨요
 	var apage: VBoxContainer = _shop_pages["animal"]
-	_shop_section(apage, "데려온 동물은 닭장과 축사에서 살아요. 먹이 주기와 거두기는 그 건물을 눌러요")
+	_shop_section(apage, "데려온 동물은 닭장과 축사에서 살아요. 먹이 주기, 달걀 줍기, 우유 짜기는 그 건물을 눌러요")
 	var buy_ox := _shop_row(apage, "item_ox", "ox")
 	buy_ox.button.pressed.connect(func():
 		if GameState.buy_ox():
@@ -3907,7 +3907,7 @@ func _fill_home() -> void:
 		GameState.feed_animals(home)
 		_fill_home())
 	row.add_child(feed)
-	var collect_btn := _shop_button("거두기 (%d)" % n_ready)
+	var collect_btn := _shop_button(("달걀 줍기 (%d)" if home == "coop" else "우유 짜기 (%d)") % n_ready)
 	collect_btn.custom_minimum_size.x = 200
 	collect_btn.modulate.a = 1.0 if n_ready > 0 else 0.5
 	collect_btn.pressed.connect(func():
@@ -4078,7 +4078,7 @@ func _build_animal_window(root: Control) -> void:
 	_an.feed.pressed.connect(func(): GameState.feed_animal(_an_id))
 	row.add_child(_an.feed)
 	_an.collect = _shop_button("거두기")
-	_an.collect.custom_minimum_size.x = 130
+	_an.collect.custom_minimum_size.x = 150
 	_an.collect.pressed.connect(func(): GameState.collect_animal(_an_id))
 	row.add_child(_an.collect)
 	var row2 := HBoxContainer.new()
@@ -4159,6 +4159,7 @@ func _update_animal() -> void:
 	var cost := GameState.animal_feed_cost(a)
 	_an.feed.text = "먹이 주기 (에너지 %d)" % cost
 	_an.feed.modulate.a = 1.0 if a.state == "hungry" else 0.5
+	_an.collect.text = "달걀 줍기" if a.kind == "chicken" else "우유 짜기"
 	_an.collect.modulate.a = 1.0 if a.state == "ready" else 0.5
 	_an.mate.visible = GameState.breeding_unlocked(a.kind)
 	_an.mate.modulate.a = 1.0 if a.state != "baby" and float(a.get("rest", 0.0)) <= 0.0 else 0.5

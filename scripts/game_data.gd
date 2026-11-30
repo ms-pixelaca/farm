@@ -768,8 +768,8 @@ const DAILY_QUESTS := [
 	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 16, "xp": 3, "level": 1, "building": "kitchen"},
 	{"id": "plant", "text": "씨앗 %d개 심기", "counts": [5, 10, 15], "coins": 6, "xp": 1, "level": 1},
 	{"id": "request", "text": "거북 할아버지 부탁 %d번 들어주기", "counts": [1, 1, 2], "coins": 50, "xp": 8, "level": 2},
-	{"id": "egg", "text": "달걀 %d개 거두기", "counts": [2, 4, 6], "coins": 12, "xp": 2, "level": 3, "building": "coop", "animal": "chicken"},
-	{"id": "milk", "text": "우유 %d개 거두기", "counts": [1, 2, 3], "coins": 24, "xp": 4, "level": 5, "building": "barn", "animal": "cow"},
+	{"id": "egg", "text": "달걀 %d개 줍기", "counts": [2, 4, 6], "coins": 12, "xp": 2, "level": 3, "building": "coop", "animal": "chicken"},
+	{"id": "milk", "text": "우유 %d개 짜기", "counts": [1, 2, 3], "coins": 24, "xp": 4, "level": 5, "building": "barn", "animal": "cow"},
 ]
 const DAILY_COUNT := 3
 const DAILY_BONUS := {"coins": 80, "fertilizer": 1}  # 3개를 다 하면 받는 상자
@@ -801,7 +801,7 @@ const STORY := [
 		"reward": {"coins": 100, "fertilizer": 2}, "scene": [
 		["otter", "투자자 시절 버릇이 남았나 봐요. 수입, 지출... 장부를 쓰고 있어요."],
 		["turtle", "좋은 버릇일세. 공판장에 내다 팔면서 장부를 채워 보게."]]},
-	{"level": 3, "title": "달걀 한 바구니", "goal": "egg", "need": 3, "goal_text": "달걀 %d개 거두기",
+	{"level": 3, "title": "달걀 한 바구니", "goal": "egg", "need": 3, "goal_text": "달걀 %d개 줍기",
 		"reward": {"coins": 120}, "scene": [
 		["turtle", "닭을 들여 보는 건 어떤가? 매일 조금씩 쌓이는 게 진짜 수익이라네."],
 		["otter:awkward", "배당주 같은 거네요! ...아, 닭한테 그런 말 하면 안 되나."]]},

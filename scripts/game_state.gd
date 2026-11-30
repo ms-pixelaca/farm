@@ -1123,10 +1123,10 @@ func goal_help(goal: String) -> Dictionary:
 			var home := "coop" if goal == "egg" else "barn"
 			var an: String = GameData.ANIMALS[kind].name
 			if not has_building(home):
-				return _help_build(home, "%s 거두려면 %s부터 있어야지." % ["달걀을" if goal == "egg" else "우유를", GameData.BUILDING_NAMES[home]])
+				return _help_build(home, "%s %s부터 있어야지." % ["달걀을 주우려면" if goal == "egg" else "우유를 짜려면", GameData.BUILDING_NAMES[home]])
 			if animal_count(kind) == 0:
 				return {"id": "help_buy_" + kind, "auto": true, "target": home, "text": "%s 텅 비었구먼! 화살표가 가리키는 %s 눌러 %s 데려오게. 먹이를 주면 %s 준다네." % [josa(GameData.BUILDING_NAMES[home], "이가"), josa(GameData.BUILDING_NAMES[home], "을를"), josa(an, "을를"), "달걀을" if goal == "egg" else "우유를"]}
-			return {"id": "help_feed_" + kind, "target": home, "text": "%s 눌러 %s에게 먹이를 주게. 배부르면 조금 뒤에 %s 준다네. 다 되면 눌러서 거두게." % [josa(GameData.BUILDING_NAMES[home], "을를"), an, "달걀을" if goal == "egg" else "우유를"]}
+			return {"id": "help_feed_" + kind, "target": home, "text": "%s 눌러 %s에게 먹이를 주게. 배부르면 조금 뒤에 %s 준다네. 다 되면 눌러서 %s." % [josa(GameData.BUILDING_NAMES[home], "을를"), an, "달걀을" if goal == "egg" else "우유를", "달걀을 줍게" if goal == "egg" else "우유를 짜게"]}
 		"born":
 			for home in ["coop", "barn"]:
 				if has_building(home):
@@ -3181,10 +3181,10 @@ func collect_animals(home: String) -> int:
 	if n > 0:
 		Sfx.play("chicken" if home == "coop" else "cow", -8.0)
 		tile_event.emit(building_tile(home), "harvest", "+%d XP" % xp_sum)
-		message.emit("%d개 거뒀어요! 가방에 넣었어요" % n)
+		message.emit(("달걀 %d개를 주웠어요! 가방에 넣었어요" if home == "coop" else "우유 %d개를 짰어요! 가방에 넣었어요") % n)
 		add_xp(xp_sum)
 	else:
-		message.emit("아직 거둘 게 없어요")
+		message.emit("아직 주울 달걀이 없어요" if home == "coop" else "아직 짤 우유가 없어요")
 	return n
 
 
