@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/chef_idle.png-d865f3a785348894e14f25cb82dfe94
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1

@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/chicken_golden_walk.png-ec0a7cbc5bef00863269d
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1

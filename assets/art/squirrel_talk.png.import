@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/squirrel_talk.png-30f4cc526cf42e68baf5c56a3e5
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
