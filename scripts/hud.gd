@@ -2219,6 +2219,8 @@ func _fill_daily() -> void:
 				GameState.claim_quest(idx)
 				_fill_daily())
 			h.add_child(b)
+		else:
+			_add_help_button(h, str(q.id))
 	var bonus_row := HBoxContainer.new()
 	bonus_row.add_theme_constant_override("separation", 12)
 	_daily_box.add_child(bonus_row)
@@ -2295,11 +2297,25 @@ func _fill_story_row() -> void:
 			_fill_daily())
 		h.add_child(b)
 	else:
+		_add_help_button(h, str(c.goal))
 		var again := _shop_button("다시 보기")
 		again.pressed.connect(func():
 			_daily_layer.visible = false
 			show_story())
 		h.add_child(again)
+
+
+func _add_help_button(h: Control, goal: String) -> void:
+	## '어떻게?': 누르면 창을 닫고 거북 할아버지가 어디서 무엇을 하면 되는지 짚어 줘요
+	if GameState.goal_help(goal).is_empty():
+		return
+	var b := _shop_button("어떻게?")
+	b.add_theme_stylebox_override("normal", _round_style(Color("#5aa0e0"), Color.WHITE, 3, 18))
+	b.add_theme_stylebox_override("hover", _round_style(Color("#6ab0f0"), Color.WHITE, 3, 18))
+	b.pressed.connect(func():
+		GameState.help_goal = goal
+		_daily_layer.visible = false)
+	h.add_child(b)
 
 
 func _on_cook(id: String) -> void:
