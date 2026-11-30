@@ -1350,11 +1350,13 @@ func _build_story(root: Control) -> void:
 
 
 func _story_face_texture(who: String) -> Texture2D:
-	if who == "otter":
-		var atlas := AtlasTexture.new()
-		atlas.atlas = load("res://assets/art/otter_idle_front.png")
-		atlas.region = Rect2(0, 0, 320, 320)
-		return atlas
+	## 해달은 "otter:happy" 처럼 표정을 붙여 쓸 수 있어요 (GameData.OTTER_FACES)
+	if who.begins_with("otter"):
+		var face := who.get_slice(":", 1) if who.contains(":") else "neutral"
+		var path := "res://assets/art/portrait_otter_%s.png" % face
+		if not ResourceLoader.exists(path):
+			path = "res://assets/art/portrait_otter_neutral.png"
+		return load(path)
 	if who == "turtle":
 		return load("res://assets/art/turtle_portrait.png")
 	return load("res://assets/art/portrait_%s.png" % who)
@@ -1423,8 +1425,12 @@ func show_story() -> void:
 
 func _show_story_page() -> void:
 	var line: Array = _story_lines[_story_page]
-	_story_face.texture = _story_face_texture(line[0])
-	_story_name.text = GameData.SPEAKER_NAMES.get(line[0], "")
+	var who := str(line[0])
+	var prev_who := str(_story_lines[_story_page - 1][0]) if _story_page > 0 else ""
+	_story_face.texture = _story_face_texture(who)
+	_story_name.text = GameData.SPEAKER_NAMES.get(who.get_slice(":", 0), "")
+	if who.contains(":") and who != prev_who:
+		_pop_story_face()
 	_story_text.text = line[1]
 	Sfx.play("page", -8.0)
 	for c in _story_choices.get_children():
@@ -1444,6 +1450,14 @@ func _show_story_page() -> void:
 		_story_button.text = "좋아요" if last else "다음"
 		return
 	_story_button.text = ("연구소 들어가기" if _story_skill == "@owl" else ("좋아요!" if _story_skill != "" else "목표 확인!")) if last else "다음"
+
+
+func _pop_story_face() -> void:
+	## 표정이 바뀌면 얼굴이 살짝 통통 튀어요
+	_story_face.pivot_offset = _story_face.size / 2.0
+	_story_face.scale = Vector2(0.88, 1.1)
+	var tw := create_tween()
+	tw.tween_property(_story_face, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _next_story_page() -> void:
@@ -3038,7 +3052,7 @@ func _show_request() -> void:
 	var r: Dictionary = GameState.current_request()
 	_talk_layer.visible = false
 	var reply: String = NpcData.REQUEST_REPLY[randi() % NpcData.REQUEST_REPLY.size()]
-	play_talk([["turtle", r.talk], ["otter", reply]], "", _show_request_box)
+	play_talk([["turtle", r.talk], ["otter:happy", reply]], "", _show_request_box)
 
 
 func _show_request_box() -> void:

@@ -910,7 +910,15 @@ func _ready() -> void:
 	gs.story_chapter = ch_was
 	for ch in GameData.STORY:
 		for line in ch.scene:
-			check(GameData.SPEAKER_NAMES.has(line[0]), "이야기 %d장 말하는 이 %s" % [ch.level, line[0]])
+			check(GameData.SPEAKER_NAMES.has(str(line[0]).get_slice(":", 0)), "이야기 %d장 말하는 이 %s" % [ch.level, line[0]])
+	# 해달 표정: 대사에 붙인 표정은 모두 정해진 것이고, 그림도 있어요
+	for face in GameData.OTTER_FACES:
+		check(ResourceLoader.exists("res://assets/art/portrait_otter_%s.png" % face), "해달 표정 그림 %s" % face)
+	for face_src in ["res://scripts/game_data.gd", "res://scripts/npc_data.gd", "res://scripts/hud.gd"]:
+		var face_text := FileAccess.get_file_as_string(face_src)
+		var face_rx := RegEx.create_from_string('"otter:([a-z]+)"')
+		for face_hit in face_rx.search_all(face_text):
+			check(face_hit.get_string(1) in GameData.OTTER_FACES, "해달 표정 이름 %s" % face_hit.get_string(1))
 
 	print("FAILS: ", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)
