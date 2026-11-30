@@ -46,6 +46,13 @@ func _ready() -> void:
 	await _wait(0.6)
 	await _shot("talk_seagull")
 	hud._story.visible = false
+	# 이웃마다 기본 + 표정 4개 (GameData.NPC_FACES)
+	for npc in NpcData.NPC_ORDER + ["seagull"]:
+		for face in [""] + GameData.NPC_FACES:
+			hud.play_talk([[npc + (":" + face if face != "" else ""), "표정 확인: %s" % (face if face != "" else "기본")]], "")
+			await _wait(0.4)
+			await _shot("face_%s_%s" % [npc, face if face != "" else "base"])
+			hud._story.visible = false
 	hud._fill_raccoon()
 	hud._raccoon_layer.visible = true
 	await _wait(0.6)
