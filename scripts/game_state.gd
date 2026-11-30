@@ -2165,7 +2165,7 @@ func _finish_research() -> void:
 	research_now = {"id": "", "left": 0.0}
 	quest_event("research")
 	Sfx.play("chime")
-	message.emit("연구 완료: %s!" % research_info(id).name)
+	# 큰 창 대신 날씨 밑 '연구가 다 되었어요' 알림과 연구소 위 느낌표로 알려요 (hud._update_lab_notice)
 	tile_event.emit(building_tile("lab"), "harvest", research_info(id).name)
 
 
