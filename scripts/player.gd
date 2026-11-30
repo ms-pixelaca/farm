@@ -16,7 +16,7 @@ var hop := 0.0                        # 걸을 때 콩콩 뛰는 높이
 var anim := "idle_front"              # 지금 동작 (assets/art/otter_<anim>.png)
 var anim_frame := 0
 
-const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 5.0, "plant_front": 8.0, "cook_front": 8.0}
+const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 5.0, "plant_front": 8.0, "cook_front": 8.0, "cheer_front": 8.0}
 const ACTION_FRAMES := {"hoe_front": 5, "water_front": 6, "plant_front": 4}
 const COOK_TIME := 2.4                # 화덕 앞에서 뚝딱뚝딱 만드는 시간
 var cooking_recipe := ""              # 만드는 중인 요리 ("" = 안 만드는 중)
@@ -453,6 +453,13 @@ func _update_cooking(delta: float, dir: Vector2) -> void:
 		GameState.cook(id)
 
 
+func cheering() -> bool:
+	## 트랙터 장면 중이고 해달이 나무 가까이에 서 있으면 응원해요
+	if not GameState.tree_pushing() or cooking_recipe != "":
+		return false
+	return grid_pos.distance_to(Vector2(GameState.tree_push.tile) + Vector2(0.5, 0.5)) <= 3.0
+
+
 func is_spraying() -> bool:
 	## 입에서 물을 뿜는 중인가요? (물 주기 동작의 3~5번째 그림)
 	return _action_time > 0.0 and _action_anim == "water_front" and anim_frame >= 2 and anim_frame <= 4
@@ -479,6 +486,12 @@ func _update_anim(delta: float, dir: Vector2) -> void:
 			next = "walk_side"
 		else:
 			next = "walk_front"
+	elif cheering():
+		# 거북 할아버지가 트랙터로 나무를 미는 동안 옆에서 폴짝폴짝 응원해요 (그림이 없으면 서 있는 그림으로)
+		_face(Vector2(GameState.tree_push.tile) + Vector2(0.5, 0.5) - grid_pos)
+		looks_back = false
+		next = "cheer_front"
+		hop = absf(sin(_anim_time * 9.0)) * 16.0
 	else:
 		next = "idle_back" if looks_back else "idle_front"
 	if next != anim:

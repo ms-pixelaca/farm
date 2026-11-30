@@ -4521,6 +4521,9 @@ func _open_tile_menu(tile: Vector2i) -> void:
 		return
 	_menu_tile = tile
 	Sfx.play("click")
+	if t.ground == "forest":
+		_show_menu_mode("tree")
+		return
 	_show_menu_mode("crop" if t.crop != "" else "field")
 
 
@@ -4569,6 +4572,10 @@ func _show_menu_mode(mode: String) -> void:
 		"crop":
 			_build_status_panel(t)
 			return
+		"tree":
+			var busy: bool = GameState.tree_pushing()
+			items = [["round_tree", "치우기 · 에너지 %d" % GameState.TREE_PUSH_COST, busy or GameState.energy < GameState.TREE_PUSH_COST, "push_tree"]]
+			_menu_caption("큰 나무: 거북 할아버지가 트랙터로 밀어 줘요", Vector2(0, -258))
 	var n := items.size()
 	if n <= 5:
 		for i in n:

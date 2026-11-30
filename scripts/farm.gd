@@ -43,6 +43,9 @@ func _ready() -> void:
 				var path := "res://assets/art/%s_%s%s.png" % [kind, br, pose]
 				if br != "basic" and ResourceLoader.exists(path):
 					_tex[kind + "_" + br + pose] = load(path)
+	for opt in ["tractor", "otter_cheer_front"]:  # 아직 그림이 없으면 임시 그림으로 그려요
+		if ResourceLoader.exists("res://assets/art/%s.png" % opt):
+			_tex[opt] = load("res://assets/art/%s.png" % opt)
 	for ob in GameData.OX_BREEDS:
 		for pose in ["_idle", "_walk", "_plow"]:
 			var path := "res://assets/art/ox_%s%s.png" % [ob, pose]
@@ -340,7 +343,7 @@ func _tap(mouse: Vector2) -> void:
 	var npc_ok := not GameState.placing_field and GameState.placing_deco == "" and GameState.placing_building == "" \
 			and not GameState.edit_mode and GameState.brush == ""
 	# 거북 할아버지를 누르면 다가가서 말을 걸어요
-	if npc_ok and _npc_hit(mouse, turtle.position + Vector2(0, -55)):
+	if npc_ok and not GameState.tree_pushing() and _npc_hit(mouse, turtle.position + Vector2(0, -55)):
 		get_viewport().set_input_as_handled()
 		player.go_talk(turtle)
 		return
@@ -434,7 +437,7 @@ func _tap(mouse: Vector2) -> void:
 			return
 	if GameState.placing_field:
 		GameState.place_field(tile)  # 밭 놓는 중: 누른 풀밭에 바로 놓아요
-	elif GameState.needs_menu(tile):
+	elif GameState.needs_menu(tile) or GameState.tree_pushable(tile):
 		GameState.open_tile_menu.emit(tile)  # 빈 밭/자라는 작물: 선택지나 상태 창
 	else:
 		player.go_and_act(tile)
@@ -560,7 +563,10 @@ func _draw() -> void:
 			items.append([Iso.tile_center(p).y, p])
 	items.append([Iso.tile_center(GameState.HOUSE_RECT.get_center()).y + 1.0, "house"])
 	items.append([player.position.y, "player"])
-	items.append([turtle.position.y, "turtle"])
+	if GameState.tree_pushing():
+		items.append([Iso.tile_center(GameState.tree_push.tile).y + 40.0, "tractor"])  # 할아버지는 트랙터에 타고 있어요
+	else:
+		items.append([turtle.position.y, "turtle"])
 	if GameState.raccoon_here():
 		items.append([Iso.tile_center(GameState.raccoon_tile()).y, "raccoon"])
 	if GameState.chef_here():
@@ -593,6 +599,8 @@ func _draw() -> void:
 				_draw_neighbor(it[1])
 			"ox":
 				_draw_ox()
+			"tractor":
+				_draw_tractor()
 			_:
 				if it[1] is int:
 					_draw_animal(it[1])
@@ -895,7 +903,11 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 	if t.ground == "forest":
 		# 테두리 숲: 침엽수, 둥근 나무, 덤불을 섞어서
 		var k := (p.x * 5 + p.y * 3) % 7
-		_draw_prop("bush" if k == 0 else ("round_tree" if k % 3 == 0 else "pine"), c)
+		var tree_name := "bush" if k == 0 else ("round_tree" if k % 3 == 0 else "pine")
+		if p == GameState.tree_push.tile:
+			_draw_pushed_tree(tree_name, c)
+			return
+		_draw_prop(tree_name, c)
 		return
 	if t.ground == "kitchen":
 		_draw_kitchen(c)
@@ -1253,10 +1265,152 @@ func _draw_ox() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 
+# ---------- 큰 나무 치우기: 거북 할아버지 트랙터 장면 ----------
+# 0 ~ 1.1초: 트랙터가 부릉부릉 다가와요 / 1.1 ~ 2.7초: 영차영차 밀어요 (나무가 흔들리며 기울어요)
+# 2.7 ~ 3.6초: 나무가 쿵 넘어가며 사라지고, 트랙터는 뒤로 빠져요
+
+const PUSH_ARRIVE := 1.1
+const PUSH_FALL := 2.7
+
+
+func _push_dir() -> Vector2:
+	## 트랙터가 나무로 다가오는 쪽 (화면 방향, 나무에서 트랙터 쪽). 숲줄을 가로질러 해달 반대편에서 와요
+	var p: Vector2i = GameState.tree_push.tile
+	var side := 1 if player.grid_pos.x < p.x + 0.5 else -1
+	return Iso.to_screen(Vector2(side, 0)).normalized()
+
+
+func _draw_pushed_tree(name: String, c: Vector2) -> void:
+	var t: float = GameState.tree_push.t
+	var away := -_push_dir()
+	var lean := 0.0
+	var alpha := 1.0
+	var shake := 0.0
+	if t > PUSH_ARRIVE:
+		var k := clampf((t - PUSH_ARRIVE) / (PUSH_FALL - PUSH_ARRIVE), 0.0, 1.0)
+		lean = 0.22 * k
+		shake = sin(_time * 40.0) * 0.03
+	if t > PUSH_FALL:
+		var f := clampf((t - PUSH_FALL) / (GameState.TREE_PUSH_TIME - PUSH_FALL), 0.0, 1.0)
+		lean = 0.22 + 1.2 * f * f  # 쿵! 넘어가요
+		alpha = 1.0 - f
+	var rot := (lean + shake) * (1.0 if away.x >= 0.0 else -1.0)
+	var tex: Texture2D = _tex[name]
+	var size := tex.get_size() * 0.5
+	var base := c + Vector2(0, 24)
+	draw_set_transform_matrix(Transform2D(rot, base))
+	draw_texture_rect(tex, Rect2(Vector2(-size.x * 0.5, -size.y), size), false, _season_tint(name) * Color(1, 1, 1, alpha))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	if t > PUSH_FALL:
+		# 넘어진 자리에 먼지 구름
+		var f2 := (t - PUSH_FALL) / (GameState.TREE_PUSH_TIME - PUSH_FALL)
+		for i in 8:
+			var a := i * TAU / 8.0
+			var r := 20.0 + f2 * 70.0
+			draw_circle(base + Vector2(cos(a) * r, sin(a) * r * 0.45 - 10.0), 16.0 * (1.0 - f2 * 0.6), Color(0.85, 0.78, 0.65, 0.7 * (1.0 - f2)))
+
+
+func _draw_tractor() -> void:
+	var t: float = GameState.tree_push.t
+	var tree_c := Iso.tile_center(GameState.tree_push.tile) + Vector2(0, 10)
+	var dir := _push_dir()
+	var touch := tree_c + dir * 82.0
+	var pos := touch
+	var alpha := 1.0
+	var rumble := sin(_time * 50.0) * 1.5
+	if t < PUSH_ARRIVE:
+		var k := t / PUSH_ARRIVE
+		pos = (tree_c + dir * 260.0).lerp(touch, 1.0 - (1.0 - k) * (1.0 - k))
+		alpha = clampf(t * 4.0, 0.0, 1.0)
+	elif t < PUSH_FALL:
+		pos = touch + (-dir) * 6.0 * sin((t - PUSH_ARRIVE) * 9.0)  # 영차영차
+		rumble *= 2.5
+	else:
+		var f := (t - PUSH_FALL) / (GameState.TREE_PUSH_TIME - PUSH_FALL)
+		pos = touch.lerp(touch + dir * 120.0, f)
+		alpha = 1.0 - f
+	var face_left := dir.x > 0.0  # 트랙터가 오른쪽에서 오면 왼쪽(나무 쪽)을 봐요
+	pos.y += rumble
+	if _tex.has("tractor"):
+		# 진짜 그림: 480x320 프레임(왼쪽을 봄), 바퀴 아래 가운데가 (240, 296)
+		var tt: Texture2D = _tex.tractor
+		var fr := int(_time * 10.0) % maxi(1, int(tt.get_width() / 480))
+		draw_set_transform(pos, 0.0, Vector2(1 if face_left else -1, 1))
+		draw_texture_rect_region(tt, Rect2(Vector2(-120, -148), Vector2(240, 160)), Rect2(fr * 480, 0, 480, 320), Color(1, 1, 1, alpha))
+		draw_set_transform(Vector2.ZERO)
+	else:
+		_draw_tractor_placeholder(pos, face_left, alpha)
+	# 배기구 연기
+	for i in 4:
+		var ph := fmod(_time * 1.6 + i * 0.25, 1.0)
+		var back := 46.0 if face_left else -46.0
+		draw_circle(pos + Vector2(back + (back * 0.3) * ph, -118.0 - ph * 60.0), 7.0 + ph * 10.0, Color(0.9, 0.9, 0.9, (1.0 - ph) * 0.6 * alpha))
+	# 말풍선 글자: 할아버지 "영차~!", 해달 "힘내요, 할아버지!"
+	if t > 0.4 and t < PUSH_FALL + 0.4:
+		_shout(pos + Vector2(0, -190), "영차~ 영차~!", alpha)
+	if t > 0.8 and player.cheering():
+		_shout(player.position + Vector2(0, -180 - player.hop), "힘내요, 할아버지!", 1.0)
+
+
+func _shout(at: Vector2, text: String, alpha: float) -> void:
+	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 28.0
+	var r := Rect2(at - Vector2(w * 0.5, 22), Vector2(w, 40))
+	draw_rect(r, Color(1, 1, 1, 0.92 * alpha))
+	draw_rect(r, Color(0.48, 0.3, 0.19, alpha), false, 3.0)
+	draw_string(_font, Vector2(r.position.x + 14, r.position.y + 29), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.29, 0.18, 0.13, alpha))
+
+
+func _draw_tractor_placeholder(pos: Vector2, face_left: bool, alpha: float) -> void:
+	## 임시 트랙터: 빨간 몸통, 큰 뒷바퀴, 앞에 노란 미는 판. 거북 할아버지가 운전석에 앉아 있어요
+	var sx := 1.0 if face_left else -1.0
+	const S := 1.35  # 조금 크게
+	var col := func(c: Color) -> Color: return Color(c.r, c.g, c.b, c.a * alpha)
+	draw_set_transform(pos, 0.0, Vector2(sx, 1) * S)
+	# 그림자
+	draw_set_transform(pos + Vector2(0, 4), 0.0, Vector2(sx, 0.35) * S)
+	draw_circle(Vector2.ZERO, 80.0, col.call(Color(0, 0, 0, 0.18)))
+	draw_set_transform(pos, 0.0, Vector2(sx, 1) * S)
+	# 앞 미는 판
+	draw_rect(Rect2(-92, -58, 14, 56), col.call(Color("#f2c230")))
+	draw_rect(Rect2(-92, -58, 14, 56), col.call(Color("#7a4c30")), false, 3.0)
+	draw_rect(Rect2(-80, -34, 14, 8), col.call(Color("#555555")))
+	# 엔진 덮개 + 몸통
+	draw_rect(Rect2(-68, -64, 70, 40), col.call(Color("#e0483a")))
+	draw_rect(Rect2(-68, -64, 70, 40), col.call(Color("#7a2a20")), false, 3.0)
+	draw_rect(Rect2(-6, -78, 56, 54), col.call(Color("#e0483a")))
+	draw_rect(Rect2(-6, -78, 56, 54), col.call(Color("#7a2a20")), false, 3.0)
+	draw_rect(Rect2(-60, -58, 10, 10), col.call(Color("#fff1b0")))  # 앞등
+	# 배기구
+	draw_rect(Rect2(40, -118, 8, 42), col.call(Color("#555555")))
+	# 거북 할아버지 (운전석)
+	var tex: Texture2D = _tex.turtle_idle
+	var frames := int(tex.get_width() / 320)
+	var frame := int(_time * 1.5) % frames
+	draw_set_transform(pos + Vector2(sx * 22.0, -52.0) * S, 0.0, Vector2(-sx * 0.72, 0.72) * S)
+	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320), Color(1, 1, 1, alpha))
+	draw_set_transform(pos, 0.0, Vector2(sx, 1) * S)
+	# 운전석 앞 가림판 (거북 배를 살짝 가려서 앉은 것처럼)
+	draw_rect(Rect2(-6, -50, 56, 26), col.call(Color("#e0483a")))
+	draw_rect(Rect2(-6, -50, 56, 26), col.call(Color("#7a2a20")), false, 3.0)
+	# 바퀴: 앞은 작게, 뒤는 크게 (돌아가는 바퀴살)
+	var spin := _time * 8.0
+	for w in [[Vector2(-48, -16), 18.0], [Vector2(30, -26), 30.0]]:
+		var wc: Vector2 = w[0]
+		var wr: float = w[1]
+		draw_circle(wc, wr, col.call(Color("#2b2b2b")))
+		draw_circle(wc, wr * 0.55, col.call(Color("#f2c230")))
+		for k in 3:
+			var a := spin + k * TAU / 3.0
+			draw_line(wc, wc + Vector2(cos(a), sin(a)) * wr * 0.5, col.call(Color("#7a4c30")), 3.0)
+	draw_set_transform(Vector2.ZERO)
+
+
 func _draw_player() -> void:
 	# 해달 시트: 프레임 320x320(2배) -> 화면에 160x160, 발 위치 (80,148)
 	# 아직 그림이 없는 동작(요리)은 서 있는 그림으로 대신해요
 	var tex: Texture2D = _tex.get("otter_" + player.anim, _tex.otter_idle_front)
+	if player.anim == "cheer_front" and not _tex.has("otter_cheer_front"):
+		tex = _tex.otter_idle_front  # 응원 그림이 오기 전에는 서서 폴짝
 	var frames := int(tex.get_width() / 320)
 	var frame: int = player.anim_frame % frames
 	var src := Rect2(frame * 320, 0, 320, 320)
