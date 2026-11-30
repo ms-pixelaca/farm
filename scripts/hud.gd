@@ -210,6 +210,8 @@ func _ready() -> void:
 	# UI 크기: 이 CanvasLayer 를 통째로 키우고, 뿌리 Control 은 (화면 크기 / 배율) 로 맞춰요.
 	# 그래서 안쪽 UI 는 지금까지처럼 1280x720 기준 숫자로 만들면 돼요.
 	layer = 2
+	# 목록(스크롤) 안의 버튼 위에서 손가락으로 끌어도 목록이 밀리게 해요
+	get_tree().node_added.connect(func(n): _scroll_fix.call_deferred(n))
 	var root := Control.new()
 	_root = root
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 빈 곳 터치는 농장으로 전달
@@ -782,6 +784,36 @@ func _update_bag() -> void:
 			_bag_grades[id].text = " ".join(lines)
 		any = any or n > 0
 	_bag_empty.visible = not any
+
+
+func _scroll_fix(n: Node) -> void:
+	## 스크롤 목록 안에서 터치를 막는 칸(버튼, 카드)은 끌기를 목록으로 넘겨요.
+	## 버튼은 끌다가 떼면 눌리지 않아요 (살짝 탭할 때만 눌려요)
+	if not is_instance_valid(n) or not (n is Control) or n is ScrollBar or n is ScrollContainer:
+		return
+	var c := n as Control
+	if c.mouse_filter != Control.MOUSE_FILTER_STOP or c.has_meta("keep_stop"):
+		return
+	var p := c.get_parent()
+	while p != null and not (p is ScrollContainer):
+		p = p.get_parent()
+	if p == null:
+		return
+	c.mouse_filter = Control.MOUSE_FILTER_PASS
+	if c is BaseButton:
+		var b := c as BaseButton
+		b.gui_input.connect(func(e):
+			if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+				if e.pressed:
+					b.set_meta("down", e.global_position)
+				else:
+					b.remove_meta("down")
+			elif e is InputEventMouseMotion and b.has_meta("down"):
+				if (b.get_meta("down") as Vector2).distance_to(e.global_position) >= 16.0:
+					b.remove_meta("down")
+					if not b.disabled:  # 눌림 취소
+						b.disabled = true
+						b.disabled = false)
 
 
 func _on_slot_tap(slot: Control, fn: Callable) -> void:
