@@ -458,6 +458,33 @@ func is_blocked(p: Vector2i) -> bool:
 	return t.ground in ["forest", "water", "house", "locked", "kitchen", "market", "coop", "barn", "lab"] or t.obstacle != ""
 
 
+func npc_can_stand(p: Vector2i, strict: bool) -> bool:
+	## 거북 할아버지 같은 이웃이 설 수 있는 칸: 건물·숲·물·장애물·밭이 아니고 아직 안 열린 땅도 아닌 곳.
+	## strict 이면 밭 바로 옆 칸도 피해요 (몸이 밭을 가려서 밭 대신 이웃이 눌리지 않게)
+	var t = tiles.get(p)
+	if t == null or is_blocked(p) or t.ground == "soil":
+		return false
+	if strict:
+		for dx in [-1, 0, 1]:
+			for dy in [-1, 0, 1]:
+				var n = tiles.get(p + Vector2i(dx, dy))
+				if n != null and n.ground == "soil":
+					return false
+	return true
+
+
+func tile_hidden(p: Vector2i) -> bool:
+	## 이 칸에 서면 바로 앞(화면 아래쪽)의 건물이나 집 그림에 몸이 가려지는지
+	for dx in 3:
+		for dy in 3:
+			if dx + dy == 0 or dx + dy > 3:
+				continue
+			var n = tiles.get(p + Vector2i(dx, dy))
+			if n != null and (n.ground in GameData.BUILDINGS or n.ground == "house"):
+				return true
+	return false
+
+
 func is_ready(t: Dictionary) -> bool:
 	return t.crop != "" and t.elapsed >= GameData.CROPS[t.crop].grow_seconds
 
@@ -1795,9 +1822,9 @@ func chef_tile() -> Vector2i:
 	for off in [Vector2i(2, 1), Vector2i(2, 0), Vector2i(1, 2), Vector2i(0, 2), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(2, 2), Vector2i(1, -1)]:
 		var p: Vector2i = k + off
 		var t = tiles.get(p)
-		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and p != turtle_tile:
+		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and p != turtle_tile and not tile_hidden(p):
 			return p
-	return k + Vector2i(2, 1)
+	return npc_spot_near(k + Vector2i(1, 1), [])
 
 
 func deco_price(id: String) -> int:
@@ -1820,9 +1847,22 @@ func _free_spot(base: Vector2i, offs: Array, avoid: Array) -> Vector2i:
 	for off in offs:
 		var p: Vector2i = base + off
 		var t = tiles.get(p)
-		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and t.crop == "" and p != turtle_tile and not p in avoid:
+		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and t.crop == "" and p != turtle_tile and not p in avoid and not tile_hidden(p):
 			return p
-	return base + offs[0]
+	return npc_spot_near(base + offs[0], avoid)
+
+
+func npc_spot_near(c: Vector2i, avoid: Array) -> Vector2i:
+	## 정해 둔 자리가 모두 막혔을 때: c 에서 가까운 빈 풀밭·길 칸 (건물 뒤에 가려지지 않는 곳)
+	for r in range(1, 10):
+		for dx in range(-r, r + 1):
+			for dy in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var p := c + Vector2i(dx, dy)
+				if npc_can_stand(p, false) and p != turtle_tile and not p in avoid and not tile_hidden(p):
+					return p
+	return c
 
 
 func beaver_tile() -> Vector2i:
@@ -1844,9 +1884,9 @@ func raccoon_tile() -> Vector2i:
 	for off in [Vector2i(2, 1), Vector2i(2, 0), Vector2i(-1, 1), Vector2i(2, 2), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, -1), Vector2i(0, 2)]:
 		var p: Vector2i = m + off
 		var t = tiles.get(p)
-		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and t.crop == "" and p != turtle_tile:
+		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and t.crop == "" and p != turtle_tile and not tile_hidden(p):
 			return p
-	return m + Vector2i(2, 1)
+	return npc_spot_near(m + Vector2i(1, 1), [])
 
 
 func _raccoon_sync() -> void:
