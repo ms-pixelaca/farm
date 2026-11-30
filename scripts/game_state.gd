@@ -581,7 +581,7 @@ func harvest(p: Vector2i) -> void:
 	tutorial_mark("harvest")
 	quest_event("harvest")
 	quest_event("harvest_" + cid)
-	add_xp(crop.xp)
+	add_xp(int(round(crop.xp * 1.1)) if hearts("squirrel") >= 6 else crop.xp)  # 다람쥐 꼬마 하트 6: 조수
 
 
 func till(p: Vector2i) -> void:
@@ -850,11 +850,11 @@ func buy_deco(id: String) -> bool:
 		Sfx.play("nope")
 		message.emit("연구소에서 '%s' 를 먼저 연구해요" % research_info(d.research).name)
 		return false
-	if coins < d.price:
+	if coins < deco_price(id):
 		Sfx.play("nope")
-		message.emit("코인이 부족해요 (%d 필요)" % d.price)
+		message.emit("코인이 부족해요 (%d 필요)" % deco_price(id))
 		return false
-	coins -= d.price
+	coins -= deco_price(id)
 	inventory[id] = inventory.get(id, 0) + 1
 	if d.has("research"):
 		tips_done["buy_" + str(d.research)] = true  # '사 보게' 안내는 끝
@@ -1687,6 +1687,44 @@ func chef_tile() -> Vector2i:
 		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and p != turtle_tile:
 			return p
 	return k + Vector2i(2, 1)
+
+
+func deco_price(id: String) -> int:
+	var p := int(GameData.DECOS[id].price)
+	return int(round(p * 0.9)) if hearts("beaver") >= 6 else p  # 비버 목수 하트 6
+
+
+# ---------------- 비버 목수, 다람쥐 꼬마 (Lv12~) ----------------
+# 비버는 12장(비버 목수)을 본 뒤부터 연구소 옆에, 다람쥐는 13장 뒤부터 낮에만 집 앞에 있어요.
+
+func beaver_here() -> bool:
+	return tutorial_over and level >= 12 and story_chapter >= 11 and has_building("lab")
+
+
+func squirrel_here() -> bool:
+	return tutorial_over and level >= 13 and story_chapter >= 12 and not is_night()
+
+
+func _free_spot(base: Vector2i, offs: Array, avoid: Array) -> Vector2i:
+	for off in offs:
+		var p: Vector2i = base + off
+		var t = tiles.get(p)
+		if t != null and t.ground in ["grass", "path"] and t.obstacle == "" and t.crop == "" and p != turtle_tile and not p in avoid:
+			return p
+	return base + offs[0]
+
+
+func beaver_tile() -> Vector2i:
+	## 연구소 앞 빈 풀밭이나 길
+	return _free_spot(building_tile("lab"), [Vector2i(2, 1), Vector2i(-1, 1), Vector2i(2, 0), Vector2i(0, 2), Vector2i(1, 2), Vector2i(-1, 0), Vector2i(2, 2)],
+			[chef_tile() if chef_here() else Vector2i(-999, -999), raccoon_tile() if raccoon_here() else Vector2i(-999, -999)])
+
+
+func squirrel_tile() -> Vector2i:
+	## 집 앞 빈 풀밭이나 길
+	var h: Vector2i = HOUSE_RECT.position
+	return _free_spot(h, [Vector2i(HOUSE_RECT.size.x, HOUSE_RECT.size.y - 1), Vector2i(HOUSE_RECT.size.x, 0), Vector2i(-1, HOUSE_RECT.size.y - 1),
+			Vector2i(HOUSE_RECT.size.x + 1, 1), Vector2i(0, HOUSE_RECT.size.y), Vector2i(-1, 0)], [PLAYER_START, beaver_tile() if beaver_here() else Vector2i(-999, -999)])
 
 
 func raccoon_tile() -> Vector2i:

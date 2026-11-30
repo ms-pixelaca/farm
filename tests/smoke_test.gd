@@ -896,6 +896,21 @@ func _ready() -> void:
 				check(GameData.CROPS.has(id) or GameData.RECIPES.has(id) or GameData.PRODUCTS.has(id), "%s %s: %s 는 있는 물건" % [npc, k, id])
 	for r in GameData.TURTLE_REQUESTS:
 		check(r.has("after"), "부탁 뒷이야기: " + str(r.needs.keys()))
+	# 비버 목수, 다람쥐 꼬마
+	var lv_was: int = gs.level
+	var ch_was: int = gs.story_chapter
+	gs.level = 13
+	gs.story_chapter = 12
+	gs.tutorial_over = true
+	check(gs.beaver_here() == gs.has_building("lab") and gs.beaver_tile() != gs.squirrel_tile(), "비버와 다람쥐가 농장에 와요")
+	check(gs.npc_chat("beaver").size() >= 1 and gs.npc_chat("squirrel").size() >= 1, "비버, 다람쥐와 이야기")
+	gs.friend("beaver").pts = 60
+	check(gs.deco_price("deco_lamp") == int(round(GameData.DECOS.deco_lamp.price * 0.9)), "비버 하트 6: 꾸미기 10% 할인")
+	gs.level = lv_was
+	gs.story_chapter = ch_was
+	for ch in GameData.STORY:
+		for line in ch.scene:
+			check(GameData.SPEAKER_NAMES.has(line[0]), "이야기 %d장 말하는 이 %s" % [ch.level, line[0]])
 
 	print("FAILS: ", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

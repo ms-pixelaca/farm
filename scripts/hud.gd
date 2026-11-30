@@ -423,8 +423,8 @@ func _ready() -> void:
 			_open_home(kind)
 		elif kind == "raccoon":
 			_open_raccoon()
-		elif kind == "chef":
-			open_npc("chef")
+		elif kind in ["chef", "beaver", "squirrel"]:
+			open_npc(kind)
 		elif kind == "lab":
 			_open_lab()
 		else:
@@ -1626,7 +1626,7 @@ func _build_shop_window(root: Control) -> void:
 	for id in GameData.DECO_ORDER:
 		var row := _shop_row(grid, id, id)
 		row.line.custom_minimum_size.x = 390
-		row.button.text = "%d 코인" % GameData.DECOS[id].price
+		row.button.text = "%d 코인" % GameState.deco_price(id)
 		row.button.pressed.connect(func():
 			if GameState.buy_deco(id):
 				_set_shop_open(false)
@@ -1801,6 +1801,7 @@ func _update_shop() -> void:
 		var need_r: bool = d.has("research") and not GameState.researched(d.research)
 		var state: String = ("Lv.%d 해금" % d.level) if GameState.level < d.level else ("연구소에서 연구" if need_r else "가방에 %d개" % have)
 		_shop_rows[id].text = "%s\n%s" % [d.name, state]
+		_shop_rows["btn_" + id].text = "%d 코인" % GameState.deco_price(id)
 		_shop_rows["btn_" + id].modulate.a = 1.0 if GameState.level >= d.level and not need_r else 0.5
 	for kind in GameData.ANIMALS:
 		var a: Dictionary = GameData.ANIMALS[kind]
@@ -2969,6 +2970,11 @@ func _show_npc_menu() -> void:
 			_talk_button("부엌", func():
 				_close_talk()
 				_kitchen_layer.visible = true)
+		"beaver":
+			_talk_button("꾸미기 상점", func():
+				_close_talk()
+				_set_shop_open(true)
+				_set_shop_tab("deco"))
 	_talk_button("닫기", _close_talk)
 
 

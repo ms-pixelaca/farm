@@ -31,7 +31,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle", "chef_idle", "chef_talk"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle", "chef_idle", "chef_talk", "beaver_idle", "squirrel_idle"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	for id in GameData.all_decos():
 		_tex[id] = load("res://assets/art/%s.png" % id)
@@ -318,6 +318,17 @@ func _tap(mouse: Vector2) -> void:
 		Sfx.play("click")
 		GameState.open_place.emit("raccoon")
 		return
+	# 비버 목수, 다람쥐 꼬마를 누르면 이야기
+	if npc_ok and GameState.beaver_here() and _npc_hit(mouse, Iso.tile_center(GameState.beaver_tile()) + Vector2(0, -60)):
+		get_viewport().set_input_as_handled()
+		Sfx.play("click")
+		GameState.open_place.emit("beaver")
+		return
+	if npc_ok and GameState.squirrel_here() and _npc_hit(mouse, Iso.tile_center(GameState.squirrel_tile()) + Vector2(0, -50)):
+		get_viewport().set_input_as_handled()
+		Sfx.play("click")
+		GameState.open_place.emit("squirrel")
+		return
 	# 펠 셰프를 누르면 이야기
 	if npc_ok and GameState.chef_here() and _npc_hit(mouse, Iso.tile_center(GameState.chef_tile()) + Vector2(0, -60)):
 		get_viewport().set_input_as_handled()
@@ -507,6 +518,10 @@ func _draw() -> void:
 		items.append([Iso.tile_center(GameState.raccoon_tile()).y, "raccoon"])
 	if GameState.chef_here():
 		items.append([Iso.tile_center(GameState.chef_tile()).y, "chef"])
+	if GameState.beaver_here():
+		items.append([Iso.tile_center(GameState.beaver_tile()).y, "beaver"])
+	if GameState.squirrel_here():
+		items.append([Iso.tile_center(GameState.squirrel_tile()).y, "squirrel"])
 	if ox.visible:
 		items.append([ox.position.y, "ox"])
 	for i in animals.walkers.size():
@@ -525,6 +540,8 @@ func _draw() -> void:
 				_draw_raccoon()
 			"chef":
 				_draw_chef()
+			"beaver", "squirrel":
+				_draw_neighbor(it[1])
 			"ox":
 				_draw_ox()
 			_:
@@ -968,6 +985,17 @@ func _draw_raccoon() -> void:
 	var b := c + Vector2(-30, -186 + bob)
 	draw_texture_rect(_tex.bubble, Rect2(b, Vector2(60, 70)), false)
 	draw_texture_rect(load("res://assets/art/icon_coin.png"), Rect2(b + Vector2(10, 6), Vector2(40, 40)), false)
+
+
+func _draw_neighbor(who: String) -> void:
+	## 비버 목수, 다람쥐 꼬마 (그림: beaver_idle.png, squirrel_idle.png, 320 프레임)
+	var tile: Vector2i = GameState.beaver_tile() if who == "beaver" else GameState.squirrel_tile()
+	var c := Iso.tile_center(tile)
+	var tex: Texture2D = _tex[who + "_idle"]
+	var frame := int(_time * 1.5) % maxi(1, int(tex.get_width() / 320))
+	var hop := absf(sin(_time * 5.0)) * 6.0 if who == "squirrel" and GameState.talking_npc != "squirrel" and fmod(_time, 4.0) < 1.0 else 0.0
+	var sz := 160.0 if who == "beaver" else 130.0
+	draw_texture_rect_region(tex, Rect2(c + Vector2(-sz * 0.5, -sz * 0.925 - hop), Vector2(sz, sz)), Rect2(frame * 320, 0, 320, 320))
 
 
 func _draw_chef() -> void:
