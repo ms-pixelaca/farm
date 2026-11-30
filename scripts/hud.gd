@@ -113,6 +113,10 @@ var _home_refresh := 0.0
 var _animal_layer: Control   # 동물 하나 창 (이름, 성별, 성격)
 var _an := {}                # 동물 창 글자, 버튼들
 var _an_id := -1             # 지금 보는 동물 번호
+var _mate_layer: Control     # 짝 고르기 창
+var _mate_box: VBoxContainer
+var _mate_title: Label
+var _release_armed := false  # 떠나보내기를 한 번 눌렀나요 (두 번 눌러야 보내요)
 var _edit_bar: PanelContainer   # 꾸미기(건물 옮기기) 막대
 var _root: Control              # 모든 UI 의 뿌리. 폰에서 글씨가 작지 않게 이 층 전체를 _ui_scale 배로 키워요
 var _fx_layer: CanvasLayer      # 비, 눈, 밤 불빛 (키우지 않아요, UI 뒤)
@@ -429,6 +433,8 @@ func _ready() -> void:
 	_build_edit_bar(root)
 	_build_home_window(root)
 	_build_animal_window(root)
+	_build_mate_window(root)
+	GameState.animal_born.connect(_on_animal_born)
 	GameState.open_animal.connect(func(id):
 		_close_tile_menu()
 		Sfx.play("click")
@@ -808,7 +814,7 @@ func _bounce(c: Control) -> void:
 func _check_window_pop() -> void:
 	## 창이 새로 열리면 "뽀옹" 소리
 	var n := 0
-	for l in [_bag_layer, _shop_layer, _kitchen_layer, _market_layer, _daily_layer, _settings_layer, _home_layer, _animal_layer,
+	for l in [_bag_layer, _shop_layer, _kitchen_layer, _market_layer, _daily_layer, _settings_layer, _home_layer, _animal_layer, _mate_layer,
 			_levels_layer, _lab_layer, _fest_layer, _raccoon_layer, _talk_layer, _result_layer]:
 		if l.visible:
 			n += 1
@@ -1378,7 +1384,7 @@ func _maybe_show_story() -> void:
 		return  # 안내를 막 마쳤으면 할아버지 마지막 인사를 먼저 읽게 해요
 	if _intro.visible or _tour_layer.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
-			or _home_layer.visible or _animal_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
+			or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
 			or GameState.placing_deco != "" or GameState.placing_building != "" or _result_layer.visible or _lab_layer.visible:
 		return
 	var sk := GameState.skill_scene_pending()
@@ -1580,11 +1586,27 @@ func _build_shop_window(root: Control) -> void:
 		if GameState.buy_ox():
 			_set_shop_open(false))
 	_shop_rows["btn_ox"] = buy_ox.button
+	# 더 좋은 쟁기 소 (레벨이 오르면)
+	for ob in GameData.OX_BREED_ORDER:
+		if ob == "basic":
+			continue
+		var orow := _shop_row(apage, "item_ox", "ox_" + ob)
+		var otint := Color(GameData.OX_BREEDS[ob].tint)
+		orow.line.get_child(0).modulate = otint
+		orow.button.pressed.connect(func():
+			if GameState.buy_ox_breed(ob):
+				_set_shop_open(false))
+		_shop_rows["btn_ox_" + ob] = orow.button
+	# 닭, 젖소: 품종마다 한 줄 (희귀종은 교배로만)
 	for kind in GameData.ANIMALS:
-		var arow := _shop_row(apage, "item_" + GameData.ANIMALS[kind].product, "ani_" + kind)
-		_set_animal_icon(arow.line.get_child(0), kind)
-		arow.button.pressed.connect(func(): GameState.buy_animal(kind))
-		_shop_rows["btn_ani_" + kind] = arow.button
+		for br in GameData.BREED_ORDER[kind]:
+			if int(GameData.ANIMAL_BREEDS[kind][br].rare) > 0:
+				continue
+			var key: String = "ani_" + kind + ("" if br == "basic" else "_" + br)
+			var arow := _shop_row(apage, "item_" + GameData.ANIMALS[kind].product, key)
+			_set_animal_icon(arow.line.get_child(0), kind, br)
+			arow.button.pressed.connect(func(): GameState.buy_animal(kind, br))
+			_shop_rows["btn_" + key] = arow.button
 
 	# 꾸미기 (흙길, 장식)
 	var dpage: VBoxContainer = _shop_pages["deco"]
@@ -1637,9 +1659,25 @@ func _tour_wants_building() -> bool:
 	return tip.has("build") and not GameState.has_building(tip.build)
 
 
-func _set_animal_icon(icon: TextureRect, kind: String) -> void:
+func _breed_tex_path(kind: String, breed: String) -> String:
+	## 품종 그림이 있으면 그 그림, 없으면 기본 그림 (색만 입혀요)
+	var own := "res://assets/art/%s_%s_idle.png" % [kind, breed]
+	return own if breed != "basic" and ResourceLoader.exists(own) else "res://assets/art/%s_idle.png" % kind
+
+
+func _breed_tint(kind: String, breed: String) -> Color:
+	if breed != "basic" and ResourceLoader.exists("res://assets/art/%s_%s_idle.png" % [kind, breed]):
+		return Color.WHITE
+	var t: String = GameData.ANIMAL_BREEDS[kind].get(breed, {}).get("tint", "#ffffff")
+	if t == "rainbow":
+		return Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0002, 1.0), 0.35, 1.0)
+	return Color(t)
+
+
+func _set_animal_icon(icon: TextureRect, kind: String, breed := "basic") -> void:
 	## 동물 그림(가로로 여러 장 이어진 그림)의 첫 장만 잘라 보여 줘요. 그림이 없는 새 품종은 생산물 그림 그대로
-	var path := "res://assets/art/%s_idle.png" % kind
+	var path := _breed_tex_path(kind, breed)
+	icon.modulate = _breed_tint(kind, breed)
 	if not ResourceLoader.exists(path):
 		return
 	var tex: Texture2D = load(path)
@@ -1710,10 +1748,29 @@ func _update_shop() -> void:
 	_shop_rows.fertilizer.text = "비료 (영양분 +%d)\n가방에 %d개" % [GameState.fertilizer_amount(), GameState.inventory.get("fertilizer", 0)]
 	if GameState.level < GameData.FERTILIZER_LEVEL:
 		_shop_rows.fertilizer.text = "비료 (영양분 +%d)\nLv.%d 해금" % [GameData.FERTILIZER_AMOUNT, GameData.FERTILIZER_LEVEL]
+	for ob in GameData.OX_BREED_ORDER:
+		if ob == "basic":
+			continue
+		var oi: Dictionary = GameData.OX_BREEDS[ob]
+		var have_better: bool = GameData.OX_BREED_ORDER.find(GameState.ox_breed) >= GameData.OX_BREED_ORDER.find(ob)
+		var ost: String
+		if GameState.ox_owned and GameState.ox_breed == ob:
+			ost = "농장에서 일하고 있어요"
+		elif GameState.level < int(oi.level):
+			ost = "Lv.%d 해금 · %s" % [oi.level, oi.desc]
+		elif not GameState.ox_owned:
+			ost = "먼저 쟁기 소를 데려와요"
+		else:
+			ost = "%s (지금 소와 바꿔요)" % oi.desc
+		_shop_rows["ox_" + ob].text = "%s\n%s" % [oi.name, ost]
+		var obb: Button = _shop_rows["btn_ox_" + ob]
+		obb.text = ("데려옴" if GameState.ox_breed == ob else "-") if have_better and GameState.ox_owned else "%d 코인" % oi.price
+		obb.disabled = have_better and GameState.ox_owned
+		obb.modulate.a = 1.0 if GameState.ox_owned and not have_better and GameState.level >= int(oi.level) else 0.5
 	var ox_b: Button = _shop_rows.btn_ox
 	var ox_lv: int = int(GameState.research_info("ox").level)
 	if GameState.ox_owned:
-		_shop_rows.ox.text = "쟁기 소\n농장에서 밭을 갈고 있어요"
+		_shop_rows.ox.text = "쟁기 소\n%s" % ("농장에서 밭을 갈고 있어요" if GameState.ox_breed == "basic" else "더 좋은 소로 바꿨어요")
 	elif GameState.researched("ox"):
 		_shop_rows.ox.text = "쟁기 소\n수확한 밭을 알아서 갈아 줘요"
 	elif GameState.level < ox_lv:
@@ -1750,18 +1807,27 @@ func _update_shop() -> void:
 		var n: int = GameState.animals_of(kind).size()
 		var mx: int = GameState.animal_max(kind)
 		var home_name: String = GameData.BUILDING_NAMES[a.home]
-		var state: String
-		if GameState.level < int(a.unlock_level):
-			state = "Lv.%d 해금" % a.unlock_level
-		elif not GameState.has_building(a.home):
-			state = "%s을(를) 먼저 지어요" % home_name
-		else:
-			state = "%s에 %d / %d마리 · %s을(를) 줘요" % [home_name, n, mx, GameData.PRODUCTS[a.product].name]
-		_shop_rows["ani_" + kind].text = "%s\n%s" % [a.name, state]
-		var ab: Button = _shop_rows["btn_ani_" + kind]
-		ab.text = "가득" if n >= mx and GameState.has_building(a.home) else "%d 코인" % a.price
-		var ok: bool = GameState.level >= int(a.unlock_level) and GameState.has_building(a.home) and n < mx
-		ab.modulate.a = 1.0 if ok else 0.5
+		for br in GameData.BREED_ORDER[kind]:
+			var bi: Dictionary = GameData.ANIMAL_BREEDS[kind][br]
+			if int(bi.rare) > 0:
+				continue
+			var key: String = "ani_" + kind + ("" if br == "basic" else "_" + br)
+			var lv: int = maxi(int(a.unlock_level), int(bi.level))
+			var gr: Dictionary = GameData.BREED_GRADES[int(bi.grade)]
+			var state: String
+			if GameState.level < lv:
+				state = "Lv.%d 해금%s" % [lv, (" · " + bi.desc) if bi.has("desc") else ""]
+			elif not GameState.has_building(a.home):
+				state = "%s을(를) 먼저 지어요" % home_name
+			elif br != "basic":
+				state = "%s · %s에 %d / %d마리" % [bi.desc, home_name, n, mx]
+			else:
+				state = "%s에 %d / %d마리 · %s을(를) 줘요" % [home_name, n, mx, GameData.PRODUCTS[a.product].name]
+			_shop_rows[key].text = "%s %s\n%s" % [bi.name, gr.star, state]
+			_shop_rows[key].get_parent().get_child(0).modulate = _breed_tint(kind, br)
+			var ab: Button = _shop_rows["btn_" + key]
+			ab.text = "가득" if GameState.animal_space(kind) <= 0 and GameState.has_building(a.home) else "%d 코인" % GameState.breed_price(kind, br)
+			ab.modulate.a = 1.0 if GameState.can_buy_animal(kind, br) == "" else 0.5
 	_shop_rows.market_coins.text = "코인 %d  " % GameState.coins
 	if _market_layer.visible:
 		_update_market()
@@ -2592,7 +2658,7 @@ func _update_stick() -> void:
 	var vp := _root.size
 	_stick.visible = not (_intro.visible or _levelup.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
 			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
-			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _levels_layer.visible)
+			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible)
 	var bottom := vp.y - 10.0
 	if _guide.visible:
 		bottom = _guide.global_position.y - 4.0
@@ -2651,7 +2717,7 @@ func _build_guide(root: Control) -> void:
 
 func _update_guide(delta: float) -> void:
 	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
-			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _levels_layer.visible
+			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	if step.is_empty():
 		if _tutorial_running:
@@ -3588,9 +3654,14 @@ func _build_home_window(root: Control) -> void:
 	var p := _popup(root, "닭장", 640)
 	_home_layer = p[0]
 	_home_title = p[2].get_child(0)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(610, 500)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p[1].add_child(sc)
 	_home_box = VBoxContainer.new()
 	_home_box.add_theme_constant_override("separation", 10)
-	p[1].add_child(_home_box)
+	_home_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(_home_box)
 
 
 func _open_home(kind: String) -> void:
@@ -3640,15 +3711,45 @@ func _fill_home() -> void:
 		_home_box.add_child(grid)
 		for a in list:
 			grid.add_child(_animal_row(a))
-		var buy := _shop_button("%s 사기 (%d 코인)" % [info.name, info.price])
-		buy.custom_minimum_size.x = 260
-		buy.modulate.a = 1.0 if list.size() < GameState.animal_max(kind) and GameState.coins >= info.price else 0.5
-		buy.pressed.connect(func():
-			GameState.buy_animal(kind)
-			_fill_home())
-		_home_box.add_child(buy)
+		# 교배 중인 아기
+		var bd: Dictionary = GameData.BREEDING[kind]
+		for b in GameState.breeding:
+			if b.kind != kind:
+				continue
+			var m := GameState.animal_by_id(int(b.mom))
+			var d := GameState.animal_by_id(int(b.dad))
+			var lf := int(ceil(float(b.left)))
+			var bl := _label("♥ %s × %s · %s %d:%02d" % [m.get("name", "?"), d.get("name", "?"), bd.wait, lf / 60, lf % 60])
+			bl.add_theme_color_override("font_color", Color("#d0507a"))
+			_home_box.add_child(bl)
+		if GameState.breeding_unlocked(kind):
+			var hint := _label("암컷과 수컷을 눌러 '짝 지어 주기'를 하면 %s 가 태어나요. 희귀 기운이 있는 둘이 만나면 희귀종이 나올 수도!" % bd.baby)
+			hint.add_theme_font_size_override("font_size", 18)
+			hint.add_theme_color_override("font_color", Color(0.45, 0.33, 0.25))
+			_home_box.add_child(hint)
+		else:
+			var hint := _label("Lv.%d 부터 %s 교배를 할 수 있어요" % [bd.level, info.name])
+			hint.add_theme_font_size_override("font_size", 18)
+			hint.add_theme_color_override("font_color", Color(0.45, 0.33, 0.25))
+			_home_box.add_child(hint)
+		# 데려오기: 지금 레벨에 살 수 있는 품종마다 버튼
+		var buys := HFlowContainer.new()
+		buys.add_theme_constant_override("h_separation", 8)
+		buys.add_theme_constant_override("v_separation", 8)
+		_home_box.add_child(buys)
+		for br in GameData.BREED_ORDER[kind]:
+			var bi: Dictionary = GameData.ANIMAL_BREEDS[kind][br]
+			if int(bi.rare) > 0 or GameState.level < int(bi.level):
+				continue
+			var buy := _shop_button("%s (%d 코인)" % [bi.name, GameState.breed_price(kind, br)])
+			buy.custom_minimum_size.x = 240
+			buy.modulate.a = 1.0 if GameState.can_buy_animal(kind, br) == "" else 0.5
+			buy.pressed.connect(func():
+				GameState.buy_animal(kind, br)
+				_fill_home())
+			buys.add_child(buy)
 	if home == "barn" and GameState.has_ox():
-		_home_box.add_child(_label("밭 가는 소도 여기서 살아요. 굳은 밭을 알아서 갈아 줘요"))
+		_home_box.add_child(_label("%s 도 여기서 살아요. 굳은 밭을 알아서 갈아 줘요" % GameState.ox_info().name))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	_home_box.add_child(row)
@@ -3668,10 +3769,10 @@ func _fill_home() -> void:
 	row.add_child(collect_btn)
 
 
-func _animal_face(kind: String, size: float) -> TextureRect:
-	## 동물 그림 한 장 (서 있는 그림의 첫 칸)
+func _animal_face(kind: String, size: float, breed := "basic") -> TextureRect:
+	## 동물 그림 한 장 (서 있는 그림의 첫 칸). 품종 그림이 없으면 색을 입혀요
 	var at := AtlasTexture.new()
-	at.atlas = load("res://assets/art/%s_idle.png" % kind)
+	at.atlas = load(_breed_tex_path(kind, breed))
 	at.region = Rect2(100, 182, 120, 120) if kind == "chicken" else Rect2(40, 96, 240, 210)  # 그림이 있는 부분만
 	var tr := TextureRect.new()
 	tr.texture = at
@@ -3679,11 +3780,15 @@ func _animal_face(kind: String, size: float) -> TextureRect:
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.custom_minimum_size = Vector2(size, size)
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.modulate = _breed_tint(kind, breed)
 	return tr
 
 
 func _animal_state_text(a: Dictionary) -> String:
 	var product: String = GameData.PRODUCTS[GameData.ANIMALS[a.kind].product].name
+	if a.state == "baby":
+		var bl := int(ceil(a.left))
+		return "아기 · 다 크기까지 %d:%02d" % [bl / 60, bl % 60]
 	if a.state == "hungry":
 		return "배고파요"
 	if a.state == "ready":
@@ -3708,14 +3813,14 @@ func _animal_row(a: Dictionary) -> Button:
 	b.add_child(row)
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	row.offset_left = 6
-	row.add_child(_animal_face(a.kind, 64))
+	row.add_child(_animal_face(a.kind, 64, a.breed))
 	var col := VBoxContainer.new()
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 0)
 	row.add_child(col)
 	var nm := Label.new()
-	nm.text = a.name
+	nm.text = a.name + (" " + GameState.animal_grade(a).star if GameState.animal_grade(a).star != "" else "") + (" ✦" if GameState.is_rare(a) else "")
 	nm.add_theme_font_size_override("font_size", 22)
 	nm.add_theme_color_override("font_color", INK)
 	nm.add_theme_constant_override("outline_size", 0)
@@ -3802,7 +3907,8 @@ func _build_animal_window(root: Control) -> void:
 	cancel.pressed.connect(func():
 		_an.edit.release_focus()
 		_an.edit_row.visible = false
-		_an.buttons.visible = true)
+		_an.buttons.visible = true
+		_an.buttons2.visible = true)
 	edit_row.add_child(cancel)
 	# 아래 버튼들
 	var row := HBoxContainer.new()
@@ -3816,6 +3922,7 @@ func _build_animal_window(root: Control) -> void:
 		_an.edit.text = a.get("name", "")
 		_an.edit_row.visible = true
 		_an.buttons.visible = false
+		_an.buttons2.visible = false
 		_an.edit.grab_focus()
 		_an.edit.select_all())
 	row.add_child(rename)
@@ -3827,6 +3934,25 @@ func _build_animal_window(root: Control) -> void:
 	_an.collect.custom_minimum_size.x = 130
 	_an.collect.pressed.connect(func(): GameState.collect_animal(_an_id))
 	row.add_child(_an.collect)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 10)
+	p[1].add_child(row2)
+	_an.buttons2 = row2
+	_an.mate = _shop_button("짝 지어 주기")
+	_an.mate.custom_minimum_size.x = 160
+	_an.mate.pressed.connect(func(): _open_mate(_an_id))
+	row2.add_child(_an.mate)
+	_an.release = _shop_button("떠나보내기")
+	_an.release.custom_minimum_size.x = 150
+	_an.release.add_theme_stylebox_override("normal", _round_style(Color("#c8a080"), Color.WHITE, 3, 26))
+	_an.release.pressed.connect(func():
+		if not _release_armed:
+			_release_armed = true
+			return
+		_release_armed = false
+		if GameState.release_animal(_an_id):
+			_animal_layer.visible = false)
+	row2.add_child(_an.release)
 	_an.home = _shop_button("닭장 보기")
 	_an.home.custom_minimum_size.x = 130
 	_an.home.pressed.connect(func():
@@ -3845,9 +3971,11 @@ func _open_animal(id: int) -> void:
 	_home_layer.visible = false
 	for c in _an.pic_box.get_children():
 		c.queue_free()
-	_an.pic_box.add_child(_animal_face(a.kind, 170))
+	_an.pic_box.add_child(_animal_face(a.kind, 170, a.breed))
+	_release_armed = false
 	_an.edit_row.visible = false
 	_an.buttons.visible = true
+	_an.buttons2.visible = true
 	_an.home.text = GameData.BUILDING_NAMES[GameData.ANIMALS[a.kind].home] + " 보기"
 	_animal_layer.visible = true
 	_update_animal()
@@ -3858,6 +3986,7 @@ func _confirm_rename() -> void:
 		_an.edit.release_focus()
 		_an.edit_row.visible = false
 		_an.buttons.visible = true
+		_an.buttons2.visible = true
 		_update_animal()
 
 
@@ -3868,16 +3997,107 @@ func _update_animal() -> void:
 		return
 	_an.title.text = a.name
 	var tr: Dictionary = GameData.PERSONALITIES[a.personality]
-	var info_text := "[color=#%s]%s[/color] · %s\n성격: %s" % [GameData.GENDER_COLORS[a.gender].to_html(false),
-			GameState.gender_name(a), GameState.breed_name(a), tr.name]
+	var gr: Dictionary = GameState.animal_grade(a)
+	var info_text := "[color=#%s]%s[/color] · %s%s\n성격: %s · 등급: %s %s" % [GameData.GENDER_COLORS[a.gender].to_html(false),
+			GameState.gender_name(a), "[color=#c08000]✦ 희귀종 [/color]" if GameState.is_rare(a) else "", GameState.breed_name(a), tr.name, gr.name, gr.star]
+	var rg: Array = GameState.rare_genes(a)
+	if not rg.is_empty() and not GameState.is_rare(a):
+		info_text += "\n[color=#b070d0]✧ 희귀 기운: %s[/color]" % ", ".join(rg.map(func(g): return GameData.GENE_NAMES[g]))
+	if int(a.gen) > 0:
+		info_text += "\n%d대손" % (int(a.gen) + 1)
 	if _an.info.text != info_text:
 		_an.info.text = info_text
-	_an.desc.text = tr.desc
+	_an.desc.text = tr.desc + ("\n" + GameState.breed_info(a).desc if GameState.breed_info(a).has("desc") else "")
 	_an.state.text = "지금: " + _animal_state_text(a)
 	var cost := GameState.animal_feed_cost(a)
 	_an.feed.text = "먹이 주기 (에너지 %d)" % cost
 	_an.feed.modulate.a = 1.0 if a.state == "hungry" else 0.5
 	_an.collect.modulate.a = 1.0 if a.state == "ready" else 0.5
+	_an.mate.visible = GameState.breeding_unlocked(a.kind)
+	_an.mate.modulate.a = 1.0 if a.state != "baby" and float(a.get("rest", 0.0)) <= 0.0 else 0.5
+	_an.release.text = ("정말요? (+%d 코인)" % GameState.release_price(a)) if _release_armed else "떠나보내기"
+	if float(a.get("rest", 0.0)) > 0.0 and a.state != "baby":
+		_an.state.text += "\n짝짓기 뒤 쉬는 중 (%d분)" % int(ceil(float(a.rest) / 60.0))
+
+
+func _build_mate_window(root: Control) -> void:
+	## 짝 고르기: 고른 동물과 반대 성별 동물 목록. 누르면 바로 짝을 지어요
+	var p := _popup(root, "누구와 짝을 지어 줄까요?", 660)
+	_mate_layer = p[0]
+	_mate_title = p[2].get_child(0)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(630, 420)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p[1].add_child(sc)
+	_mate_box = VBoxContainer.new()
+	_mate_box.add_theme_constant_override("separation", 8)
+	_mate_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(_mate_box)
+
+
+func _open_mate(id: int) -> void:
+	var a := GameState.animal_by_id(id)
+	if a.is_empty():
+		return
+	if a.state == "baby":
+		GameState.message.emit("%s 는 아직 아기예요" % a.name)
+		return
+	for c in _mate_box.get_children():
+		c.queue_free()
+	var bd: Dictionary = GameData.BREEDING[a.kind]
+	_mate_title.text = "%s 의 짝 고르기" % a.name
+	var head := _label("짝짓기 %d 코인 · %d분 뒤 %s 탄생. 아기는 엄마 아빠의 유전자를 하나씩 받아요." % [bd.price, int(bd.seconds / 60.0), bd.baby])
+	head.add_theme_font_size_override("font_size", 19)
+	_mate_box.add_child(head)
+	var other := "m" if a.gender == "f" else "f"
+	var n := 0
+	for b in GameState.animals_of(a.kind):
+		if b.gender != other:
+			continue
+		n += 1
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		_mate_box.add_child(line)
+		var row := _animal_row(b)
+		row.custom_minimum_size.x = 330
+		for cn in row.pressed.get_connections():
+			row.pressed.disconnect(cn.callable)
+		line.add_child(row)
+		var why := GameState.can_breed(id, int(b.id))
+		var odds := GameState.rare_odds(id, int(b.id))
+		var col := VBoxContainer.new()
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		line.add_child(col)
+		var ol := _ink_label("희귀종 확률 %d%%" % int(round(odds * 100.0)) if odds > 0.0 else "희귀 기운 없음", 18)
+		ol.add_theme_color_override("font_color", Color("#b070d0") if odds > 0.0 else Color(0.55, 0.45, 0.38))
+		col.add_child(ol)
+		var go := _shop_button("짝 지어 주기 ♥")
+		go.custom_minimum_size.x = 220
+		go.modulate.a = 1.0 if why == "" else 0.5
+		var bid := int(b.id)
+		go.pressed.connect(func():
+			if GameState.start_breeding(id, bid):
+				_mate_layer.visible = false
+				_animal_layer.visible = false)
+		row.pressed.connect(func(): go.emit_signal("pressed"))
+		col.add_child(go)
+		if why != "":
+			var wl := _ink_label(why, 16)
+			wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			wl.custom_minimum_size.x = 220
+			col.add_child(wl)
+	if n == 0:
+		_mate_box.add_child(_label("짝이 될 %s 이(가) 없어요. 상점에서 %s 을(를) 데려와요." % [GameData.GENDER_NAMES[a.kind][other], GameData.GENDER_NAMES[a.kind][other]]))
+	_mate_layer.visible = true
+
+
+func _on_animal_born(id: int) -> void:
+	var a := GameState.animal_by_id(id)
+	if a.is_empty():
+		return
+	if GameState.is_rare(a):
+		_confetti()
+		_open_animal(id)
 
 
 func _label(text: String) -> Label:

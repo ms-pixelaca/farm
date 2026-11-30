@@ -58,12 +58,12 @@ func _process(delta: float) -> void:
 	var to_goal := _goal - grid_pos
 	if to_goal.length() < 0.15:
 		if _job.x != -999:
-			tilling = GameState.GameData.OX_TILL_SECONDS
+			tilling = GameState.GameData.OX_TILL_SECONDS * float(GameState.ox_info().till)
 		else:
 			_rest = _rng.randf_range(2.0, 5.0)
 	else:
 		var before := grid_pos
-		_move(to_goal.normalized() * minf(SPEED * delta, to_goal.length()))
+		_move(to_goal.normalized() * minf(SPEED * float(GameState.ox_info().speed) * delta, to_goal.length()))
 		walking = true
 		var s := Iso.to_screen(to_goal)
 		if absf(s.x) > 0.01:

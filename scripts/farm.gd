@@ -35,6 +35,18 @@ func _ready() -> void:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	for id in GameData.all_decos():
 		_tex[id] = load("res://assets/art/%s.png" % id)
+	# 품종 그림이 따로 있으면 (예: chicken_golden_idle.png) 그 그림을 써요. 없으면 기본 그림에 색을 입혀요
+	for kind in GameData.ANIMAL_BREEDS:
+		for br in GameData.ANIMAL_BREEDS[kind]:
+			for pose in ["_idle", "_walk"]:
+				var path := "res://assets/art/%s_%s%s.png" % [kind, br, pose]
+				if br != "basic" and ResourceLoader.exists(path):
+					_tex[kind + "_" + br + pose] = load(path)
+	for ob in GameData.OX_BREEDS:
+		for pose in ["_idle", "_walk", "_plow"]:
+			var path := "res://assets/art/ox_%s%s.png" % [ob, pose]
+			if ob != "basic" and ResourceLoader.exists(path):
+				_tex["ox_" + ob + pose] = load(path)
 	for id in GameData.CROP_ORDER:
 		_tex["crop_" + id] = load("res://assets/art/crop_%s.png" % id)
 		_tex["item_" + id] = load("res://assets/art/item_%s.png" % id)
@@ -1005,20 +1017,36 @@ func _draw_animal(i: int) -> void:
 	## 닭, 젖소 (임시 그림은 왼쪽을 봐요). 다 되면 머리 위에 달걀/우유, 배고프면 모이 말풍선
 	var w: Dictionary = animals.walkers[i]
 	var c: Vector2 = animals.screen_pos(i)
-	var tex: Texture2D = _tex[w.kind + ("_walk" if w.walking else "_idle")]
+	var pose := "_walk" if w.walking else "_idle"
+	var a0: Dictionary = GameState.animals[i] if i < GameState.animals.size() else {}
+	var br: String = a0.get("breed", "basic")
+	var own: bool = _tex.has(w.kind + "_" + br + pose)
+	var tex: Texture2D = _tex[w.kind + "_" + br + pose] if own else _tex[w.kind + pose]
+	var tint := Color.WHITE
+	if not own:
+		var ts: String = GameData.ANIMAL_BREEDS[w.kind].get(br, {}).get("tint", "#ffffff")
+		tint = Color.from_hsv(fmod(_time * 0.2 + i * 0.1, 1.0), 0.35, 1.0) if ts == "rainbow" else Color(ts)
 	var frames := int(tex.get_width() / 320)
 	var frame := int(_time * (6.0 if w.walking else 1.2) + i) % frames
 	var hop := absf(sin(_time * 10.0 + i)) * 1.5 if w.walking else 0.0
 	if w.walking and float(w.trait.get("walk", 1.0)) > 1.4:
 		hop = absf(sin(_time * 12.0 + i)) * 9.0  # 장난꾸러기는 깡충깡충
-	var sc := 1.0
+	var sc := 0.6 if a0.get("state", "") == "baby" else 1.0  # 아기는 작게
 	draw_set_transform(c + Vector2(0, -hop), 0.0, Vector2(-sc if w.flip else sc, sc))
-	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
+	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320), tint)
 	draw_set_transform(Vector2.ZERO)
 	if i >= GameState.animals.size():
 		return
 	var a: Dictionary = GameState.animals[i]
-	var top := 58.0 if w.kind == "chicken" else 92.0
+	var top := (58.0 if w.kind == "chicken" else 92.0) * sc
+	# 희귀종은 반짝반짝
+	if int(GameData.ANIMAL_BREEDS[w.kind].get(br, {}).get("rare", 0)) > 0:
+		for k in 3:
+			var ph := _time * 1.7 + k * 2.1 + i
+			var sp := c + Vector2(cos(ph) * 34.0, -top * 0.6 + sin(ph * 1.3) * 22.0)
+			var r := 4.0 + 3.0 * absf(sin(ph * 2.0))
+			draw_line(sp - Vector2(r, 0), sp + Vector2(r, 0), Color(1, 0.95, 0.5, 0.9), 2.0)
+			draw_line(sp - Vector2(0, r), sp + Vector2(0, r), Color(1, 0.95, 0.5, 0.9), 2.0)
 	var b := c + Vector2(-24, -top - 52 + sin(_time * 3.0 + i) * 3.0)
 	if a.state == "ready":
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(48, 56)), false)
@@ -1062,18 +1090,20 @@ func _draw_home_bubble(home: String, c: Vector2) -> void:
 func _draw_ox() -> void:
 	## 밭 가는 소 (그림은 왼쪽을 봐요). 걸을 때 뒤뚱, 밭을 갈 때는 흙먼지
 	var c: Vector2 = ox.position
-	var tex: Texture2D = _tex.ox_idle
+	var ob: String = GameState.ox_breed
+	var otint := Color.WHITE if _tex.has("ox_" + ob + "_idle") else Color(GameData.OX_BREEDS[ob].tint)
+	var tex: Texture2D = _tex.get("ox_" + ob + "_idle", _tex.ox_idle)
 	var frames := int(tex.get_width() / 320)
 	var frame := int(_time * 1.5) % frames
 	var sway := 0.0
 	var hop := 0.0
 	if ox.walking:
-		tex = _tex.ox_walk
+		tex = _tex.get("ox_" + ob + "_walk", _tex.ox_walk)
 		frame = int(_time * 6.0) % int(tex.get_width() / 320)
 		sway = sin(_time * 6.0) * 0.02
 	elif ox.tilling > 0.0:
 		# 쟁기질 그림: 프레임이 480 으로 넓어요 (쟁기가 뒤로 나와서). 발은 같은 자리 (160, 296)
-		var pt: Texture2D = _tex.ox_plow
+		var pt: Texture2D = _tex.get("ox_" + ob + "_plow", _tex.ox_plow)
 		var pf := int(_time * 8.0) % int(pt.get_width() / 480)
 		for k in 4:
 			var a := _time * 3.0 + k * 1.7
@@ -1081,11 +1111,11 @@ func _draw_ox() -> void:
 			var back := Vector2(-50 if ox.flip else 50, 0)  # 쟁기 쪽에서 흙이 튀어요
 			draw_circle(c + back + Vector2(cos(a) * r, -4 - absf(sin(a)) * r * 0.5), 6.0 - r * 0.15, Color(0.55, 0.38, 0.22, 0.6))
 		draw_set_transform(c, 0.0, Vector2(-1 if ox.flip else 1, 1))
-		draw_texture_rect_region(pt, Rect2(Vector2(-80, -148), Vector2(240, 160)), Rect2(pf * 480, 0, 480, 320))
+		draw_texture_rect_region(pt, Rect2(Vector2(-80, -148), Vector2(240, 160)), Rect2(pf * 480, 0, 480, 320), otint)
 		draw_set_transform(Vector2.ZERO)
 		return
 	draw_set_transform(c + Vector2(0, -hop), sway, Vector2(-1 if ox.flip else 1, 1))
-	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320))
+	draw_texture_rect_region(tex, Rect2(Vector2(-80, -148), Vector2(160, 160)), Rect2(frame * 320, 0, 320, 320), otint)
 	draw_set_transform(Vector2.ZERO)
 
 

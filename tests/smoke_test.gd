@@ -538,6 +538,59 @@ func _ready() -> void:
 	check(names == ["닭1", "닭2", "젖소1"] and gs.animals[0].state == "ready" and gs.animals[2].left == 30.0, "옛 저장 동물에 이름 자동 (닭1, 닭2, 젖소1), 상태는 그대로")
 	check(gs.animals.all(func(x): return x.gender in ["f", "m"] and GameData.PERSONALITIES.has(x.personality)) and gs.next_animal_id == 4, "옛 저장 동물에 성별, 성격, 번호 자동")
 
+	# 교배, 희귀종, 좋은 품종, 떠나보내기
+	gs.animals = []
+	gs.breeding = []
+	gs.level = 9
+	gs.coins = 5000
+	check(gs.can_buy_animal("chicken", "silky") != "" and gs.can_buy_animal("chicken", "golden") != "", "청계는 Lv13, 희귀종은 못 삼")
+	check(gs.buy_animal("chicken", "brown") and gs.coins == 4800 and gs.animals[0].breed == "brown", "Lv8 갈색 토종닭 사기 -200")
+	gs.buy_animal("chicken")
+	var mom: Dictionary = gs.animals[0]
+	var dad: Dictionary = gs.animals[1]
+	mom.gender = "f"
+	dad.gender = "m"
+	mom.personality = "playful"
+	check(absf(gs.animal_seconds(mom) - 300.0 * 0.85) < 0.01, "좋음 등급은 15% 빨리")
+	check(gs.can_breed(int(mom.id), int(mom.id)) != "", "자기 자신과는 안 됨")
+	mom.genes = {"color": ["r", "r"], "pattern": ["n", "n"]}
+	dad.genes = {"color": ["r", "r"], "pattern": ["n", "n"]}
+	check(absf(gs.rare_odds(int(mom.id), int(dad.id)) - 1.0) < 0.01, "둘 다 색 rr 이면 희귀 확률 100%")
+	var born := [0]
+	gs.animal_born.connect(func(_id): born[0] += 1)
+	check(gs.start_breeding(int(dad.id), int(mom.id)) and gs.coins == 4750 - 40 and gs.breeding.size() == 1, "짝 지어 주기 (40 코인)")
+	check(gs.can_breed(int(mom.id), int(dad.id)) != "", "벌써 아기 기다리면 또 못 함")
+	gs.save_game()
+	gs.load_game()
+	check(gs.breeding.size() == 1 and int(gs.breeding[0].mom) == int(gs.animals[0].id), "교배 중인 것이 저장됨")
+	gs._advance(601.0)
+	check(gs.animals.size() == 3 and born[0] == 1 and gs.breeding.is_empty(), "10분 뒤 병아리 탄생")
+	var baby: Dictionary = gs.animals[2]
+	check(baby.breed == "golden" and gs.is_rare(baby) and baby.state == "baby" and baby.gen == 1 and baby.parents.size() == 2, "색 rr 아기는 황금 닭 (희귀종)")
+	check(float(gs.animals[0].rest) > 0.0 and gs.can_breed(int(gs.animals[0].id), int(gs.animals[1].id)) != "", "엄마 아빠는 쉬는 중")
+	gs.feed_animals("coop")
+	check(baby.state == "baby", "아기는 먹이를 안 먹음")
+	gs._advance(601.0)
+	check(baby.state == "hungry", "아기가 다 큼")
+	gs.animals[0].genes = {"color": ["n", "n"], "pattern": ["n", "n"]}
+	gs.animals[0].rest = 0.0
+	gs.animals[1].rest = 0.0
+	check(gs.rare_odds(int(gs.animals[0].id), int(gs.animals[1].id)) == 0.0, "한쪽이 희귀 기운 없으면 희귀 확률 0")
+	gs.start_breeding(int(gs.animals[0].id), int(gs.animals[1].id))
+	gs._advance(601.0)
+	check(gs.animals[3].breed in ["brown", "basic"], "보통 아기는 엄마나 아빠 품종")
+	var rel0: int = gs.coins
+	check(gs.release_animal(int(baby.id)) and gs.coins == rel0 + 600, "희귀종 떠나보내면 600 코인")
+	# 쟁기 소 품종
+	gs.ox_owned = true
+	gs.research_done["ox"] = true
+	gs.level = 10
+	gs.coins = 1000
+	check(not gs.buy_ox_breed("golden") and gs.buy_ox_breed("strong") and gs.ox_breed == "strong" and gs.coins == 300, "Lv10 튼튼한 일소로 바꾸기")
+	gs.save_game()
+	gs.load_game()
+	check(gs.ox_breed == "strong", "소 품종이 저장됨")
+
 	# 꾸미기 물건
 	var dspot := Vector2i(-1, -1)
 	for y in range(12, 4, -1):
@@ -763,7 +816,7 @@ func _ready() -> void:
 		gs.tiles[p].moisture = 0.0
 	gs.water(f0)
 	check(gs.tiles[f0 + Vector2i(1, 0)].moisture > 0.0, "넓은 물대포: 옆 밭도 젖음")
-	check(gs.animal_max("chicken") == 6 and gs.fertilizer_amount() == 80, "넓은 닭장, 좋은 비료")
+	check(gs.animal_max("chicken") == 8 and gs.fertilizer_amount() == 80, "넓은 닭장, 좋은 비료")
 	check(gs.max_energy() == GameData.BASE_MAX_ENERGY + 19 * GameData.MAX_ENERGY_PER_LEVEL + 30, "해달 체력 단련")
 	gs.coins = 500
 	check(gs.buy_deco("deco_sprinkler"), "스프링클러 사기")

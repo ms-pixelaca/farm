@@ -170,7 +170,7 @@ const START_COINS := 50
 const FIELD_PRICE := 0             # 밭 1칸: 무료 (사용자 요청 2026-11-29). 레벨별 칸 수 한도(FIELD_LIMIT)만 있어요
 const LEVELUP_COINS := 20          # [임시] 레벨이 오르면 (새 레벨 x 20) 코인 선물. Lv2 40, Lv3 60, Lv5 100...
 const FERTILIZER_PRICE := 10
-const OX_PRICE := 200  # [임시] 쟁기 소 값 (연구소에서 '소 쟁기질'을 배운 뒤 상점에서 사요)
+const OX_PRICE := 200  # [임시] 쟁기 소 값 (연구소에서 '소 쟁기질'을 배운 뒤 상점에서 사요). 더 좋은 소는 OX_BREEDS
 const PATH_PRICE := 2              # 흙길 1칸 [임시] (사용자 요청 2026-11-29: 길을 사서 깔고, 있던 길도 없애기). 없애기는 무료
 const FIELD_LIMIT := [6, 9, 12, 16, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 41, 42, 43, 44, 45]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
 
@@ -367,15 +367,15 @@ const FREE_COOK_TALK := [
 # 닭장(Lv3)과 축사(Lv5)는 레벨이 되면 농장에 생겨요. 동물은 그 건물 창에서 사요.
 # 배고픈 동물에게 먹이를 주면(에너지) seconds 뒤에 달걀/우유를 줘요. 거두면 경험치.
 const ANIMALS := {
-	"chicken": {"name": "닭", "home": "coop", "price": 50, "max": 4, "product": "egg", "seconds": 300.0, "feed_cost": 1, "xp": 4, "unlock_level": 3},
-	"cow": {"name": "젖소", "home": "barn", "price": 150, "max": 2, "product": "milk", "seconds": 600.0, "feed_cost": 2, "xp": 10, "unlock_level": 5},
+	"chicken": {"name": "닭", "home": "coop", "price": 50, "max": 6, "product": "egg", "seconds": 300.0, "feed_cost": 1, "xp": 4, "unlock_level": 3},
+	"cow": {"name": "젖소", "home": "barn", "price": 150, "max": 3, "product": "milk", "seconds": 600.0, "feed_cost": 2, "xp": 10, "unlock_level": 5},
 }
 const PRODUCTS := {"egg": {"name": "달걀", "sell": 15}, "milk": {"name": "우유", "sell": 35}}
 const PRODUCT_ORDER := ["egg", "milk"]
 
 # ---------- 동물 하나하나 (이름, 성별, 성격, 품종) ----------
 # 새로 데려온 동물은 "닭1", "닭2"처럼 이름이 붙고, 창에서 이름을 바꿀 수 있어요.
-# 수컷도 지금은 똑같이 달걀/우유를 줘요 [임시]. 교배를 넣을 때 다시 정해요.
+# 수컷도 똑같이 달걀/우유를 줘요 (내 결정: 교배 때문에 수컷을 들여도 손해가 없게).
 const ANIMAL_NAME_MAX := 8   # 이름 글자 수 한도
 const GENDER_NAMES := {"chicken": {"f": "암탉", "m": "수탉"}, "cow": {"f": "암소", "m": "황소"}}
 const GENDER_COLORS := {"f": Color("#e5608a"), "m": Color("#3f86d6")}
@@ -398,20 +398,79 @@ const PERSONALITIES := {
 }
 const PERSONALITY_ORDER := ["relaxed", "glutton", "diligent", "curious", "shy", "playful"]
 
-# 품종: 지금은 보통 품종만. 나중에 두 가지 방법으로 더 좋은 품종을 얻게 할 계획이에요.
+# 품종 [임시 숫자]. 두 가지 방법으로 더 좋은 품종을 얻어요 (사용자 요청)
 #  1) 레벨이 오르면 상점에서 더 좋은 품종을 데려오기 (level: 살 수 있는 레벨, price: 값)
-#  2) 교배로 희귀 품종 (rare 1 이상이면 희귀, 숫자가 클수록 귀해요)
-#  grade 는 등급 (1 보통, 2 좋음, 3 아주 좋음). 생산 빠르기나 개수에 곱하게 할 거예요.
-#  예) "cow": {"jersey": {"name": "황금 젖소", "rare": 0, "grade": 2, "level": 10, "price": 400}}
-#  밭 가는 소(ox)도 같은 방식으로 품종을 넣을 수 있어요.
+#  2) 교배로 희귀 품종 (rare 1 이상이면 희귀. 상점에선 못 사요)
+#  grade: 등급 1~4. BREED_GRADES 의 빠르기/두 개 줄 확률/경험치가 붙어요.
+#  tint: 그림 색 (그 품종 그림이 따로 없을 때 기본 그림에 입히는 색). gene: 숨은 희귀 유전자를 가질 확률
+#  그림 파일 assets/art/<동물>_<품종>_idle.png, _walk.png 가 있으면 그 그림을 써요 (codex-batch17-breeds.md).
 const ANIMAL_BREEDS := {
-	"chicken": {"basic": {"name": "보통 닭", "rare": 0, "grade": 1, "level": 3}},
-	"cow": {"basic": {"name": "얼룩 젖소", "rare": 0, "grade": 1, "level": 5}},
+	"chicken": {
+		"basic": {"name": "보통 닭", "rare": 0, "grade": 1, "level": 3, "price": 50, "tint": "#ffffff", "gene": 0.1},
+		"brown": {"name": "갈색 토종닭", "rare": 0, "grade": 2, "level": 8, "price": 200, "tint": "#e0a878", "gene": 0.15,
+			"desc": "튼튼한 토종닭. 달걀을 더 빨리 낳아요"},
+		"silky": {"name": "청계", "rare": 0, "grade": 3, "level": 13, "price": 450, "tint": "#a8b4d8", "gene": 0.3,
+			"desc": "푸른 달걀을 낳는 귀한 닭. 희귀 유전자도 잘 품고 있어요"},
+		"golden": {"name": "황금 닭", "rare": 1, "grade": 3, "tint": "#ffd040", "desc": "색 희귀 유전자 두 개가 만나 태어난 반짝이는 닭"},
+		"starry": {"name": "별무늬 닭", "rare": 1, "grade": 3, "tint": "#c8a8ff", "desc": "무늬 희귀 유전자 두 개가 만나 깃털에 별이 생긴 닭"},
+		"rainbow": {"name": "무지개 닭", "rare": 2, "grade": 4, "tint": "rainbow", "desc": "색과 무늬 희귀 유전자를 모두 가진 전설의 닭"},
+	},
+	"cow": {
+		"basic": {"name": "얼룩 젖소", "rare": 0, "grade": 1, "level": 5, "price": 150, "tint": "#ffffff", "gene": 0.1},
+		"jersey": {"name": "저지 젖소", "rare": 0, "grade": 2, "level": 10, "price": 450, "tint": "#d8a070", "gene": 0.15,
+			"desc": "진한 우유를 주는 갈색 젖소. 우유를 더 빨리 만들어요"},
+		"highland": {"name": "고원 젖소", "rare": 0, "grade": 3, "level": 15, "price": 900, "tint": "#c87850", "gene": 0.3,
+			"desc": "털이 복슬복슬한 산골 젖소. 희귀 유전자도 잘 품고 있어요"},
+		"choco": {"name": "초코 젖소", "rare": 1, "grade": 3, "tint": "#8a5a3a", "desc": "색 희귀 유전자 두 개가 만나 태어난 초콜릿빛 젖소"},
+		"heart": {"name": "하트무늬 젖소", "rare": 1, "grade": 3, "tint": "#ffb0c8", "desc": "무늬 희귀 유전자 두 개가 만나 몸에 하트가 생긴 젖소"},
+		"cloud": {"name": "구름 젖소", "rare": 2, "grade": 4, "tint": "rainbow", "desc": "색과 무늬 희귀 유전자를 모두 가진 전설의 젖소"},
+	},
+}
+const BREED_ORDER := {"chicken": ["basic", "brown", "silky", "golden", "starry", "rainbow"],
+		"cow": ["basic", "jersey", "highland", "choco", "heart", "cloud"]}
+# 아기의 유전자가 "r" 두 개면 희귀종: color 둘 → 색 희귀종, pattern 둘 → 무늬 희귀종, 둘 다 → 전설 품종
+const RARE_BY_GENES := {
+	"chicken": {"color": "golden", "pattern": "starry", "both": "rainbow"},
+	"cow": {"color": "choco", "pattern": "heart", "both": "cloud"},
+}
+# 등급: time 만드는 시간 (배), double 두 개 줄 확률 더하기, xp 경험치 (배), sell 떠나보낼 때 받는 코인
+const BREED_GRADES := {
+	1: {"name": "보통", "time": 1.0, "double": 0.0, "xp": 1.0, "star": ""},
+	2: {"name": "좋음", "time": 0.85, "double": 0.1, "xp": 1.1, "star": "★"},
+	3: {"name": "아주 좋음", "time": 0.7, "double": 0.2, "xp": 1.25, "star": "★★"},
+	4: {"name": "전설", "time": 0.6, "double": 0.35, "xp": 1.5, "star": "★★★"},
 }
 # 유전자: 엄마, 아빠에게서 하나씩 받아요. "n" 보통, "r" 숨은 희귀 유전자.
-# 지금은 보이지 않고 저장만 해요. 교배를 넣으면 "r" 두 개가 모인 아기가 희귀종이 되게 할 계획이에요.
+# 희귀 유전자를 하나 가진 동물은 창에 "희귀 기운"이 보여요. 둘 다 가진 엄마 아빠면 아기가 희귀종일 확률 1/4.
 const ANIMAL_GENES := ["color", "pattern"]
-const RARE_GENE_CHANCE := 0.1   # 새로 데려온 동물이 숨은 희귀 유전자를 하나 가질 확률 [임시]
+const GENE_NAMES := {"color": "색", "pattern": "무늬"}
+const RARE_GENE_CHANCE := 0.1   # 품종에 gene 이 없을 때 쓰는 확률 [임시]
+
+# ---------- 교배 [임시 숫자] ----------
+# 같은 동물의 암컷과 수컷을 짝지어 주면 시간이 지나 아기가 태어나요. 집에 빈자리가 있어야 해요.
+# 아기는 작게 태어나서 grow 초 동안 자란 뒤부터 달걀/우유를 만들어요.
+# 성격은 엄마나 아빠를 닮거나(70%) 새로 생겨요. 품종은 엄마나 아빠 중 하나 (희귀종 부모는 보통 품종으로 쳐요).
+const BREEDING := {
+	"chicken": {"level": 6, "price": 40, "seconds": 600.0, "grow": 600.0, "baby": "병아리", "wait": "알 품는 중"},
+	"cow": {"level": 9, "price": 120, "seconds": 1200.0, "grow": 1200.0, "baby": "송아지", "wait": "아기 기다리는 중"},
+}
+const BREED_REST := 1800.0    # 짝짓기 뒤 엄마 아빠가 쉬는 시간 (현실 초)
+const PERSONALITY_INHERIT := 0.7
+const ANIMAL_RELEASE_RATE := 0.5  # 떠나보내면 산 값의 반을 받아요. 희귀종은 RARE_RELEASE 코인
+const RARE_RELEASE := {1: 600, 2: 1500}
+
+# ---------- 쟁기 소 품종 [임시] ----------
+# 레벨이 오르면 더 좋은 소로 바꿀 수 있어요 (농장엔 한 마리). speed 걷는 빠르기, till 밭 가는 시간(배),
+# nutrient 밭을 갈 때 흙에 더해 주는 영양분
+const OX_BREEDS := {
+	"basic": {"name": "쟁기 소", "level": 5, "price": 200, "speed": 1.0, "till": 1.0, "nutrient": 0, "tint": "#ffffff",
+		"desc": "수확한 밭을 알아서 갈아 줘요"},
+	"strong": {"name": "튼튼한 일소", "level": 10, "price": 700, "speed": 1.6, "till": 0.6, "nutrient": 0, "tint": "#c8885a",
+		"desc": "걸음도 쟁기질도 훨씬 빨라요"},
+	"golden": {"name": "황금 쟁기 소", "level": 15, "price": 1800, "speed": 2.2, "till": 0.4, "nutrient": 10, "tint": "#ffd860",
+		"desc": "아주 빠르고, 갈면서 흙에 영양분 +10"},
+}
+const OX_BREED_ORDER := ["basic", "strong", "golden"]
 
 # ---------- 건물 ----------
 # 2x2칸 건물. 처음엔 집과 밭만 있고, 레벨이 되면 상점에서 사서 원하는 풀밭에 지어요. [임시] 레벨과 가격

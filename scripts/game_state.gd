@@ -10,6 +10,7 @@ signal open_tile_menu(tile: Vector2i)
 signal item_gained(tile: Vector2i, item: String, count: int)  # 가방에 들어온 물건 (화면에서 가방으로 날아가요)
 signal free_cooked(result: Dictionary)  # 마음대로 요리가 끝났을 때 (화면에 결과 카드)
 signal open_animal(id: int)  # 동물 하나를 누르면 그 동물 창
+signal animal_born(id: int)  # 교배로 아기가 태어났을 때 (희귀종이면 화면에서 크게 축하)
 signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
 const GameData = preload("res://scripts/game_data.gd")
@@ -54,7 +55,9 @@ var placing_building := ""   # 상점에서 고른 건물을 지을 풀밭을 �
 var build_by_shop := true    # 새 방식: 건물은 상점에서 사서 지어요. 옛 저장은 false (레벨이 되면 저절로 생기던 방식 그대로)
 var owl_met := false         # 연구소에서 부엉이 박사와 첫인사를 했는지
 var building_flip := {}      # 건물별 좌우 반전 (true 면 왼쪽을 봐요)
-var animals := []            # [{"id", "kind", "name", "gender" "f"|"m", "personality", "breed", "genes", "parents", "gen", "state": "hungry"|"growing"|"ready", "left": 초}]
+var animals := []            # [{"id", "kind", "name", "gender" "f"|"m", "personality", "breed", "genes", "parents", "gen", "state": "hungry"|"growing"|"ready"|"baby", "left": 초, "rest": 교배 뒤 쉬는 초}]
+var breeding := []           # 교배 중: [{"kind", "mom", "dad", "left": 초}]
+var ox_breed := "basic"      # 농장에 있는 쟁기 소 품종 (GameData.OX_BREEDS)
 var next_animal_id := 1      # 새 동물에게 줄 번호 (이름이 같아도 번호로 구별해요)
 var _bpos := {}              # 건물 위치 (칸) 기억
 var turtle_tile := TURTLE_HOME  # 거북 할아버지가 지금 있는 칸 (turtle.gd 가 알려 줘요)
@@ -179,6 +182,14 @@ func _advance(seconds: float, clock := -1.0) -> void:
 			if a.left <= 0.0:
 				a.state = "ready"
 				a.left = 0.0
+		elif a.state == "baby":
+			a.left -= seconds
+			if a.left <= 0.0:
+				a.state = "hungry"  # 다 컸어요. 이제 먹이를 주면 달걀/우유를 만들어요
+				a.left = 0.0
+		if float(a.get("rest", 0.0)) > 0.0:
+			a.rest = maxf(0.0, float(a.rest) - seconds)
+	_advance_breeding(seconds)
 
 	# 앱을 꺼 둔 사이(긴 시간)에는 소가 굳은 밭을 전부 갈아 둬요
 	if seconds >= 10.0:
@@ -2125,6 +2136,44 @@ func open_expansion() -> void:
 
 # ---------------- 밭 가는 소 ----------------
 
+func ox_info() -> Dictionary:
+	return GameData.OX_BREEDS.get(ox_breed, GameData.OX_BREEDS.basic)
+
+
+func ox_price(breed: String) -> int:
+	return int(GameData.OX_BREEDS[breed].price)
+
+
+func buy_ox_breed(breed: String) -> bool:
+	## 더 좋은 쟁기 소로 바꾸기 (농장엔 한 마리). 처음 소는 buy_ox
+	if not ox_owned:
+		if breed == "basic":
+			return buy_ox()
+		Sfx.play("nope")
+		message.emit("먼저 쟁기 소를 데려와요")
+		return false
+	var info: Dictionary = GameData.OX_BREEDS[breed]
+	if GameData.OX_BREED_ORDER.find(breed) <= GameData.OX_BREED_ORDER.find(ox_breed):
+		message.emit("지금 소가 더 좋거나 같아요")
+		return false
+	if level < int(info.level):
+		Sfx.play("nope")
+		message.emit("%s 는 Lv.%d 부터 데려와요" % [info.name, info.level])
+		return false
+	if coins < int(info.price):
+		Sfx.play("nope")
+		message.emit("코인이 부족해요 (%d 필요)" % info.price)
+		return false
+	coins -= int(info.price)
+	var old_name: String = ox_info().name
+	ox_breed = breed
+	Sfx.play("reward")
+	message.emit("%s 가 왔어요! %s 는 이웃 농장에서 편히 쉬어요. %s" % [info.name, old_name, info.desc])
+	quest_event("ox_upgrade")
+	save_game()
+	return true
+
+
 func has_ox() -> bool:
 	return researched("ox") and ox_owned
 
@@ -2173,6 +2222,9 @@ func ox_till(p: Vector2i) -> void:
 	if t == null or t.ground != "soil" or t.crop != "" or t.tilled:
 		return
 	t.tilled = true
+	var nu := int(ox_info().nutrient)
+	if nu > 0:
+		t.nutrient = mini(100, int(t.nutrient) + nu)
 	tile_event.emit(p, "clear", "음매~")
 	Sfx.play("clear")
 
@@ -2209,6 +2261,8 @@ func new_game() -> void:
 	turtle_request = 0
 	friends = {}
 	ox_owned = false
+	ox_breed = "basic"
+	breeding = []
 	tutorial_talked = {}
 	chef_met = false
 	recent = {}
@@ -2566,9 +2620,30 @@ func gender_name(a: Dictionary) -> String:
 	return GameData.GENDER_NAMES[a.kind][a.gender]
 
 
-func breed_name(a: Dictionary) -> String:
+func breed_info(a: Dictionary) -> Dictionary:
 	var breeds: Dictionary = GameData.ANIMAL_BREEDS[a.kind]
-	return breeds.get(a.breed, breeds.basic).name
+	return breeds.get(a.get("breed", "basic"), breeds.basic)
+
+
+func breed_name(a: Dictionary) -> String:
+	return breed_info(a).name
+
+
+func animal_grade(a: Dictionary) -> Dictionary:
+	return GameData.BREED_GRADES[int(breed_info(a).grade)]
+
+
+func is_rare(a: Dictionary) -> bool:
+	return int(breed_info(a).rare) > 0
+
+
+func rare_genes(a: Dictionary) -> Array:
+	## 희귀 유전자를 품은 유전자 이름들 (하나라도 "r" 이면). 창에 "희귀 기운"으로 보여요
+	var out := []
+	for g in GameData.ANIMAL_GENES:
+		if "r" in a.genes.get(g, []):
+			out.append(g)
+	return out
 
 
 func default_animal_name(kind: String) -> String:
@@ -2582,18 +2657,18 @@ func default_animal_name(kind: String) -> String:
 	return "%s%d" % [GameData.ANIMALS[kind].name, n]
 
 
-func new_animal(kind: String, parents: Array = []) -> Dictionary:
-	## 새 동물 한 마리. 성별, 성격, 숨은 유전자는 무작위
-	## (나중에 교배를 넣으면 parents 에 엄마, 아빠 번호를 넣고 유전자를 하나씩 물려받게 해요)
+func new_animal(kind: String, parents: Array = [], breed := "basic") -> Dictionary:
+	## 새 동물 한 마리. 성별, 성격, 숨은 유전자는 무작위 (교배로 태어난 아기는 _hatch 가 다시 정해요)
 	var genes := {}
+	var chance := float(GameData.ANIMAL_BREEDS[kind].get(breed, {}).get("gene", GameData.RARE_GENE_CHANCE))
 	for g in GameData.ANIMAL_GENES:
-		genes[g] = ["r" if randf() < GameData.RARE_GENE_CHANCE else "n", "n"]
+		genes[g] = ["r" if randf() < chance else "n", "n"]
 	var a := {
 		"id": next_animal_id, "kind": kind, "name": default_animal_name(kind),
 		"gender": "f" if randf() < 0.5 else "m",
 		"personality": GameData.PERSONALITY_ORDER[randi() % GameData.PERSONALITY_ORDER.size()],
-		"breed": "basic", "genes": genes, "parents": parents, "gen": 0,
-		"state": "hungry", "left": 0.0,
+		"breed": breed, "genes": genes, "parents": parents, "gen": 0,
+		"state": "hungry", "left": 0.0, "rest": 0.0,
 	}
 	next_animal_id += 1
 	return a
@@ -2642,31 +2717,211 @@ func _load_animal(d: Dictionary) -> Dictionary:
 	a.parents = par.map(func(x): return int(x)) if typeof(par) == TYPE_ARRAY else []
 	a.gen = int(d.get("gen", 0))
 	a.state = str(d.get("state", "hungry"))
+	if not a.state in ["hungry", "growing", "ready", "baby"]:
+		a.state = "hungry"
 	a.left = float(d.get("left", 0.0))
+	a.rest = float(d.get("rest", 0.0))
 	return a
 
 
-func buy_animal(kind: String) -> bool:
+func animal_space(kind: String) -> int:
+	## 집에 남은 자리 (교배 중인 아기 자리도 빼요)
+	var n := animals_of(kind).size() + breeding.filter(func(b): return b.kind == kind).size()
+	return animal_max(kind) - n
+
+
+func breed_price(kind: String, breed: String) -> int:
+	return int(GameData.ANIMAL_BREEDS[kind][breed].get("price", GameData.ANIMALS[kind].price))
+
+
+func can_buy_animal(kind: String, breed := "basic") -> String:
+	## 살 수 있으면 "", 아니면 까닭
 	var info: Dictionary = GameData.ANIMALS[kind]
-	if level < info.unlock_level or not has_building(info.home):
+	var bi: Dictionary = GameData.ANIMAL_BREEDS[kind].get(breed, {})
+	if bi.is_empty() or int(bi.rare) > 0:
+		return "희귀종은 교배로만 태어나요"
+	var lv: int = maxi(int(info.unlock_level), int(bi.get("level", 1)))
+	if level < lv:
+		return "%s 는 Lv.%d 부터 데려와요" % [bi.name, lv]
+	if not has_building(info.home):
+		return "%s 을(를) 먼저 지어요" % GameData.BUILDING_NAMES[info.home]
+	if animal_space(kind) <= 0:
+		return "%s 에 자리가 없어요 (%d마리까지)" % [GameData.BUILDING_NAMES[info.home], animal_max(kind)]
+	if coins < breed_price(kind, breed):
+		return "코인이 부족해요 (%d 필요)" % breed_price(kind, breed)
+	return ""
+
+
+func buy_animal(kind: String, breed := "basic") -> bool:
+	var info: Dictionary = GameData.ANIMALS[kind]
+	var why := can_buy_animal(kind, breed)
+	if why != "":
 		Sfx.play("nope")
-		message.emit("%s 는 Lv.%d 부터 키울 수 있어요" % [info.name, info.unlock_level])
+		message.emit(why)
 		return false
-	if animals_of(kind).size() >= animal_max(kind):
-		Sfx.play("nope")
-		message.emit("%s 에는 %s 를 %d마리까지 키울 수 있어요" % [GameData.BUILDING_NAMES[info.home], info.name, animal_max(kind)])
-		return false
-	if coins < info.price:
-		Sfx.play("nope")
-		message.emit("코인이 부족해요 (%d 필요)" % info.price)
-		return false
-	coins -= info.price
-	var a := new_animal(kind)
+	coins -= breed_price(kind, breed)
+	var a := new_animal(kind, [], breed)
 	animals.append(a)
-	message.emit("%s(%s, %s)를 데려왔어요! 먹이를 주면 %s 을(를) 줘요" % [a.name, gender_name(a),
+	message.emit("%s(%s, %s, %s)를 데려왔어요! 먹이를 주면 %s 을(를) 줘요" % [a.name, breed_name(a), gender_name(a),
 			GameData.PERSONALITIES[a.personality].name, GameData.PRODUCTS[info.product].name])
 	Sfx.play("chicken" if kind == "chicken" else "cow")
+	if breed != "basic":
+		quest_event("buy_breed")
 	return true
+
+
+func release_price(a: Dictionary) -> int:
+	var bi := breed_info(a)
+	if int(bi.rare) > 0:
+		return int(GameData.RARE_RELEASE.get(int(bi.rare), 600))
+	return int(round(breed_price(a.kind, a.breed) * GameData.ANIMAL_RELEASE_RATE))
+
+
+func release_animal(id: int) -> bool:
+	## 이웃 농장으로 떠나보내기 (자리를 비워 교배하거나 더 좋은 품종을 들일 때). 산 값의 반을 받아요
+	var a := animal_by_id(id)
+	if a.is_empty():
+		return false
+	if breeding.any(func(b): return int(b.mom) == id or int(b.dad) == id):
+		Sfx.play("nope")
+		message.emit("%s 는 아기를 기다리는 중이에요" % a.name)
+		return false
+	var got := release_price(a)
+	coins += got
+	animals.erase(a)
+	Sfx.play("coin")
+	message.emit("%s 를 이웃 농장에 보냈어요. 잘 지내! (+%d 코인)" % [a.name, got])
+	save_game()
+	return true
+
+
+# ---------------- 교배 ----------------
+# 같은 동물의 암컷과 수컷을 짝지어 주면 BREEDING.seconds 뒤에 아기가 태어나요.
+# 아기는 엄마, 아빠의 유전자를 하나씩 받아요. 희귀 유전자 "r" 이 두 개 모이면 희귀종!
+
+func breeding_unlocked(kind: String) -> bool:
+	return level >= int(GameData.BREEDING[kind].level)
+
+
+func can_breed(mom_id: int, dad_id: int) -> String:
+	## 짝지을 수 있으면 "", 아니면 까닭
+	var m := animal_by_id(mom_id)
+	var d := animal_by_id(dad_id)
+	if m.is_empty() or d.is_empty() or m.kind != d.kind:
+		return "같은 동물끼리 짝지어요"
+	var bd: Dictionary = GameData.BREEDING[m.kind]
+	if not breeding_unlocked(m.kind):
+		return "%s 교배는 Lv.%d 부터 돼요" % [GameData.ANIMALS[m.kind].name, bd.level]
+	if m.gender == d.gender:
+		return "암컷과 수컷을 짝지어요"
+	for x in [m, d]:
+		if x.state == "baby":
+			return "%s 는 아직 아기예요" % x.name
+		if float(x.get("rest", 0.0)) > 0.0:
+			return "%s 는 쉬는 중이에요 (%d분)" % [x.name, int(ceil(float(x.rest) / 60.0))]
+		if breeding.any(func(b): return int(b.mom) == int(x.id) or int(b.dad) == int(x.id)):
+			return "%s 는 벌써 아기를 기다려요" % x.name
+	if animal_space(m.kind) <= 0:
+		return "%s 에 아기 자리가 없어요. 한 마리를 떠나보내거나 연구로 넓혀요" % GameData.BUILDING_NAMES[GameData.ANIMALS[m.kind].home]
+	if coins < int(bd.price):
+		return "코인이 부족해요 (%d 필요)" % bd.price
+	return ""
+
+
+func rare_odds(mom_id: int, dad_id: int) -> float:
+	## 아기가 희귀종일 확률 (0~1). 창에 미리 보여 줘요
+	var m := animal_by_id(mom_id)
+	var d := animal_by_id(dad_id)
+	if m.is_empty() or d.is_empty():
+		return 0.0
+	var none := 1.0
+	for g in GameData.ANIMAL_GENES:
+		var pm := float(m.genes[g].count("r")) / 2.0
+		var pd := float(d.genes[g].count("r")) / 2.0
+		none *= 1.0 - pm * pd
+	return 1.0 - none
+
+
+func start_breeding(a_id: int, b_id: int) -> bool:
+	var a := animal_by_id(a_id)
+	var b := animal_by_id(b_id)
+	var why := can_breed(a_id, b_id)
+	if why != "":
+		Sfx.play("nope")
+		message.emit(why)
+		return false
+	var mom := a if a.gender == "f" else b
+	var dad := b if a.gender == "f" else a
+	var bd: Dictionary = GameData.BREEDING[mom.kind]
+	coins -= int(bd.price)
+	breeding.append({"kind": mom.kind, "mom": int(mom.id), "dad": int(dad.id), "left": float(bd.seconds)})
+	Sfx.play(mom.kind)
+	tile_event.emit(building_tile(GameData.ANIMALS[mom.kind].home), "plant", "♥")
+	message.emit("%s 와 %s 가 짝이 됐어요! %d분 뒤 %s 가 태어나요" % [mom.name, dad.name, int(bd.seconds / 60.0), bd.baby])
+	quest_event("breed_start")
+	save_game()
+	return true
+
+
+func _advance_breeding(seconds: float) -> void:
+	for b in breeding.duplicate():
+		b.left = float(b.left) - seconds
+		if b.left <= 0.0:
+			breeding.erase(b)
+			_hatch(b)
+
+
+func _hatch(b: Dictionary) -> void:
+	## 아기가 태어나요: 유전자는 엄마, 아빠에게서 하나씩
+	var kind: String = b.kind
+	var mom := animal_by_id(int(b.mom))
+	var dad := animal_by_id(int(b.dad))
+	var bd: Dictionary = GameData.BREEDING[kind]
+	var genes := {}
+	var rr := []
+	for g in GameData.ANIMAL_GENES:
+		var gm: Array = mom.genes[g] if not mom.is_empty() else ["n", "n"]
+		var gd: Array = dad.genes[g] if not dad.is_empty() else ["n", "n"]
+		genes[g] = [gm[randi() % 2], gd[randi() % 2]]
+		if genes[g][0] == "r" and genes[g][1] == "r":
+			rr.append(g)
+	var breed := "basic"
+	if rr.size() == 2:
+		breed = GameData.RARE_BY_GENES[kind].both
+	elif rr.size() == 1:
+		breed = GameData.RARE_BY_GENES[kind][rr[0]]
+	else:
+		var pool := []
+		for p in [mom, dad]:
+			if not p.is_empty() and int(GameData.ANIMAL_BREEDS[kind][p.breed].rare) == 0:
+				pool.append(p.breed)
+		if not pool.is_empty():
+			breed = pool[randi() % pool.size()]
+	var baby := new_animal(kind, [int(b.mom), int(b.dad)], breed)
+	baby.genes = genes
+	var parents := [mom, dad].filter(func(p): return not p.is_empty())
+	if not parents.is_empty() and randf() < GameData.PERSONALITY_INHERIT:
+		baby.personality = parents[randi() % parents.size()].personality
+	var gen := 0
+	for p in parents:
+		gen = maxi(gen, int(p.gen))
+	baby.gen = gen + 1
+	baby.state = "baby"
+	baby.left = float(bd.grow)
+	animals.append(baby)
+	for p in parents:
+		p.rest = GameData.BREED_REST
+	var bi: Dictionary = GameData.ANIMAL_BREEDS[kind][breed]
+	if int(bi.rare) > 0:
+		Sfx.play("reward")
+		message.emit("세상에! 희귀종 %s 가 태어났어요! 이름은 %s" % [bi.name, baby.name])
+		quest_event("rare_born")
+		firsts["rare_" + breed] = true
+	else:
+		Sfx.play(kind)
+		message.emit("%s 가 태어났어요! 이름은 %s (%s)" % [bd.baby, baby.name, bi.name])
+	quest_event("born")
+	animal_born.emit(int(baby.id))
 
 
 func feed_animals(home: String) -> int:
@@ -2711,7 +2966,7 @@ func animal_feed_cost(a: Dictionary) -> int:
 
 func animal_seconds(a: Dictionary) -> float:
 	## 달걀/우유 하나 만드는 데 걸리는 시간 (성격에 따라 조금 달라요)
-	return float(GameData.ANIMALS[a.kind].seconds) * float(animal_trait(a).time)
+	return float(GameData.ANIMALS[a.kind].seconds) * float(animal_trait(a).time) * float(animal_grade(a).time)
 
 
 func _feed_one(a: Dictionary) -> bool:
@@ -2726,13 +2981,14 @@ func _collect_one(a: Dictionary) -> Array:
 	## 다 된 동물 하나에게서 거둬요. [개수, 경험치]
 	var info: Dictionary = GameData.ANIMALS[a.kind]
 	var t := animal_trait(a)
-	var count := 2 if randf() < float(t.double) else 1
+	var gr := animal_grade(a)
+	var count := 2 if randf() < float(t.double) + float(gr.double) else 1
 	inventory[info.product] = inventory.get(info.product, 0) + count
 	item_gained.emit(building_tile(info.home), info.product, count)
 	for k in count:
 		quest_event(info.product)
 	a.state = "hungry"
-	return [count, int(round(info.xp * float(t.xp)))]
+	return [count, int(round(info.xp * float(t.xp) * float(gr.xp)))]
 
 
 func collect_animal(id: int) -> int:
@@ -2803,6 +3059,8 @@ func save_game() -> void:
 		"turtle_request": turtle_request,
 		"friends": friends,
 		"ox_owned": ox_owned,
+		"ox_breed": ox_breed,
+		"breeding": breeding,
 		"tutorial_talked": tutorial_talked,
 		"chef_met": chef_met,
 		"recent": recent,
@@ -2974,6 +3232,13 @@ func load_game() -> bool:
 					"scene": int(v.get("scene", 0)), "heard": str(v.get("heard", ""))}
 	# 옛 저장: 이미 소 쟁기질을 배웠으면 소는 그대로 있어요
 	ox_owned = bool(data.get("ox_owned", research_done.get("ox", false)))
+	ox_breed = str(data.get("ox_breed", "basic"))
+	if not GameData.OX_BREEDS.has(ox_breed):
+		ox_breed = "basic"
+	breeding = []
+	for b in data.get("breeding", []):
+		if typeof(b) == TYPE_DICTIONARY and GameData.BREEDING.has(str(b.get("kind", ""))):
+			breeding.append({"kind": str(b.kind), "mom": int(b.get("mom", -1)), "dad": int(b.get("dad", -1)), "left": float(b.get("left", 0.0))})
 	if ox_owned:
 		tips_done["buy_ox"] = true
 	if not data.has("ox_owned") and research_done.get("sprinkler", false):
