@@ -15,7 +15,7 @@ const NPC_ORDER := ["turtle", "chef", "owl", "raccoon", "beaver", "squirrel"]
 const NPCS := {
 	"turtle": {
 		"name": "거북 할아버지",
-		"about": "바닷가에 사는 백 살 넘은 거북. 공판장 주인이고 느긋하지만 속이 깊어요.",
+		"about": "해달이네 옆집에 사는 백 살 넘은 거북. 이 동네 농사 고수이고 공판장 주인이에요. 느긋하지만 속이 깊어요.",
 		"loves": ["turnip_soup", "potato_stew", "pumpkin_porridge", "ginseng_porridge", "kimchi"],
 		"likes": ["turnip", "potato", "pumpkin", "cabbage", "steamed_potato", "corn_soup", "tomato_soup", "steamed_pumpkin"],
 		"dislikes": ["melon_bingsu", "watermelon_punch", "pepper", "spicy_stir_fry"],
@@ -119,7 +119,7 @@ const CHATS := {
 		{"when": {"evening": true}, "lines": [["turtle", "노을이 지는구먼. 하루 수고했네, 해달이."]]},
 		{"when": {"min_heart": 3}, "lines": [["turtle", "자네가 오고 나서 이 동네가 북적북적해졌어. 나도 덩달아 신이 난다네."]]},
 		{"when": {"min_heart": 5}, "lines": [["turtle", "손주들이 자네 이야기를 하더군. '밭 갈이하는 해달 아저씨'라고."], ["otter:awkward", "헤헤, 아저씨라니..."]]},
-		{"when": {"building": "coop"}, "lines": [["turtle", "닭들이 아침마다 꼬꼬댁 하는 소리가 바닷가까지 들린다네. 덕분에 일찍 일어나지."]]},
+		{"when": {"building": "coop"}, "lines": [["turtle", "닭들이 아침마다 꼬꼬댁 하는 소리가 우리 집까지 들린다네. 덕분에 일찍 일어나지."]]},
 		{"when": {"min_level": 10}, "lines": [["turtle", "처음 왔을 때 잡초밭이던 게 엊그제 같은데... 이제 제법 농장 티가 나는구먼."]]},
 	],
 	"chef": [
@@ -209,7 +209,7 @@ const RECENT := {
 		"squirrel": [["squirrel", "아저씨 {item} 거뒀어요? 저도 하나만 보여 주세요! 만져만 볼게요!"]],
 	},
 	"cook": {
-		"turtle": [["turtle", "{item}을 만들었다는 소문이 바닷가까지 퍼졌다네. 냄새가 여기까지 났거든."]],
+		"turtle": [["turtle", "{item}을 만들었다는 소문이 온 동네에 퍼졌다네. 냄새가 우리 집까지 났거든."]],
 		"chef": [["chef", "{item} 처음 만든 거 봤어! 간이 딱 맞았어. 내가 가르친 보람이 있네."]],
 		"owl": [["owl", "{item}이라... 재료가 열을 만나 바뀌는 과정, 참 과학적이지 않나?"]],
 		"raccoon": [["raccoon", "{item}! 그거 팔면 꽤 받겠는데요? ...한 입만 줘요."]],
@@ -459,15 +459,15 @@ const CHEF_HELLO := [
 
 # 처음 만났을 때 거북 할아버지 인사 (대화)
 const TURTLE_HELLO := [
-	["turtle", "어서 오게. 자네가 바다에서 왔다는 해달이로구먼. 먼 길 오느라 고생 많았네."],
-	["otter:awkward", "안녕하세요... 저, 여기서 농사를 지어 보려고요."],
-	["turtle", "알고 있네. 저기 빨간 지붕 집과 밭이 이제 자네 걸세. 오래 비어 있어서 잡초가 좀 났지만 말이야."],
+	["turtle", "어서 오게. 자네가 옆집 낡은 집을 샀다는 해달이로구먼. 나는 바로 옆집 사는 거북일세."],
+	["otter:awkward", "안녕하세요... 남은 돈을 다 털어서 이 집이랑 땅을 샀어요. 여기서 농사를 지어 보려고요."],
+	["turtle", "오래 비어 있던 집이라 잡초가 무성하지. 그래도 흙은 좋다네. 내가 이 동네에서 농사만 팔십 년을 지었으니 믿어도 되네."],
 	["otter", "농사는 한 번도 안 해 봤는데... 잘할 수 있을까요?", [
 		["조금 무서워요", [["otter:cry", "사실 조금 무서워요. 바다에서도 다 잃었거든요."],
 				["turtle", "괜찮네. 조개값은 오르기도 내리기도 하지만, 흙은 정성을 들인 만큼 꼭 돌려준다네."]]],
 		["열심히 할게요!", [["otter:happy", "그래도 열심히 해 볼게요!"],
 				["turtle", "허허, 그 마음이면 됐네. 흙은 정성을 들인 만큼 꼭 돌려준다네. 서두르지만 말게."]]]]],
-	["turtle", "나는 이 근처 바닷가에 산다네. 처음 일은 내가 옆에서 하나씩 알려 주지. 먼저 화면부터 같이 보세!"],
+	["turtle", "이웃끼리 돕고 살아야지. 처음 일은 내가 옆에서 하나씩 알려 주겠네. 먼저 화면부터 같이 보세!"],
 ]
 
 # 부탁을 받을 때 해달 대답

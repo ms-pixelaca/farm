@@ -200,7 +200,8 @@ const INTRO_SCENES := [  # 프롤로그 《해달의 첫 밭》. 사진 n 장 = 
 	{"photo": 6, "text": "하지만 조개 가격은 끝없이 떨어졌어요.\n남은 건 평생 갚아야 할 빚뿐이었어요.", "sfx": "nope", "fx": "crash"},
 	{"photo": 7, "text": "소문은 바닷속에 퍼졌고, 해달이는 회사도 그만뒀어요.\n여자친구도, 돈도, 직장도 모두 잃었어요.", "sfx": "page"},
 	{"photo": 8, "text": "그러던 어느 날 들려온 소식. \"육지에서 농사로 큰돈을 번 동물들이 있대!\"\n더 잃을 것도 없던 해달이는 육지로 떠났어요.", "sfx": "water"},
-	{"photo": 9, "text": "거북 할아버지가 작은 농장과 씨앗을 건넸어요.\n\"농사는 정성을 들인 만큼 반드시 결실을 맺는 법이지.\"", "sfx": "levelup", "now": true},
+	{"photo": 10, "text": "해달이는 남은 돈을 영끌해서\n시골의 낡은 집 하나와 땅 몇 평을 얻었어요.", "sfx": "coin"},  # intro_10.png 이 없으면 앞 사진을 그대로 둬요
+	{"photo": 9, "text": "옆집에는 농사 고수 거북 할아버지가 살고 있었어요.\n\"농사는 정성을 들인 만큼 반드시 결실을 맺는 법이지.\"", "sfx": "levelup", "now": true},
 	{"photo": 0, "text": "과연 해달이는 최고의 농장주가 되어\n바다로 다시 돌아갈 수 있을까요?", "sfx": "chime"},
 ]
 
@@ -1144,8 +1145,8 @@ func _next_intro_page() -> void:
 		return
 	var sc: Dictionary = INTRO_SCENES[_intro_page]
 	var now: bool = sc.get("now", false)
-	if int(sc.photo) == 0:
-		# 사진은 그대로, 글만 바꿔요 (마지막 물음)
+	if int(sc.photo) == 0 or not ResourceLoader.exists("res://assets/art/intro/intro_%d.png" % int(sc.photo)):
+		# 사진은 그대로, 글만 바꿔요 (마지막 물음, 아직 그림이 없는 장면)
 		_intro_set_text(sc)
 		return
 	# 앞 사진들은 살짝 어둡게 밑으로
