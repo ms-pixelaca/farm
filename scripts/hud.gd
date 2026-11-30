@@ -99,6 +99,9 @@ var _shop_scroll: ScrollContainer
 var _shop_rows := {}       # 상점 글자들 (열려 있을 때 매 프레임 갱신)
 var _place_bar: Control
 var _place_label: Label
+var _guide_name: Label     # 안내 상자 이름 (거북 할아버지, 펠 셰프)
+var _place_title: Label     # 놓기 막대 큰 글씨 (딸기 심는 중)
+var _place_icon: TextureRect
 var _menu_layer: Control   # 밭 선택지 / 작물 상태 창
 var _menu_anchor: Control  # 칸 위치를 따라다니는 상자
 var _menu_tile := Vector2i(-1, -1)
@@ -564,29 +567,25 @@ func _process(delta: float) -> void:
 	if GameState.placing_building != "":
 		var ok := GameState.can_place_building(GameState.placing_at)
 		_place_build.disabled = not ok
-		_place_label.text = "%s: 끌어서 자리를 골라요 (%d 코인)" % [GameData.bname(GameState.placing_building),
-				GameData.BUILDING_INFO[GameData.bkind(GameState.placing_building)].price] if ok else "여기엔 못 지어요. 빈 풀밭으로 끌어 주세요"
+		_place_title.text = "%s 짓는 중" % GameData.bname(GameState.placing_building)
+		_place_label.text = "끌어서 자리를 골라요 (%d 코인)" % GameData.BUILDING_INFO[GameData.bkind(GameState.placing_building)].price \
+				if ok else "여기엔 못 지어요. 빈 풀밭으로 끌어 주세요"
 	elif GameState.brush != "":
-		_place_label.text = "%s: 다른 밭을 누르거나 쭉 끌어요" % GameState.brush_name(GameState.brush)
+		_place_title.text = "%s 중" % GameState.brush_name(GameState.brush)
+		_place_label.text = "다른 밭을 누르거나 쭉 끌어요"
 	elif GameState.placing_deco != "":
-		_place_label.text = "%s: 끌거나 눌러서 놓아요 (남은 %d개)" % [GameData.item_name(GameState.placing_deco), GameState.inventory.get(GameState.placing_deco, 0)]
+		_place_title.text = "%s 놓는 중" % GameData.item_name(GameState.placing_deco)
+		_place_label.text = "끌거나 눌러서 놓아요 (남은 %d개)" % GameState.inventory.get(GameState.placing_deco, 0)
 	elif _place_bar.visible:
-		_place_label.text = "밭: 풀밭을 누르거나 쭉 끌어요 (더 놓을 수 있는 밭 %d칸)" % GameState.fields_left()
+		_place_title.text = "밭 놓는 중"
+		_place_label.text = "풀밭을 누르거나 쭉 끌어요 (더 놓을 수 있는 밭 %d칸)" % GameState.fields_left()
+	if _place_bar.visible:
+		var ip := _place_icon_path()
+		if _place_icon.get_meta("path", "") != ip:
+			_place_icon.set_meta("path", ip)
+			_place_icon.texture = load(ip)
 	_update_tile_menu()
 	_update_guide(delta)
-	if _place_bar.visible:
-		# 왼쪽 아래 할아버지 안내 상자와 겹치면 그 위로 올려요 (놓기 막대의 부모 좌표로 계산)
-		var inv: Transform2D = _place_bar.get_parent().get_global_transform().affine_inverse()
-		var ph: float = (_place_bar.get_parent() as Control).size.y
-		var h := _place_bar.size.y
-		var lift := 20.0
-		if _guide.visible:
-			var gr: Rect2 = inv * _guide.get_global_rect()
-			var bx := _place_bar.position.x
-			if gr.position.x < bx + _place_bar.size.x and bx < gr.end.x and gr.end.y > ph - 20.0 - h:
-				lift = ph - gr.position.y + 12.0
-		_place_bar.offset_bottom = -lift
-		_place_bar.offset_top = -lift - h
 	_update_stick()
 	_fit_windows()
 	var turtle = get_node_or_null("../Turtle")
@@ -2781,36 +2780,59 @@ func _update_stick() -> void:
 			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
 			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible)
 	var bottom := vp.y - 10.0
-	if _guide.visible:
-		bottom = _guide.global_position.y - 4.0
 	# 엄지가 닿기 편하게 왼쪽 끝이 아니라 화면 가로 1/4 쯤에 둬요
 	var sx := maxf(14.0, vp.x * 0.24 - _stick.size.x * 0.5)
+	if _guide.visible:
+		# 안내 상자는 조이스틱과 오른쪽 버튼 사이 아래에 둬요. 자리가 모자랄 때만 조이스틱을 위로 올려요
+		var left := sx + _stick.size.x + 10.0
+		var right := vp.x - 128.0
+		# 화면이 좁으면 글 폭을 줄여서(줄은 늘고) 사이에 들어가게 해요
+		var extra: float = _guide.size.x - _guide_text.size.x
+		var tw: float = clampf(right - left - extra, 420.0, 620.0)
+		if absf(_guide_text.custom_minimum_size.x - tw) > 2.0:
+			_guide_text.custom_minimum_size.x = tw
+			_guide.reset_size()
+		var w := _guide.size.x
+		var gx := (left + right - w) * 0.5 if w <= right - left else (vp.x - w) * 0.5
+		_guide.position.x = gx
+		if gx < sx + _stick.size.x:
+			bottom = _guide.position.y - 4.0
 	_stick.position = Vector2(sx, bottom - _stick.size.y)
 
 
 func _build_guide(root: Control) -> void:
-	## 왼쪽 아래 작은 안내 상자: 거북 할아버지 얼굴 + 지금 할 일 + 건너뛰기
+	## 화면 아래 가운데 안내 상자: 큰 얼굴 + 이름 + 지금 할 일 + 건너뛰기 (이웃과 대화하는 상자와 같은 모양)
 	_guide = PanelContainer.new()
-	var sb := _round_style(Color(1.0, 0.96, 0.86, 0.95), Color("#5a9a48"), 4, 22)
-	sb.set_content_margin_all(12)
+	var sb := _round_style(Color(1.0, 0.957, 0.863, 0.97), Color("#7a4c30"), 4, 24)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 18
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 6
 	_guide.add_theme_stylebox_override("panel", sb)
 	root.add_child(_guide)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 14)
 	_guide.add_child(row)
 	var face := TextureRect.new()
 	face.texture = load("res://assets/art/turtle_portrait.png")
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	face.custom_minimum_size = Vector2(76, 76)
+	face.custom_minimum_size = Vector2(108, 108)
+	face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(face)
 	_guide_face = face
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 4)
+	col.add_theme_constant_override("separation", 2)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(col)
-	_guide_text = _ink_label("", 21)
+	_guide_name = Label.new()
+	_guide_name.add_theme_font_size_override("font_size", 22)
+	_guide_name.add_theme_color_override("font_color", Color("#5a9a48"))
+	_guide_name.add_theme_constant_override("outline_size", 0)
+	col.add_child(_guide_name)
+	_guide_text = _ink_label("", 23)
 	_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_guide_text.custom_minimum_size = Vector2(440, 0)
+	_guide_text.custom_minimum_size = Vector2(550, 0)
 	col.add_child(_guide_text)
 	var skip := Button.new()
 	skip.text = "안내 건너뛰기"
@@ -2831,47 +2853,69 @@ func _build_guide(root: Control) -> void:
 			GameState.finish_tutorial(false))
 	_guide_skip = skip
 	col.add_child(skip)
+	_guide.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_guide.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_guide.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+	_guide.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
+
 	_guide.visible = false
+
+
+func _keep_words(text: String) -> String:
+	## 한글 낱말 가운데서 줄이 끊기지 않게 글자 사이에 '붙여 쓰기' 표시(보이지 않음)를 넣어요
+	var out := ""
+	for i in text.length():
+		var c := text[i]
+		out += c
+		if i + 1 < text.length() and c != " " and c != "\n" and text[i + 1] != " " and text[i + 1] != "\n":
+			out += "\u2060"
+	return out
+
+
+func _set_guide_who(who: String) -> void:
+	_guide_face.texture = _story_face_texture(who)
+	_guide_name.text = GameData.SPEAKER_NAMES.get(who.get_slice(":", 0), "")
 
 
 func _update_guide(delta: float) -> void:
 	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
-	_maybe_context_tour(busy, step, delta)
+	# 심기·물 주기 같은 도구를 쓰거나 건물을 놓는 중에는 다른 안내를 미뤄 둬요 (다 하고 나면 떠요)
+	var tool_busy := GameState.brush != "" or GameState.placing_building != ""
+	var tool_step: bool = not step.is_empty() and (step.id in ["plant", "water", "harvest"] or (step.id == "build" and GameState.placing_building != ""))
+	_maybe_context_tour(busy or tool_busy, step, delta)
 	if step.is_empty():
 		if _tutorial_running:
 			# 방금 다 끝냈어요: 할아버지와 셰프가 마지막 인사를 해요 (건너뛰었으면 짧게)
 			_tutorial_running = false
-			_guide_face.texture = _story_face_texture("turtle")
+			_set_guide_who("turtle")
 			if GameState.tutorial_done.get("collect", false) and not _story.visible:
 				play_talk(NpcData.TUTORIAL_END, "")
 			else:
-				_guide_text.text = GameData.TUTORIAL_DONE_TEXT
+				_guide_text.text = _keep_words(GameData.TUTORIAL_DONE_TEXT)
 				_guide_done_time = 6.0
 		if _guide_done_time > 0.0:
 			_guide_done_time -= delta
 			_guide_tip = ""
 			_guide_skip.visible = false
-			_guide.visible = not busy
+			_guide.visible = not busy and not tool_busy
 			return
 		# 새 기능 안내: 레벨이 되면 하나씩 보여 줘요
 		var tip := GameState.current_tip()
 		_guide_tip = "" if tip.is_empty() else tip.id
 		_guide_ok = ""
 		if not tip.is_empty():
-			_guide_text.text = tip.text
+			_set_guide_who("turtle")
+			_guide_text.text = _keep_words(tip.text)
 			_guide_skip.text = "알겠네"
 			_guide_skip.visible = true
-		_guide.visible = not tip.is_empty() and not busy and not _levelup.visible
+		_guide.visible = not tip.is_empty() and not busy and not tool_busy and not _levelup.visible
 		_pulse_ui("" if tip.is_empty() or not _guide.visible else str(tip.target))
 		return
 	_tutorial_running = true
 	var tt_talk: Dictionary = NpcData.TUTORIAL_TALK.get(step.id, {})
-	_guide_face.texture = _story_face_texture(str(tt_talk.get("who", "turtle")))
-	if not busy and not tt_talk.is_empty() and not GameState.tutorial_talked.get(step.id, false) and GameState.placing_building == "":
+	_set_guide_who(str(tt_talk.get("who", "turtle")))
+	if not busy and not tool_busy and not tt_talk.is_empty() and not GameState.tutorial_talked.get(step.id, false):
 		# 이 단계를 시작하기 전에 대화부터 나눠요 (한 번만)
 		GameState.tutorial_talked[step.id] = true
 		if step.id == "cook":
@@ -2900,8 +2944,8 @@ func _update_guide(delta: float) -> void:
 		text += "\n(다 익기까지 %d초)" % int(ceil(GameState.cooking.left))
 	elif step.id == "sell" and GameState.inventory.get("turnip", 0) + GameState.inventory.get("potato", 0) + GameState.inventory.get("pumpkin", 0) == 0:
 		text += "\n(팔 작물이 없으면 하나 더 키워서 와요)"
-	_guide_text.text = text
-	_guide.visible = not busy or (step.id == "build" and GameState.placing_building != "")
+	_guide_text.text = _keep_words(text)
+	_guide.visible = (not busy and (not tool_busy or tool_step)) or (step.id == "build" and GameState.placing_building != "")
 	_pulse_ui(str(step.get("ui", "")) if _guide.visible and GameState.placing_building == "" else "")
 
 
@@ -4323,22 +4367,50 @@ func _label(text: String) -> Label:
 
 
 func _build_place_bar(root: Control) -> void:
-	## 밭을 놓는 중일 때 아래에 뜨는 안내 막대
+	## 심기/물 주기/밭 놓기 같은 '도구 쓰는 중' 표시: 화면 위 가운데, 대화 상자와 다르게 생긴 도구 막대
 	_place_bar = PanelContainer.new()
-	var sb := _round_style(Color(0.18, 0.12, 0.08, 0.75), Color.WHITE, 3, 30)
-	sb.content_margin_left = 24
-	sb.content_margin_right = 12
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
+	var sb := _round_style(Color("#fffaf0"), Color("#e8a23a"), 4, 36)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	sb.shadow_color = Color(0, 0, 0, 0.25)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 3)
 	_place_bar.add_theme_stylebox_override("panel", sb)
+	_place_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(_place_bar)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 12)
 	_place_bar.add_child(row)
+	# 지금 쓰는 도구 그림 (동그란 노란 바탕)
+	var badge := PanelContainer.new()
+	var bsb := _round_style(Color("#ffd970"), Color("#e8a23a"), 3, 30)
+	bsb.set_content_margin_all(4)
+	badge.add_theme_stylebox_override("panel", bsb)
+	row.add_child(badge)
+	_place_icon = TextureRect.new()
+	_place_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_place_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_place_icon.custom_minimum_size = Vector2(48, 48)
+	badge.add_child(_place_icon)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", -2)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(col)
+	_place_title = Label.new()
+	_place_title.add_theme_font_size_override("font_size", 24)
+	_place_title.add_theme_color_override("font_color", Color("#c0601a"))
+	_place_title.add_theme_constant_override("outline_size", 0)
+	col.add_child(_place_title)
 	_place_label = Label.new()
-	row.add_child(_place_label)
+	_place_label.add_theme_font_size_override("font_size", 18)
+	_place_label.add_theme_color_override("font_color", Color("#6b4a30"))
+	_place_label.add_theme_constant_override("outline_size", 0)
+	col.add_child(_place_label)
 	var done := _shop_button("다 했어요")
-	done.custom_minimum_size.x = 150
+	done.custom_minimum_size.x = 140
+	done.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_place_done = done
 	done.pressed.connect(func():
 		GameState.brush = ""
@@ -4347,19 +4419,38 @@ func _build_place_bar(root: Control) -> void:
 		GameState.placing_deco = "")
 	row.add_child(done)
 	var build := _shop_button("여기에 짓기")
-	build.custom_minimum_size.x = 170
+	build.custom_minimum_size.x = 160
+	build.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_place_build = build
 	build.pressed.connect(func():
 		GameState.place_building(GameState.placing_at, true))
 	build.visible = false
 	row.add_child(build)
-	# 오른쪽 아래 (가방 버튼 왼쪽): 왼쪽 아래 거북 할아버지 안내 상자와 안 겹치게
-	_place_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_place_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_place_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 20)
-	_place_bar.offset_right = -132
-	_place_label.add_theme_font_size_override("font_size", 20)
+	# 화면 위 가운데 (날짜 줄과 알림 글 아래): 아래쪽 안내 상자, 조이스틱, 가방 버튼과 안 겹쳐요
+	_place_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_place_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 0)
+	_place_bar.offset_top = 128
 	_place_bar.visible = false
+
+
+func _place_icon_path() -> String:
+	## 놓기 막대 왼쪽 그림: 심는 작물, 물뿌리개, 괭이...
+	var b := GameState.brush
+	var path := "res://assets/art/icon_move.png"
+	if b.begins_with("plant:"):
+		path = "res://assets/art/item_%s.png" % b.substr(6)
+		if not ResourceLoader.exists(path):
+			path = "res://assets/art/icon_seed.png"
+	elif b != "":
+		path = {"water": "res://assets/art/icon_water.png", "till": "res://assets/art/icon_hoe.png",
+				"fertilize": "res://assets/art/icon_fertilizer.png", "harvest": "res://assets/art/icon_pickup.png"}.get(b, path)
+	elif GameState.placing_field:
+		path = "res://assets/art/item_field.png"
+	elif GameState.placing_deco != "":
+		var dp := "res://assets/art/%s.png" % GameState.placing_deco
+		if ResourceLoader.exists(dp):
+			path = dp
+	return path
 
 
 # ---------- 밭을 누르면 뜨는 선택지 / 작물 상태 창 ----------
