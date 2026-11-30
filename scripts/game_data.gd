@@ -406,7 +406,7 @@ const PRODUCT_ORDER := ["egg", "milk"]
 # 새로 데려온 동물은 "닭1", "닭2"처럼 이름이 붙고, 창에서 이름을 바꿀 수 있어요.
 # 수컷도 똑같이 달걀/우유를 줘요 (내 결정: 교배 때문에 수컷을 들여도 손해가 없게).
 const ANIMAL_NAME_MAX := 8   # 이름 글자 수 한도
-const GENDER_NAMES := {"chicken": {"f": "암탉", "m": "수탉"}, "cow": {"f": "암소", "m": "황소"}}
+const GENDER_NAMES := {"chicken": {"f": "암탉", "m": "수탉"}, "cow": {"f": "암소", "m": "수소"}}  # 젖소 수컷은 수소 (사용자 2026-11-30: 황소는 맞지 않아요)
 const GENDER_COLORS := {"f": Color("#e5608a"), "m": Color("#3f86d6")}
 
 # 성격 [임시 숫자]: walk 걷는 빠르기, rest 쉬는 시간, range 돌아다니는 넓이 (배),
