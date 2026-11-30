@@ -630,7 +630,12 @@ func _ready() -> void:
 	gs.intro_seen = true
 	gs.tutorial_over = true
 	gs.tips_done = {}
-	check(gs.current_tip().id == "daily", "안내를 마치면 할 일 버튼 안내부터")
+	check(gs.current_tip().is_empty() or gs.current_tip().id != "daily", "할 일 안내는 기능 안내 대신 화면 안내로")
+	check(GameData.UI_TOUR.map(func(t): return t.target).filter(func(t): return t != "") == ["level", "energy", "coin"], "처음 화면 안내는 레벨, 에너지, 코인만")
+	for k in ["shop", "field", "edit", "daily", "bag", "date"]:
+		check(GameData.CONTEXT_TOURS.has(k), "필요할 때 나오는 안내 있음: " + k)
+	var news2 := GameData.levelup_news(2)
+	check(news2.crops.has("potato") and news2.dishes.size() > 0, "레벨업 창: 2레벨 새 작물 감자와 새 요리")
 	gs.tip_mark("daily")
 	gs.tip_mark("edit")
 	gs.tip_mark("fertilizer")
