@@ -4218,7 +4218,13 @@ func _build_animal_window(root: Control) -> void:
 	_an.buttons2 = row2
 	_an.mate = _shop_button("짝 지어 주기")
 	_an.mate.custom_minimum_size.x = 160
-	_an.mate.pressed.connect(func(): _open_mate(_an_id))
+	_an.mate.pressed.connect(func():
+		var ma := GameState.animal_by_id(_an_id)
+		if not ma.is_empty() and not GameState.breeding_unlocked(ma.kind):
+			Sfx.play("nope")
+			GameState.message.emit("%s 짝 지어 주기는 Lv.%d 부터 돼요" % [GameData.ANIMALS[ma.kind].name, GameData.BREEDING[ma.kind].level])
+			return
+		_open_mate(_an_id))
 	row2.add_child(_an.mate)
 	_an.release = _shop_button("떠나보내기")
 	_an.release.custom_minimum_size.x = 150
@@ -4304,8 +4310,11 @@ func _update_animal() -> void:
 	_an.roam.text = "집에 들이기" if is_out else "밖에 내보내기"
 	var home2: String = GameData.ANIMALS[a.kind].home
 	_an.roam.modulate.a = 1.0 if is_out or GameState.roaming_count(home2) < int(GameData.ROAM_MAX[home2]) else 0.5
-	_an.mate.visible = GameState.breeding_unlocked(a.kind)
-	_an.mate.modulate.a = 1.0 if a.state != "baby" and float(a.get("rest", 0.0)) <= 0.0 else 0.5
+	# 레벨이 안 돼도 버튼은 보여 줘요 (흐리게, 누르면 몇 레벨부터인지 알려 줘요)
+	var mate_open: bool = GameState.breeding_unlocked(a.kind)
+	_an.mate.visible = true
+	_an.mate.text = "짝 지어 주기" if mate_open else "짝 지어 주기 (Lv.%d)" % GameData.BREEDING[a.kind].level
+	_an.mate.modulate.a = 1.0 if mate_open and a.state != "baby" and float(a.get("rest", 0.0)) <= 0.0 else 0.5
 	_an.release.text = ("정말요? (+%d 코인)" % GameState.release_price(a)) if _release_armed else "떠나보내기"
 	if float(a.get("rest", 0.0)) > 0.0 and a.state != "baby":
 		_an.state.text += "\n짝짓기 뒤 쉬는 중 (%d분)" % int(ceil(float(a.rest) / 60.0))
