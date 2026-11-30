@@ -261,12 +261,41 @@ func _ready() -> void:
 	fw.close()
 	check(gs.load_game() and absf(gs.total_seconds - gs.world_seconds()) < 2.0 and gs.date_info().farm_year == 2, "옛 저장: 세상 시계로 이어지고 2년차 유지")
 
-	# 확장 땅: 처음엔 잠겨 있고, Lv.4 가 되면 열려요
+	# 확장 땅: 처음엔 잠겨 있고, Lv.4 가 돼도 이야기 '숲 너머' 를 시작해야 열려요
 	legacy_reset(gs)
 	var east := Vector2i(gs.FARM_W + 2, 8)
 	check(gs.tiles[east].ground == "locked" and gs.is_blocked(east), "확장 땅은 처음에 잠김")
 	gs.add_xp(gs.GameData.LEVEL_XP[3])
-	check(gs.level >= 4 and gs.tiles[east].ground != "locked" and not gs.is_blocked(gs.GATE_TILES[0]), "Lv.4 에 확장 땅과 숲길이 열림")
+	check(gs.level >= 4 and gs.tiles[east].ground == "locked" and not gs.expansion_open(), "Lv.4 만으로는 안 열림")
+	var ec: int = gs.expand_chapter()
+	gs.intro_seen = true
+	gs.tutorial_over = true
+	gs.story_chapter = ec
+	gs.story_seen = false
+	gs.story_mark_seen()
+	check(gs.tiles[east].ground != "locked" and not gs.is_blocked(gs.GATE_TILES[0]), "이야기 '숲 너머' 를 시작하면 확장 땅과 숲길이 열림")
+	check(not gs.story_ready(), "새 땅엔 치울 게 많아서 바로 끝나지 않음")
+	# 이미 다 치운 땅: 치울 게 모자라면 이야기 목표는 다 한 걸로 쳐요 (막히지 않게)
+	for p in gs.tiles:
+		gs.tiles[p].obstacle = ""
+	check(gs.story_ready(), "치울 게 없으면 '숲 너머' 목표 완료")
+	# 옛 저장: 이야기가 이미 지났는데 땅이 닫혀 있으면 불러올 때 열림
+	legacy_reset(gs)
+	gs.level = 6
+	gs.story_chapter = ec + 1
+	gs.save_game()
+	check(gs.load_game() and gs.expansion_open(), "옛 저장: 이야기가 지났으면 새 땅이 열림")
+	legacy_reset(gs)
+	gs.level = 6
+	gs.story_chapter = 0
+	gs.save_game()
+	check(gs.load_game() and not gs.expansion_open(), "이야기 전이면 레벨 6이어도 닫혀 있음")
+	# 치울 게 없으면 하루 할 일에 '치우기' 가 안 나와요
+	for p in gs.tiles:
+		gs.tiles[p].obstacle = ""
+	gs.quest_date = ""
+	gs.refresh_daily()
+	check(not gs.quests.any(func(q): return q.id == "clear"), "치울 게 없으면 '치우기' 할 일 없음")
 
 	# 거북 할아버지 부탁
 	legacy_reset(gs)
@@ -443,7 +472,7 @@ func _ready() -> void:
 	# 레벨 해금표
 	var u2: Array = gs.GameData.level_unlocks(2)
 	check("감자 씨앗" in u2 and "연구: 끓이기" in u2 and "요리: 순무 수프" in u2 and "상점에서 비료 사기" in u2 and "밭 9칸까지" in u2, "Lv2 해금표 %s" % str(u2))
-	check("동쪽 숲길 너머 새 땅" in gs.GameData.level_unlocks(4), "Lv4 에 새 땅")
+	check(not "동쪽 숲길 너머 새 땅" in gs.GameData.level_unlocks(4), "새 땅은 레벨업 창이 아니라 이야기로 열림")
 	legacy_reset(gs)
 	gs.coins = 100
 	check(not gs.buy("fertilizer"), "Lv1 에는 비료를 못 삼")
@@ -703,7 +732,10 @@ func _ready() -> void:
 	gs.tip_mark("coop")
 	gs.save_game()
 	gs.load_game()
-	check(gs.tips_done.get("coop", false) and gs.current_tip().id == "expand", "안내 진행이 저장됨")
+	check(gs.tips_done.get("coop", false) and gs.current_tip().get("id", "") != "coop", "안내 진행이 저장됨")
+	check(gs.expansion_open() or gs.current_tip().get("id", "") != "expand", "새 땅이 안 열렸으면 숲길 안내도 안 나옴")
+	gs.open_expansion()
+	check(gs.current_tip().id == "expand", "새 땅이 열리면 숲길 안내")
 
 	# 하루 할 일과 출석
 	gs.today_override = "2026-11-28"
