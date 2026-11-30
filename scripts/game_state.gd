@@ -22,7 +22,10 @@ const AUTOSAVE_SECONDS := 10.0
 const MAP_W := 30
 const FARM_W := 18          # 0~17 이 처음 농장, 18~ 은 확장 땅 (구름에 덮여 있음)
 const EXPAND_LEVEL: int = GameData.EXPAND_LEVEL  # 이 레벨이 되면 확장 땅이 열려요 (game_data.gd 해금표)
-const GATE_TILES := [Vector2i(17, 8), Vector2i(17, 9)]  # 확장 땅으로 가는 숲길
+const GATE_TILES := [Vector2i(17, 8), Vector2i(17, 9), Vector2i(17, 7), Vector2i(17, 10)]  # 확장 땅으로 가는 숲길 (4칸 넓이. 첫 칸으로 열렸는지 봐요)
+const TREE_PUSH_COST := 10    # 숲길 옆 큰 나무를 거북 할아버지가 트랙터로 밀어 주는 데 드는 에너지 [임시] (바위 5보다 많이)
+const TREE_PUSH_XP := 8
+const TREE_PUSH_TIME := 3.6   # 트랙터 장면 길이 (초)
 const MAP_H := 18
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
 const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
@@ -114,6 +117,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	_update_tree_push(_delta)
 	# 현실 시계를 기준으로 시간을 흘려요. 앱이 잠깐 멈췄다 돌아와도(폰 백그라운드) 그만큼 흘러요.
 	var now := Time.get_unix_time_from_system()
 	var gap: float = maxf(0.0, now - _last_tick_unix)
@@ -574,6 +578,8 @@ func do_action(p: Vector2i, action: String) -> void:
 		fertilize(p)
 	elif action == "pickup":
 		pick_up_field(p)
+	elif action == "push_tree":
+		push_tree(p)
 	elif action.begins_with("plant:"):
 		var tt = tiles.get(p)
 		if tt != null and tt.ground == "soil" and tt.crop == "" and not tt.tilled and brush != "":
@@ -2429,6 +2435,50 @@ func open_expansion() -> void:
 		message.emit("동쪽 숲길이 열렸어요! 새 땅을 개척해 봐요")
 
 
+# ---------------- 숲길 큰 나무 치우기 (거북 할아버지 트랙터) ----------------
+
+var tree_push := {"tile": Vector2i(-1, -1), "t": 0.0}  # 지금 밀고 있는 나무와 지난 시간 (저장 안 함)
+
+
+func tree_pushable(p: Vector2i) -> bool:
+	## 서쪽 농장과 동쪽 새 땅 사이 숲줄의 큰 나무: 동쪽 땅이 열린 뒤에 치울 수 있어요 (맨 위아래 테두리는 빼고)
+	var t = tiles.get(p)
+	return t != null and t.ground == "forest" and p.x == FARM_W - 1 and p.y >= 1 and p.y <= MAP_H - 2 and expansion_open()
+
+
+func tree_pushing() -> bool:
+	return tree_push.tile.x >= 0
+
+
+func push_tree(p: Vector2i) -> void:
+	if not tree_pushable(p):
+		return
+	if tree_pushing():
+		message.emit("할아버지가 아직 다른 나무를 밀고 있어요")
+		return
+	if not try_spend(TREE_PUSH_COST):
+		return
+	tree_push = {"tile": p, "t": 0.0}
+	message.emit("거북 할아버지, 트랙터 출동! (에너지 -%d)" % TREE_PUSH_COST)
+	Sfx.play("clear")
+
+
+func _update_tree_push(delta: float) -> void:
+	if not tree_pushing():
+		return
+	tree_push.t += delta
+	if tree_push.t < TREE_PUSH_TIME:
+		return
+	var p: Vector2i = tree_push.tile
+	tree_push = {"tile": Vector2i(-1, -1), "t": 0.0}
+	if tiles.has(p) and tiles[p].ground == "forest":
+		tiles[p].ground = "grass"
+		tile_event.emit(p, "clear", "+%d XP" % TREE_PUSH_XP)
+		Sfx.play("clear")
+		message.emit("큰 나무를 치웠어요! 길이 넓어졌어요")
+		add_xp(TREE_PUSH_XP)
+
+
 # ---------------- 밭 가는 소 ----------------
 
 func ox_info() -> Dictionary:
@@ -3611,6 +3661,10 @@ func load_game() -> bool:
 	var ec := expand_chapter()
 	if not expansion_open() and (story_chapter > ec or (story_chapter == ec and story_seen)):
 		open_expansion()
+	elif expansion_open():
+		for g in GATE_TILES:  # 예전에 2칸으로 열린 숲길을 4칸으로 넓혀요
+			if tiles.has(g) and tiles[g].ground == "forest":
+				tiles[g].ground = "path"
 	return true
 
 
