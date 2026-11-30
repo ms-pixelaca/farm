@@ -156,6 +156,7 @@ func _next_in_queue() -> void:
 			_target = q[0]
 			_has_target = true
 			_stuck_time = 0.0
+			_plan_path()
 			return
 
 
@@ -166,6 +167,75 @@ func go_and_act(tile: Vector2i, action := "") -> void:
 	_target = tile
 	_has_target = true
 	_stuck_time = 0.0
+	_plan_path()
+
+
+var _path: Array[Vector2] = []   # 목표까지 돌아가는 길 (칸 가운데들). 나무나 건물이 막고 있으면 돌아서 가요
+
+
+func _goal_cells() -> Dictionary:
+	## 여기 서면 목표에 닿는 칸들: 건물은 2x2 바로 옆 칸, 보통 칸은 그 칸이나 바로 옆 칸
+	var cells := {}
+	var tg = GameState.get_tile(_target)
+	var core: Array = [_target]
+	if tg != null and GameState.GameData.is_bld(tg.ground):
+		core = GameState.building_cells(GameState.building_tile(tg.ground))
+	if _action == "water" and tg != null and not GameState.GameData.is_bld(tg.ground):
+		for dx in range(-2, 3):
+			for dy in range(-2, 3):
+				if absi(dx) + absi(dy) <= 2:
+					cells[_target + Vector2i(dx, dy)] = true
+		return cells
+	for c in core:
+		cells[c] = true
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			cells[c + d] = true
+	return cells
+
+
+func _plan_path() -> void:
+	## 지금 칸에서 목표 옆 칸까지 막히지 않은 칸만 밟아 가는 가장 짧은 길을 찾아요 (넓이 우선 탐색)
+	_path.clear()
+	var start := Iso.tile_of(grid_pos)
+	var goals := _goal_cells()
+	if goals.has(start):
+		return
+	var prev := {start: start}
+	var frontier: Array[Vector2i] = [start]
+	var found := Vector2i(-9999, -9999)
+	while not frontier.is_empty() and found.x == -9999:
+		var next: Array[Vector2i] = []
+		for c in frontier:
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n: Vector2i = c + d
+				if prev.has(n) or GameState.is_blocked(n):
+					continue
+				prev[n] = c
+				if goals.has(n):
+					found = n
+					break
+				next.append(n)
+			if found.x != -9999:
+				break
+		frontier = next
+	if found.x == -9999:
+		_unreachable()
+		return
+	var c := found
+	while c != start:
+		_path.push_front(Vector2(c) + Vector2(0.5, 0.5))
+		c = prev[c]
+
+
+func _unreachable() -> void:
+	## 갈 길이 없어요. 건물이면 그래도 창을 열어 주고, 다른 곳이면 알려 줘요
+	_has_target = false
+	queue.clear()
+	var tg = GameState.get_tile(_target)
+	if tg != null and GameState.GameData.is_bld(tg.ground):
+		_act(_target, _action)
+	else:
+		GameState.message.emit("거기까지 갈 수 없어요")
 
 
 func _process(delta: float) -> void:
@@ -225,9 +295,16 @@ func _process(delta: float) -> void:
 		if to_goal.length() <= reach:
 			_face(to_goal)
 			_has_target = false
+			_path.clear()
 			_act(_target, _action)
 		else:
-			dir = to_goal.normalized()
+			# 길을 따라 한 칸씩 가요 (막혀 있으면 돌아서)
+			while not _path.is_empty() and grid_pos.distance_to(_path[0]) < 0.15:
+				_path.pop_front()
+			if not _path.is_empty():
+				dir = (_path[0] - grid_pos).normalized()
+			else:
+				dir = to_goal.normalized()
 
 	if cooking_recipe != "":
 		_update_cooking(delta, dir)
@@ -240,9 +317,13 @@ func _process(delta: float) -> void:
 		if grid_pos.distance_to(before) < 0.001:
 			_stuck_time += delta
 			if (_has_target or _talk_to != null) and _stuck_time > 0.4:
-				_has_target = false
-				_talk_to = null
-				GameState.message.emit("거기까지 갈 수 없어요")
+				if _has_target and _path.is_empty() and _stuck_time < 0.5:
+					_plan_path()  # 곧장 가다 막혔으면 돌아가는 길을 다시 찾아요
+				else:
+					_has_target = false
+					_talk_to = null
+					_path.clear()
+					GameState.message.emit("거기까지 갈 수 없어요")
 		else:
 			_stuck_time = 0.0
 	else:
@@ -264,11 +345,13 @@ func _process(delta: float) -> void:
 
 func _move(step: Vector2) -> void:
 	# x, y 를 따로 움직여서 벽에 비스듬히 부딪혀도 미끄러지듯 지나가요
+	# 지금 선 칸이 막힌 칸이면(그 자리에 건물을 지었을 때 등) 빠져나올 수 있게 어디로든 움직여요
+	var inside := GameState.is_blocked(Iso.tile_of(grid_pos))
 	var nx := grid_pos + Vector2(step.x, 0)
-	if not GameState.is_blocked(Iso.tile_of(nx)):
+	if inside or not GameState.is_blocked(Iso.tile_of(nx)):
 		grid_pos = nx
 	var ny := grid_pos + Vector2(0, step.y)
-	if not GameState.is_blocked(Iso.tile_of(ny)):
+	if inside or not GameState.is_blocked(Iso.tile_of(ny)):
 		grid_pos = ny
 
 
