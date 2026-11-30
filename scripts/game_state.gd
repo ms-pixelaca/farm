@@ -1503,7 +1503,8 @@ func give_gift(npc: String, item: String) -> Array:
 	var line: String = pool[randi() % pool.size()]
 	quest_event("gift")
 	save_game()
-	return _fill([[npc, line]], item)
+	var face: String = NpcData.NPCS[npc].get("dislike_face", "sad") if taste == "dislike" else str(NpcData.GIFT_FACES.get(taste, ""))
+	return _fill([[npc + (":" + face if face != "" else ""), line]], item)
 
 
 func heart_event_pending(npc: String) -> Dictionary:

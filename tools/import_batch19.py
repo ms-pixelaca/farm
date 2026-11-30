@@ -1,7 +1,8 @@
-"""19차 Codex 그림: 이웃 대화 초상화 6장 (거북 할아버지처럼 동그라미 없는 상반신).
+"""19차 Codex 그림: 이웃 대화 초상화와 표정 (거북 할아버지처럼 동그라미 없는 상반신).
 받은 그림을 art_src/codex/batch19/ 에 넣고 실행: python3 tools/import_batch19.py
-파일 이름: chef.png owl.png raccoon.png beaver.png squirrel.png seagull.png
-투명 바깥을 잘라 내고 가슴을 바닥에 맞춰 512x512 로 assets/art/portrait_<이름>.png 에 저장해요.
+파일 이름: <이름>.png (기본), <이름>_<표정>.png (표정: happy sad surprised angry)
+이름: turtle chef owl raccoon beaver squirrel seagull (거북 기본 그림은 turtle_portrait.png 그대로 둬요)
+투명 바깥을 잘라 내고 가슴을 바닥에 맞춰 512x512 로 assets/art/portrait_<이름>[_<표정>].png 에 저장해요.
 배경이 투명하지 않은 그림(모서리가 불투명)은 넣지 않고 알려 줘요.
 """
 from pathlib import Path
@@ -10,14 +11,16 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "art_src" / "codex" / "batch19"
 OUT = ROOT / "assets" / "art"
-NPCS = ["chef", "owl", "raccoon", "beaver", "squirrel", "seagull"]
+NPCS = ["turtle", "chef", "owl", "raccoon", "beaver", "squirrel", "seagull"]
+FACES = ["", "happy", "sad", "surprised", "angry"]  # GameData.NPC_FACES, "" = 기본
 SIZE = 512
 PAD = 8
 
-for n in NPCS:
+JOBS = [n + ("_" + f if f else "") for n in NPCS for f in FACES if not (n == "turtle" and f == "")]
+
+for n in JOBS:
     p = SRC / ("%s.png" % n)
     if not p.exists():
-        print("없음 (지금 그림 유지):", p.name)
         continue
     im = Image.open(p).convert("RGBA")
     w, h = im.size

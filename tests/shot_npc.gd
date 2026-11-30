@@ -38,7 +38,7 @@ func _ready() -> void:
 		await _shot("menu_%s" % npc)
 		hud._talk_layer.visible = false
 		var line: Array = NpcData.CHATS[npc][0].lines[0]
-		hud.play_talk([[npc, str(line[1])]], "")
+		hud.play_talk([[npc + ":happy", str(line[1])]], "")  # 표정 그림이 없으면 기본 초상화
 		await _wait(0.6)
 		await _shot("talk_%s" % npc)
 		hud._story.visible = false

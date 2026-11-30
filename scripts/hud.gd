@@ -1462,16 +1462,22 @@ func _build_story(root: Control) -> void:
 
 
 func _story_face_texture(who: String) -> Texture2D:
-	## 해달은 "otter:happy" 처럼 표정을 붙여 쓸 수 있어요 (GameData.OTTER_FACES)
-	if who.begins_with("otter"):
-		var face := who.get_slice(":", 1) if who.contains(":") else "neutral"
-		var path := "res://assets/art/portrait_otter_%s.png" % face
+	## 말하는 이에 표정을 붙여 쓸 수 있어요: "otter:happy", "owl:surprised" (GameData.OTTER_FACES, NPC_FACES)
+	## 표정 그림(portrait_<이름>_<표정>.png)이 아직 없으면 그 이웃의 기본 초상화를 써요.
+	var name := who.get_slice(":", 0)
+	var face := who.get_slice(":", 1) if who.contains(":") else ""
+	if name == "otter":
+		var path := "res://assets/art/portrait_otter_%s.png" % (face if face != "" else "neutral")
 		if not ResourceLoader.exists(path):
 			path = "res://assets/art/portrait_otter_neutral.png"
 		return load(path)
-	if who == "turtle":
+	if face != "":
+		var fpath := "res://assets/art/portrait_%s_%s.png" % [name, face]
+		if ResourceLoader.exists(fpath):
+			return load(fpath)
+	if name == "turtle":
 		return load("res://assets/art/turtle_portrait.png")
-	return load("res://assets/art/portrait_%s.png" % who)
+	return load("res://assets/art/portrait_%s.png" % name)
 
 
 func play_talk(lines: Array, title: String, on_done := Callable()) -> void:
