@@ -5,6 +5,7 @@ extends Node2D
 const GameData = preload("res://scripts/game_data.gd")
 const Iso = preload("res://scripts/iso.gd")
 
+var _brush_miss_ms := -10000  # 도구 쓰는 중 잘못 누름 알림을 너무 자주 띄우지 않게
 var cursor_tile := Vector2i(-1, -1)
 var menu_tile := Vector2i(-1, -1)   # 선택지/상태 창이 열린 칸 (hud.gd 가 정해요)
 var _tex := {}
@@ -371,8 +372,6 @@ func _tap(mouse: Vector2) -> void:
 	var bt := _bubble_tile(mouse)
 	if bt.x > -999 and not GameState.edit_mode and GameState.placing_deco == "" and not GameState.placing_field and GameState.placing_building == "":
 		get_viewport().set_input_as_handled()
-		if GameState.brush != "" and not GameState.brush_ok(bt, GameState.brush):
-			GameState.brush = ""
 		if GameState.brush == "":
 			player.go_and_act(bt, "harvest")
 			Sfx.play("click", -10.0)
@@ -386,7 +385,13 @@ func _tap(mouse: Vector2) -> void:
 			player.queue_act(tile, GameState.brush)  # 한 번에 여러 칸: 누른 칸을 줄에 넣어요
 			Sfx.play("click", -10.0)
 			return
-		GameState.brush = ""  # 할 수 없는 칸을 누르면 끝내고 평소처럼
+		# 할 수 없는 칸(풀밭, 길, 다른 밭)을 잘못 눌러도 심기는 그대로 이어져요. 끝내기는 '다 했어요'로만
+		Sfx.play("nope", -8.0)
+		var now := Time.get_ticks_msec()
+		if now - _brush_miss_ms > 2500:
+			_brush_miss_ms = now
+			GameState.message.emit("여기는 안 돼요. 그만하려면 '다 했어요'를 눌러요")
+		return
 	if GameState.edit_mode and GameState.path_mode != "":
 		if not GameState.paint_path(tile):
 			Sfx.play("nope")
