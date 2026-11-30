@@ -532,6 +532,7 @@ func _process(delta: float) -> void:
 	var max_e := GameState.max_energy()
 	_energy_label.text = "%d/%d" % [GameState.energy, max_e]
 	_energy_bar.value = float(GameState.energy) / max_e
+	_energy_label.modulate = Color("#ffe066") if GameState.energy > max_e else Color.WHITE  # 음식으로 넘치게 채우면 글씨가 노랗게
 
 	if _bag_layer.visible:
 		_update_bag()
@@ -2965,8 +2966,8 @@ func _update_guide(delta: float) -> void:
 		if tt.x >= 0 and not GameState.is_ready(GameState.tiles[tt]):
 			var left := int(ceil(GameState.time_left(GameState.tiles[tt])))
 			text += "\n(다 자라기까지 %d분 %d초. 물이 마르면 다시 줘야 해요)" % [left / 60, left % 60]
-	elif step.id == "eat" and GameState.energy >= GameState.max_energy():
-		text += "\n(에너지가 가득하면 못 먹어요. 일을 좀 하고 와요)"
+	elif step.id == "eat" and GameState.energy >= GameState.food_cap():
+		text += "\n(배가 불러서 못 먹어요. 일을 좀 하고 와요)"
 	elif step.id == "build" and GameState.placing_building != "":
 		text = "좋아! 부엌을 손가락으로 끌어서 마음에 드는 풀밭에 놓고, '여기에 짓기'를 누르게."
 	elif step.id == "cook_slow" and GameState.cooking.recipe == "" and GameState.inventory.get("turnip", 0) < 2:
@@ -3613,7 +3614,7 @@ func _free_sig() -> String:
 	var inv := []
 	for id in GameState.free_ingredients():
 		inv.append(GameState.inventory.get(id, 0))
-	return "%s|%s|%d|%s|%s|%s" % [_free_skill, _free_item, GameState.level, str(inv), GameState.energy >= GameState.max_energy(),
+	return "%s|%s|%d|%s|%s|%s" % [_free_skill, _free_item, GameState.level, str(inv), GameState.energy >= GameState.food_cap(),
 			str(GameState.discovered)]
 
 

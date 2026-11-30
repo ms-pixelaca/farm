@@ -48,7 +48,7 @@ func _ready() -> void:
 	check(absf(gs.tiles[field].elapsed - 10.0) < 0.01, "물을 안 줘도 정해진 시간대로 자람 (등급만 떨어짐)")
 	var e_before: int = gs.energy
 	gs.do_action(field, "water")
-	check(gs.tiles[field].moisture > 0.0 and gs.energy == e_before - 1, "물 주기 (에너지 -1)")
+	check(gs.tiles[field].moisture > 0.0 and gs.energy == e_before - 2, "물 주기 (에너지 -2)")
 	gs._advance(100.0)
 	check(not gs.is_ready(gs.tiles[field]) and absf(gs.tiles[field].elapsed - 110.0) < 0.01, "봄 15도: 보통 속도")
 	gs._advance(100.0)
@@ -104,7 +104,7 @@ func _ready() -> void:
 	gs.add_xp(100)
 	check(gs.coins == 48 + 40 + 60, "레벨업 코인 선물 (Lv2 40 + Lv3 60)")
 	gs.coins = 48
-	check(gs.level == 3 and gs.max_energy() == 120 and gs.energy == 120, "레벨업: 최대 에너지 증가, 가득 채움")
+	check(gs.level == 3 and gs.max_energy() == 106 and gs.energy == 106, "레벨업: 최대 에너지 증가, 가득 채움")
 	check(gs.field_limit() == 12, "Lv3 밭 한도 12칸")
 	check(gs.buy("field") and gs.coins == 48 and gs.start_placing_field(), "밭은 무료로 받기")
 	gs.tiles[Vector2i(6, 5)].ground = "path"  # 새 게임엔 길이 없어요. 깔아 둔 길이라 치고
@@ -188,11 +188,20 @@ func _ready() -> void:
 	gs.eat("roast_turnip")
 	gs.eat("turnip_soup")
 	check(gs.energy == 10 + 8 + 35, "먹기: 구운 순무 +8, 순무 수프 +35")
+	gs.energy = gs.max_energy()
+	gs.inventory["turnip_soup"] = 1
+	gs.eat("turnip_soup")
+	check(gs.energy == gs.max_energy() + 35, "가득 차 있어도 음식은 넘치게 먹어요")
+	gs.energy = gs.food_cap()
+	gs.inventory["turnip_soup"] = 1
+	gs.eat("turnip_soup")
+	check(gs.energy == gs.food_cap() and gs.inventory.turnip_soup == 1, "최대치 1.5배면 배불러서 못 먹어요")
+	gs.inventory["turnip_soup"] = 0
 
 	gs.energy = 0
 	gs.energy_timer = 0.0
 	gs._advance(65.0)
-	check(gs.energy == int(65.0 / (2400.0 / gs.max_energy())), "에너지는 약 40분이면 꽉 참 (%d)" % gs.energy)
+	check(gs.energy == int(65.0 / (3600.0 / gs.max_energy())), "에너지는 약 60분이면 꽉 참 (%d)" % gs.energy)
 
 	gs.total_seconds = 90 * 60.0
 	d = gs.date_info()
@@ -876,7 +885,7 @@ func _ready() -> void:
 	check(wd.name == "수박 구이" and wd.recipe == "" and wd.energy > 0, "수박 구이")
 	var wres: Dictionary = gs.free_cook("grill", "watermelon")
 	check(not wres.is_empty() and gs.energy == 10 + int(wd.energy) and gs.inventory.watermelon == 1, "마음대로 요리는 바로 먹어요")
-	gs.energy = gs.max_energy()
+	gs.energy = gs.food_cap()
 	check(gs.can_free_cook("grill", "watermelon") != "", "배부르면 못 먹어요")
 	check(gs.can_cook("baked_potato") != "", "숨은 레시피는 찾기 전엔 못 만듦")
 	var xp0: int = gs.xp

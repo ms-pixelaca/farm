@@ -19,11 +19,12 @@ const MAX_OFFLINE_SECONDS := 60.0 * 60.0 * 24.0 * 7.0  # [임시] 앱을 꺼둔 
 
 # ---------- 에너지 ----------
 const BASE_MAX_ENERGY := 100
-const MAX_ENERGY_PER_LEVEL := 10   # [임시] 레벨이 오를 때마다 최대치 +10
-const ENERGY_FULL_SECONDS := 2400.0 # 빈 에너지가 꽉 차는 데 약 40분 (어느 레벨이든 같아요, 사용자 결정 2026-11-30)
-const WATER_COST := 1              # [임시] 물 주기
+const MAX_ENERGY_PER_LEVEL := 3    # 레벨이 오를 때마다 최대치 +3 (사용자 결정 2026-11-30: 에너지가 모자라야 요리할 이유가 생겨요)
+const ENERGY_FULL_SECONDS := 3600.0 # 빈 에너지가 꽉 차는 데 약 60분 (어느 레벨이든 같아요, 사용자 결정 2026-11-30: 40분 → 60분)
+const FOOD_OVERFILL := 1.5         # 음식은 최대 에너지의 1.5배까지 채울 수 있어요 (자연 충전은 최대치까지만)
+const WATER_COST := 2              # 물 주기 (2026-11-30 사용자 결정 1 → 2)
 const TILL_COST := 2               # [임시] 밭 갈기
-const HARVEST_COST := 1            # [임시] 수확
+const HARVEST_COST := 2            # 수확 (2026-11-30 사용자 결정 1 → 2)
 const WATER_XP := 1
 
 # ---------- 장애물 (기획서: 잡초 1, 그루터기 3, 바위 5) ----------

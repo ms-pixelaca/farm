@@ -407,8 +407,13 @@ func max_energy() -> int:
 
 
 func energy_regen_seconds() -> float:
-	## 에너지 1 이 차는 데 걸리는 현실 시간(초). 최대치가 클수록 빨라서 늘 약 40분이면 꽉 차요
+	## 에너지 1 이 차는 데 걸리는 현실 시간(초). 최대치가 클수록 빨라서 늘 약 60분이면 꽉 차요
 	return GameData.ENERGY_FULL_SECONDS / float(max_energy())
+
+
+func food_cap() -> int:
+	## 음식으로 채울 수 있는 한도. 최대 에너지를 넘어 1.5배까지 (큰일 하기 전에 든든히 먹어 둬요)
+	return int(max_energy() * GameData.FOOD_OVERFILL)
 
 
 func try_spend(cost: int) -> bool:
@@ -424,7 +429,7 @@ func add_xp(amount: int) -> void:
 	xp += amount
 	while level < GameData.MAX_LEVEL and xp >= GameData.LEVEL_XP[level]:
 		level += 1
-		energy = max_energy()  # 레벨업 보상: 에너지 가득 + 최대치 증가 + 코인
+		energy = maxi(energy, max_energy())  # 레벨업 보상 (음식으로 넘치게 채운 건 그대로): 에너지 가득 + 최대치 증가 + 코인
 		coins += level * GameData.LEVELUP_COINS
 		var list: Array = GameData.level_unlocks(level)
 		list.pop_back()  # 최대 에너지는 레벨업 창이 따로 보여 줘요
@@ -2028,7 +2033,8 @@ func _give(r: Dictionary) -> void:
 	if r.has("fertilizer"):
 		inventory["fertilizer"] = inventory.get("fertilizer", 0) + int(r.fertilizer)
 	if r.has("energy"):
-		energy = mini(max_energy() + int(r.energy), energy + int(r.energy))  # 가득 차 있어도 넘쳐서 받아요
+		var cap := maxi(food_cap(), max_energy() + int(r.energy))
+		energy = maxi(energy, mini(cap, energy + int(r.energy)))  # 가득 차 있어도 넘쳐서 받아요
 	Sfx.play("reward")
 	if r.has("xp"):
 		add_xp(int(r.xp))
@@ -2272,7 +2278,7 @@ func can_free_cook(skill: String, item: String) -> String:
 		return "아직 그 기술을 몰라요"
 	if inventory.get(item, 0) <= 0:
 		return "%s 가 없어요" % GameData.item_name(item)
-	if free_dish(skill, item).recipe == "" and energy >= max_energy():
+	if free_dish(skill, item).recipe == "" and energy >= food_cap():
 		return "배가 불러서 더는 못 먹겠어요"
 	return ""
 
@@ -2304,7 +2310,7 @@ func free_cook(skill: String, item: String) -> Dictionary:
 			message.emit("%s 완성! 가방에 넣었어요" % r.name)
 			add_xp(r.xp)
 		return d
-	energy = mini(max_energy(), energy + int(d.energy))
+	energy = maxi(energy, mini(food_cap(), energy + int(d.energy)))
 	quest_event("eat")
 	d["talk"] = GameData.FREE_COOK_TALK[randi() % GameData.FREE_COOK_TALK.size()]
 	message.emit("%s 냠냠! 에너지 +%d" % [d.name, d.energy])
@@ -2395,13 +2401,13 @@ func eat(recipe_id: String) -> void:
 	var r: Dictionary = GameData.RECIPES[recipe_id]
 	if inventory.get(recipe_id, 0) <= 0:
 		return
-	if energy >= max_energy():
+	if energy >= food_cap():
 		Sfx.play("nope")
-		message.emit("에너지가 이미 가득 찼어요")
+		message.emit("배가 불러서 더는 못 먹겠어요")
 		return
 	inventory[recipe_id] -= 1
 	var gain := dish_energy(recipe_id)
-	energy = min(max_energy(), energy + gain)
+	energy = maxi(energy, mini(food_cap(), energy + gain))
 	message.emit("%s 냠냠! 에너지 +%d" % [r.name, gain])
 	tutorial_mark("eat")
 	quest_event("eat")
