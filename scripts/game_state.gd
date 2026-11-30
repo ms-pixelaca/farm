@@ -93,6 +93,7 @@ var raccoon_sold := {}     # 이번에 너구리에게서 산 개수 {"energy_ca
 var raccoon_bought := 0    # 이번에 너구리가 사 간 찾는 물건 개수
 var tips_done := {}        # 끝낸 새 기능 안내 {"coop": true, ...}
 var tours_seen := {}       # 본 상황 안내 {"shop": true, ...} (GameData.CONTEXT_TOURS)
+var help_goal := ""        # 할 일 창에서 '어떻게?'를 누른 목표 (할아버지가 방법을 알려 줘요, 저장 안 함)
 var last_built := ""       # 방금 지은 건물 (꾸미기 안내에서 이름을 불러요, 저장 안 함)
 var quest_date := ""       # 하루 퀘스트를 만든 현실 날짜 "2026-11-28"
 var quests := []           # [{"id": "harvest", "need": 5, "have": 0, "claimed": false}]
@@ -1081,6 +1082,11 @@ func current_tip() -> Dictionary:
 	## 지금 보여 줄 새 기능 안내. 처음 안내를 마친 뒤에만, 레벨이 된 것 중 하나씩
 	if not tutorial_over or not intro_seen:
 		return {}
+	if help_goal != "":
+		var asked := goal_help(help_goal)
+		if not asked.is_empty():
+			return asked  # 할 일 창에서 '어떻게?'를 눌렀어요
+		help_goal = ""
 	for tip in GameData.FEATURE_TIPS:
 		if level >= tip.level and not tips_done.get(tip.id, false):
 			if tip.target in GameData.BUILDINGS and not has_building(tip.target):
@@ -1094,10 +1100,92 @@ func current_tip() -> Dictionary:
 				tips_done[tip.id] = true  # 이미 지었으면 '지어 보게' 안내는 끝
 				continue
 			return tip
+	# 이야기 목표에 건물이나 동물이 필요한데 없으면, 할아버지가 먼저 알려 줘요 (단계마다 한 번)
+	var c := story_current()
+	if story_seen and not c.is_empty() and not story_ready():
+		var h := goal_help(str(c.goal))
+		if h.get("auto", false) and not tips_done.get(h.id, false):
+			return h
 	return {}
 
 
+func goal_help(goal: String) -> Dictionary:
+	## 할 일/이야기 목표를 하려면 무엇을 어디서 해야 하는지. 거북 할아버지 말 + 가리킬 곳(target).
+	## auto: 건물이나 동물이 없어서 못 하는 상태 (이야기 목표면 먼저 알려 줘요)
+	match goal:
+		"sell":
+			if not has_building("market"):
+				return _help_build("market", "작물을 팔려면 공판장이 있어야지.")
+			return {"id": "help_sell", "target": "market", "text": "공판장은 화살표가 가리키는 건물일세. 눌러서 '팔기'에서 작물을 고르면 된다네. 값은 날마다 바뀌지."}
+		"egg", "milk":
+			var kind := "chicken" if goal == "egg" else "cow"
+			var home := "coop" if goal == "egg" else "barn"
+			var an: String = GameData.ANIMALS[kind].name
+			if not has_building(home):
+				return _help_build(home, "%s 거두려면 %s부터 있어야지." % ["달걀을" if goal == "egg" else "우유를", GameData.BUILDING_NAMES[home]])
+			if animal_count(kind) == 0:
+				return {"id": "help_buy_" + kind, "auto": true, "target": home, "text": "%s 텅 비었구먼! 화살표가 가리키는 %s 눌러 %s 데려오게. 먹이를 주면 %s 준다네." % [josa(GameData.BUILDING_NAMES[home], "이가"), josa(GameData.BUILDING_NAMES[home], "을를"), josa(an, "을를"), "달걀을" if goal == "egg" else "우유를"]}
+			return {"id": "help_feed_" + kind, "target": home, "text": "%s 눌러 %s에게 먹이를 주게. 배부르면 조금 뒤에 %s 준다네. 다 되면 눌러서 거두게." % [josa(GameData.BUILDING_NAMES[home], "을를"), an, "달걀을" if goal == "egg" else "우유를"]}
+		"born":
+			for home in ["coop", "barn"]:
+				if has_building(home):
+					return {"id": "help_born", "target": home, "text": "%s 눌러 암컷과 수컷을 골라 '짝 지어 주기'를 하게. 조금 지나면 아기가 태어난다네." % josa(GameData.BUILDING_NAMES[home], "을를")}
+			return _help_build("coop", "아기 동물을 보려면 동물부터 키워야지.")
+		"cook", "eat":
+			if not has_building("kitchen"):
+				return _help_build("kitchen", "요리를 하려면 부엌이 있어야지.")
+			return {"id": "help_" + goal, "target": "kitchen", "text": "화살표가 가리키는 부엌을 눌러 요리를 하게. 다 된 요리는 부엌 창이나 가방에서 눌러 먹으면 된다네."}
+		"research":
+			if not has_building("lab"):
+				return _help_build("lab", "연구를 하려면 연구소가 있어야지.")
+			return {"id": "help_research", "target": "lab", "text": "화살표가 가리키는 연구소를 눌러 부엉이 박사에게 연구를 맡기게."}
+		"request":
+			return {"id": "help_request", "target": "", "text": "나한테 말을 걸면 부탁을 알려 주지. 나는 늘 농장 어딘가를 걷고 있다네."}
+	if goal.begins_with("cook_"):
+		var rid := goal.substr(5)
+		if not GameData.RECIPES.has(rid):
+			return {}
+		var r: Dictionary = GameData.RECIPES[rid]
+		if not has_building("kitchen"):
+			return _help_build("kitchen", "요리를 하려면 부엌이 있어야지.")
+		var sk := str(r.get("skill", ""))
+		if sk != "" and not knows_skill(sk):
+			if not has_building("lab"):
+				return _help_build("lab", "%s 만들려면 '%s'%s 배워야 하는데, 연구소부터 있어야지." % [josa(r.name, "을를"), GameData.SKILLS[sk].name, josa(GameData.SKILLS[sk].name, "을를").right(1)])
+			return {"id": "help_skill_" + sk, "auto": true, "target": "lab", "text": "%s 만들려면 연구소에서 '%s'%s 먼저 배워야 하네. 화살표가 가리키는 연구소를 눌러 보게." % [josa(r.name, "을를"), GameData.SKILLS[sk].name, josa(GameData.SKILLS[sk].name, "을를").right(1)]}
+		var needs := []
+		for k in r.needs:
+			needs.append("%s %d개" % [GameData.item_name(k), int(r.needs[k])])
+		return {"id": "help_cook_" + rid, "target": "kitchen", "text": "부엌을 눌러 %s 만들게. 재료는 %s일세." % [josa(r.name, "을를"), ", ".join(needs)]}
+	return {}
+
+
+func _help_build(kind: String, lead: String) -> Dictionary:
+	## 건물이 없을 때: 레벨이 되면 상점을, 아직이면 언제 되는지
+	var info: Dictionary = GameData.BUILDING_INFO[kind]
+	if level < int(info.level):
+		return {"id": "help_wait_" + kind, "target": "", "text": "%s %s Lv.%d이 되면 상점에서 지을 수 있다네. 조금만 더 힘내 보게." % [lead, josa(GameData.BUILDING_NAMES[kind], "은는"), int(info.level)]}
+	return {"id": "help_build_" + kind, "auto": true, "target": "shop", "build": kind, "text": "%s 오른쪽 위 '상점'의 '건물' 칸에서 '%s' 건물을 사서 빈 풀밭에 지어 보게." % [lead, GameData.BUILDING_NAMES[kind]]}
+
+
+static func josa(word: String, pair: String) -> String:
+	## 받침에 맞는 조사를 붙여요. pair: "이가", "을를", "은는", "으로" 등 (받침 있을 때, 없을 때)
+	var c := word.unicode_at(word.length() - 1) if word != "" else 0
+	var has_final := c >= 0xAC00 and c <= 0xD7A3 and (c - 0xAC00) % 28 != 0
+	return word + (pair.substr(0, 1) if has_final else pair.substr(1, 1))
+
+
+func animal_count(kind: String) -> int:
+	var n := 0
+	for a in animals:
+		if a.kind == kind:
+			n += 1
+	return n
+
+
 func tip_mark(id: String) -> void:
+	if help_goal != "" and goal_help(help_goal).get("id", "") == id:
+		help_goal = ""
 	if tips_done.get(id, false):
 		return
 	tips_done[id] = true
@@ -1109,7 +1197,7 @@ func tip_target() -> Vector2i:
 	if tip.is_empty():
 		return Vector2i(-1, -1)
 	match tip.target:
-		"coop", "barn", "market", "lab":
+		"coop", "barn", "market", "lab", "kitchen":
 			return building_tile(tip.target)
 		"gate":
 			return GATE_TILES[0]
@@ -1443,7 +1531,7 @@ func refresh_daily() -> void:
 	quests = []
 	var pool := []
 	for q in GameData.DAILY_QUESTS:
-		if level >= q.level and (not q.has("building") or has_building(q.building)):
+		if level >= q.level and (not q.has("building") or has_building(q.building)) and (not q.has("animal") or animal_count(q.animal) > 0):
 			pool.append(q)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(d)

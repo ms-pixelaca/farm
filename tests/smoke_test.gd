@@ -670,6 +670,11 @@ func _ready() -> void:
 	gs.quest_date = ""
 	gs.refresh_daily()
 	check(gs.quests.size() == 3, "하루 할 일 3개")
+	check(not gs.quests.any(func(q): return q.id == "egg") or gs.animal_count("chicken") > 0, "닭이 없으면 달걀 할 일은 안 나와요")
+	check(gs.josa("닭장", "이가") == "닭장이" and gs.josa("축사", "이가") == "축사가", "조사 붙이기")
+	for goal in ["sell", "egg", "milk", "cook", "eat", "research", "born", "cook_corn_soup", "request"]:
+		var hh: Dictionary = gs.goal_help(goal)
+		check(not hh.is_empty() and str(hh.text) != "" and str(hh.text).find("%") < 0, "할 일 도움말: " + goal)
 	var first_ids := str(gs.quests.map(func(q): return q.id))
 	gs.quest_date = ""
 	gs.refresh_daily()

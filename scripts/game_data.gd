@@ -758,6 +758,7 @@ static func season_of_month(month: int) -> String:
 # ---------- 하루 퀘스트와 출석 보상 [임시] ----------
 # 현실 날짜가 바뀌면 (자정) 새 퀘스트 3개가 나와요. 같은 날에는 모두 같은 퀘스트예요.
 # counts: 레벨 1, 4, 7 부터 쓰는 목표 수. coins/xp 는 목표 1개당 보상
+# building/animal: 그 건물과 동물이 있어야 나와요 (닭이 없는데 달걀 거두기가 나오지 않게)
 const DAILY_QUESTS := [
 	{"id": "harvest", "text": "작물 %d개 수확하기", "counts": [5, 10, 15], "coins": 8, "xp": 2, "level": 1},
 	{"id": "water", "text": "밭에 물 %d번 주기", "counts": [4, 8, 12], "coins": 6, "xp": 1, "level": 1},
@@ -767,8 +768,8 @@ const DAILY_QUESTS := [
 	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 16, "xp": 3, "level": 1, "building": "kitchen"},
 	{"id": "plant", "text": "씨앗 %d개 심기", "counts": [5, 10, 15], "coins": 6, "xp": 1, "level": 1},
 	{"id": "request", "text": "거북 할아버지 부탁 %d번 들어주기", "counts": [1, 1, 2], "coins": 50, "xp": 8, "level": 2},
-	{"id": "egg", "text": "달걀 %d개 거두기", "counts": [2, 4, 6], "coins": 12, "xp": 2, "level": 3, "building": "coop"},
-	{"id": "milk", "text": "우유 %d개 거두기", "counts": [1, 2, 3], "coins": 24, "xp": 4, "level": 5, "building": "barn"},
+	{"id": "egg", "text": "달걀 %d개 거두기", "counts": [2, 4, 6], "coins": 12, "xp": 2, "level": 3, "building": "coop", "animal": "chicken"},
+	{"id": "milk", "text": "우유 %d개 거두기", "counts": [1, 2, 3], "coins": 24, "xp": 4, "level": 5, "building": "barn", "animal": "cow"},
 ]
 const DAILY_COUNT := 3
 const DAILY_BONUS := {"coins": 80, "fertilizer": 1}  # 3개를 다 하면 받는 상자
