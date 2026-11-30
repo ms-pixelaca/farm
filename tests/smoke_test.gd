@@ -568,9 +568,20 @@ func _ready() -> void:
 	gs.breeding = []
 	gs.level = 9
 	gs.coins = 5000
-	check(gs.can_buy_animal("chicken", "silky") != "" and gs.can_buy_animal("chicken", "golden") != "", "청계는 Lv13, 희귀종은 못 삼")
-	check(gs.buy_animal("chicken", "brown") and gs.coins == 4800 and gs.animals[0].breed == "brown", "Lv8 갈색 토종닭 사기 -200")
+	check(gs.can_buy_animal("chicken", "brown") != "" and gs.can_buy_animal("cow", "jersey") != "" and gs.can_buy_animal("chicken", "golden") != "", "좋은 품종과 희귀종은 상점에서 못 삼")
+	gs.coins = 4900
 	gs.buy_animal("chicken")
+	gs.animals[0].breed = "brown"
+	gs.coins = 4800
+	gs.buy_animal("chicken")
+	var pb := {"breed": "basic"}
+	var pbr := {"breed": "brown"}
+	check(gs.baby_breed("chicken", pb, pb, 0.05, 0) == "brown" and gs.baby_breed("chicken", pb, pb, 0.5, 0) == "basic", "보통끼리 20% 확률로 갈색 토종닭")
+	check(gs.baby_breed("chicken", pb, pbr, 0.05, 0) == "basic" and gs.baby_breed("chicken", pbr, pb, 0.5, 0) == "brown", "Lv9 엔 청계로 못 올라감 (Lv13), 아니면 엄마나 아빠 품종")
+	gs.level = 15
+	check(gs.baby_breed("chicken", pb, pbr, 0.05, 0) == "silky" and gs.baby_breed("cow", {"breed": "jersey"}, {"breed": "jersey"}, 0.05, 0) == "highland", "Lv15 에 토종닭이 있으면 청계, 저지끼리는 고원 젖소")
+	check(gs.baby_breed("chicken", {"breed": "silky"}, {"breed": "golden"}, 0.05, 0) == "silky" and gs.baby_breed("chicken", {"breed": "silky"}, {"breed": "golden"}, 0.5, 1) == "basic", "제일 좋은 품종은 더 안 올라가고, 희귀종 부모는 보통으로 침")
+	gs.level = 9
 	var mom: Dictionary = gs.animals[0]
 	var dad: Dictionary = gs.animals[1]
 	mom.gender = "f"

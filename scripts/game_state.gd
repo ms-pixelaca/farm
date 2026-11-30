@@ -2991,6 +2991,32 @@ func animal_space(kind: String) -> int:
 	return animal_max(kind) - n
 
 
+func normal_breeds(kind: String) -> Array:
+	## 희귀종이 아닌 품종, 나쁜 것부터 (보통 → 좋음 → 아주 좋음)
+	return GameData.BREED_ORDER[kind].filter(func(br): return int(GameData.ANIMAL_BREEDS[kind][br].rare) == 0)
+
+
+func baby_breed(kind: String, mom: Dictionary, dad: Dictionary, roll: float, pick: int) -> String:
+	## 희귀종이 아닌 아기의 품종. 희귀종 부모는 보통 품종으로 쳐요.
+	## BREED_UP_CHANCE 확률로 엄마 아빠 중 좋은 쪽보다 한 단계 위, 아니면 엄마나 아빠 품종
+	var order := normal_breeds(kind)
+	var pool := []
+	var best := 0
+	for p in [mom, dad]:
+		if p.is_empty():
+			continue
+		var i: int = maxi(0, order.find(p.breed))
+		pool.append(order[i])
+		best = maxi(best, i)
+	if pool.is_empty():
+		return "basic"
+	if roll < GameData.BREED_UP_CHANCE and best + 1 < order.size():
+		var up: String = order[best + 1]
+		if level >= int(GameData.ANIMAL_BREEDS[kind][up].get("level", 1)):
+			return up
+	return pool[pick % pool.size()]
+
+
 func breed_price(kind: String, breed: String) -> int:
 	return int(GameData.ANIMAL_BREEDS[kind][breed].get("price", GameData.ANIMALS[kind].price))
 
@@ -3001,6 +3027,8 @@ func can_buy_animal(kind: String, breed := "basic") -> String:
 	var bi: Dictionary = GameData.ANIMAL_BREEDS[kind].get(breed, {})
 	if bi.is_empty() or int(bi.rare) > 0:
 		return "희귀종은 교배로만 태어나요"
+	if breed != "basic":
+		return "%s 는 짝 지어 주기로만 태어나요" % bi.name
 	var lv: int = maxi(int(info.unlock_level), int(bi.get("level", 1)))
 	if level < lv:
 		return "%s 는 Lv.%d 부터 데려와요" % [bi.name, lv]
@@ -3154,12 +3182,7 @@ func _hatch(b: Dictionary) -> void:
 	elif rr.size() == 1:
 		breed = GameData.RARE_BY_GENES[kind][rr[0]]
 	else:
-		var pool := []
-		for p in [mom, dad]:
-			if not p.is_empty() and int(GameData.ANIMAL_BREEDS[kind][p.breed].rare) == 0:
-				pool.append(p.breed)
-		if not pool.is_empty():
-			breed = pool[randi() % pool.size()]
+		breed = baby_breed(kind, mom, dad, randf(), randi())
 	var baby := new_animal(kind, [int(b.mom), int(b.dad)], breed)
 	baby.genes = genes
 	var parents := [mom, dad].filter(func(p): return not p.is_empty())

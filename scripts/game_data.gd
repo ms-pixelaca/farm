@@ -244,7 +244,7 @@ static func level_unlocks(lv: int) -> Array:
 		for br in ANIMAL_BREEDS[kind]:
 			var bi: Dictionary = ANIMAL_BREEDS[kind][br]
 			if br != "basic" and int(bi.rare) == 0 and int(bi.level) == lv:
-				out.append("상점: %s" % bi.name)
+				out.append("교배로 %s 태어날 수 있어요" % bi.name)
 	for ob in OX_BREEDS:
 		if ob != "basic" and int(OX_BREEDS[ob].level) == lv:
 			out.append("상점: %s" % OX_BREEDS[ob].name)
@@ -450,8 +450,8 @@ const PERSONALITIES := {
 const PERSONALITY_ORDER := ["relaxed", "glutton", "diligent", "curious", "shy", "playful"]
 
 # 품종 [임시 숫자]. 두 가지 방법으로 더 좋은 품종을 얻어요 (사용자 요청)
-#  1) 레벨이 오르면 상점에서 더 좋은 품종을 데려오기 (level: 살 수 있는 레벨, price: 값)
-#  2) 교배로 희귀 품종 (rare 1 이상이면 희귀. 상점에선 못 사요)
+#  1) 교배로 한 단계씩 좋은 품종 (BREED_UP_CHANCE, level: 그 품종이 태어날 수 있는 레벨, price: 떠나보낼 때 값의 기준). 상점은 basic 만
+#  2) 교배로 희귀 품종 (rare 1 이상이면 희귀)
 #  grade: 등급 1~4. BREED_GRADES 의 빠르기/두 개 줄 확률/경험치가 붙어요.
 #  tint: 그림 색 (그 품종 그림이 따로 없을 때 기본 그림에 입히는 색). gene: 숨은 희귀 유전자를 가질 확률
 #  그림 파일 assets/art/<동물>_<품종>_idle.png, _walk.png 가 있으면 그 그림을 써요 (codex-batch17-breeds.md).
@@ -505,6 +505,9 @@ const BREEDING := {
 	"chicken": {"level": 6, "price": 40, "seconds": 600.0, "grow": 600.0, "baby": "병아리", "wait": "알 품는 중"},
 	"cow": {"level": 9, "price": 120, "seconds": 1200.0, "grow": 1200.0, "baby": "송아지", "wait": "아기 기다리는 중"},
 }
+# 좋은 품종은 상점에서 안 팔아요 (사용자 요청). 짝 지어 주면 이 확률로 엄마 아빠 중 좋은 쪽보다 한 단계 위 품종이 태어나요.
+# 그 품종의 level 보다 레벨이 낮으면 한 단계 위로는 안 올라가요. (보통 → 갈색 토종닭 → 청계, 얼룩 → 저지 → 고원)
+const BREED_UP_CHANCE := 0.2
 const BREED_REST := 1800.0    # 짝짓기 뒤 엄마 아빠가 쉬는 시간 (현실 초)
 const PERSONALITY_INHERIT := 0.7
 const ANIMAL_RELEASE_RATE := 0.5  # 떠나보내면 산 값의 반을 받아요. 희귀종은 RARE_RELEASE 코인

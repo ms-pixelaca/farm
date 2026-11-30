@@ -1694,10 +1694,9 @@ func _build_shop_window(root: Control) -> void:
 				_set_shop_open(false))
 		_shop_rows["btn_ox_" + ob] = orow.button
 	# 닭, 젖소: 품종마다 한 줄 (희귀종은 교배로만)
+	_shop_section(apage, "상점엔 보통 닭과 얼룩 젖소만 있어요. 더 좋은 품종과 희귀종은 짝 지어 주기로만 태어나요")
 	for kind in GameData.ANIMALS:
-		for br in GameData.BREED_ORDER[kind]:
-			if int(GameData.ANIMAL_BREEDS[kind][br].rare) > 0:
-				continue
+		for br in ["basic"]:  # 좋은 품종과 희귀종은 교배로만 (사용자 요청)
 			var key: String = "ani_" + kind + ("" if br == "basic" else "_" + br)
 			var arow := _shop_row(apage, "item_" + GameData.ANIMALS[kind].product, key)
 			_set_animal_icon(arow.line.get_child(0), kind, br)
@@ -1908,10 +1907,8 @@ func _update_shop() -> void:
 		var n: int = GameState.animals_of(kind).size()
 		var mx: int = GameState.animal_max(kind)
 		var home_name: String = GameData.BUILDING_NAMES[a.home]
-		for br in GameData.BREED_ORDER[kind]:
+		for br in ["basic"]:
 			var bi: Dictionary = GameData.ANIMAL_BREEDS[kind][br]
-			if int(bi.rare) > 0:
-				continue
 			var key: String = "ani_" + kind + ("" if br == "basic" else "_" + br)
 			var lv: int = maxi(int(a.unlock_level), int(bi.level))
 			var gr: Dictionary = GameData.BREED_GRADES[int(bi.grade)]
@@ -3949,7 +3946,7 @@ func _fill_home() -> void:
 		_home_box.add_child(buys)
 		for br in GameData.BREED_ORDER[kind]:
 			var bi: Dictionary = GameData.ANIMAL_BREEDS[kind][br]
-			if int(bi.rare) > 0 or GameState.level < int(bi.level):
+			if br != "basic":
 				continue
 			var buy := _shop_button("%s (%d 코인)" % [bi.name, GameState.breed_price(kind, br)])
 			buy.custom_minimum_size.x = 240
