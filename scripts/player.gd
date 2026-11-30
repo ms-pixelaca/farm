@@ -491,7 +491,7 @@ func _update_anim(delta: float, dir: Vector2) -> void:
 		_face(Vector2(GameState.tree_push.tile) + Vector2(0.5, 0.5) - grid_pos)
 		looks_back = false
 		next = "cheer_front"
-		hop = absf(sin(_anim_time * 9.0)) * 8.0
+		hop = 0.0  # 그림에 폴짝 뛰는 동작이 들어 있어요
 	else:
 		next = "idle_back" if looks_back else "idle_front"
 	if next != anim:

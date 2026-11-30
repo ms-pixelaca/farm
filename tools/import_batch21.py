@@ -88,8 +88,7 @@ def tractor():
         fr = im.crop((x0, 0, x1, im.height))
         low = bbox(fr, (int(top + (bottom - top) * 0.6), bottom + 1))  # 바퀴·몸통 아래쪽으로 자리를 맞춰요
         cx = (low[0] + low[2]) / 2.0
-        fb = bbox(fr)
-        fr = fr.crop((0, top, fr.width, fb[3]))
+        fr = fr.crop((0, top, fr.width, bottom + 1))  # 모든 프레임 같은 높이로 잘라서 흔들림을 그대로 살려요
         fr = fr.resize((max(1, int(fr.width * s)), max(1, int(fr.height * s))), Image.LANCZOS)
         sheet.alpha_composite(fr, (int(i * FW + FW / 2 - cx * s), int(FOOT - fr.height)))
     sheet.save(OUT / "tractor.png")
@@ -100,7 +99,9 @@ def cheer():
     p = SRC / "otter_cheer.png"
     if not p.exists():
         return
-    im = remove_light_bg(Image.open(p).convert("RGBA"))
+    im = Image.open(p).convert("RGBA")
+    if im.getpixel((0, 0))[3] > 0:  # 바탕이 투명하지 않을 때만 밝은 바탕을 지워요
+        im = remove_light_bg(im)
     runs = split_frames(im, 4)
     full = bbox(im)
     ground = full[3]
