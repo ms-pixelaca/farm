@@ -18,6 +18,10 @@ func legacy_reset(gs) -> void:
 	## 새 게임을 만들되, 건물이 저절로 생기던 옛 저장처럼 (부엌, 공판장이 처음부터 있음)
 	gs.reset_game()
 	gs.build_by_shop = false
+	for q in gs.tiles:  # 옛 저장엔 집 문에서 밭까지 길이 있었어요
+		if (q.y == 3 and q.x >= 5 and q.x <= 6) or (q.x == 6 and q.y >= 3 and q.y <= 10):
+			if gs.tiles[q].ground == "grass":
+				gs.tiles[q].ground = "path"
 	gs._place_buildings()
 
 
@@ -103,7 +107,9 @@ func _ready() -> void:
 	check(gs.level == 3 and gs.max_energy() == 120 and gs.energy == 120, "레벨업: 최대 에너지 증가, 가득 채움")
 	check(gs.field_limit() == 12, "Lv3 밭 한도 12칸")
 	check(gs.buy("field") and gs.coins == 48 and gs.start_placing_field(), "밭은 무료로 받기")
+	gs.tiles[Vector2i(6, 5)].ground = "path"  # 새 게임엔 길이 없어요. 깔아 둔 길이라 치고
 	check(not gs.place_field(Vector2i(6, 5)), "길에는 밭을 못 놓음")
+	gs.tiles[Vector2i(6, 5)].ground = "grass"
 	var spot := Vector2i(12, 4)
 	if gs.tiles[spot].ground != "grass":
 		spot = Vector2i(12, 3)  # 닭장이 그 자리에 생겼으면 옆 칸
@@ -869,10 +875,15 @@ func _ready() -> void:
 	gs.reset_game()
 	gs.coins = 10
 	var start_path := Vector2i(6, 5)
-	check(gs.tiles[start_path].ground == "path", "처음부터 있는 길")
+	var no_path := true
+	for q in gs.tiles:
+		if gs.tiles[q].ground == "path":
+			no_path = false
+	check(no_path and gs.tiles[start_path].ground == "grass" and gs.tiles[start_path].obstacle == "", "새 게임은 길 없이 시작 (예전 길 자리는 빈 풀밭)")
+	gs.tiles[start_path].ground = "path"  # 옛 저장의 길처럼
 	gs.start_path_mode("remove")
 	check(gs.edit_mode and gs.path_mode == "remove", "길 없애기 시작하면 꾸미기 모드")
-	check(gs.paint_path(start_path) and gs.tiles[start_path].ground == "grass" and gs.coins == 10, "처음 길도 없애면 풀밭 (무료)")
+	check(gs.paint_path(start_path) and gs.tiles[start_path].ground == "grass" and gs.coins == 10, "있던 길도 없애면 풀밭 (무료)")
 	check(not gs.paint_path(Vector2i(7, 7)), "밭은 길 없애기로 안 바뀜")
 	for g in gs.GATE_TILES:
 		gs.tiles[g].ground = "path"
