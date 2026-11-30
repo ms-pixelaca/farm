@@ -1,7 +1,7 @@
 """19차 Codex 그림: 이웃 대화 초상화와 표정 (거북 할아버지처럼 동그라미 없는 상반신).
 받은 그림을 art_src/codex/batch19/ 에 넣고 실행: python3 tools/import_batch19.py
 파일 이름: <이름>.png (기본), <이름>_<표정>.png (표정: happy sad surprised angry)
-이름: turtle chef owl raccoon beaver squirrel seagull (거북 기본 그림은 turtle_portrait.png 그대로 둬요)
+이름: turtle chef owl raccoon beaver squirrel seagull (거북 기본 그림은 turtle_portrait.png 로 저장해요)
 투명 바깥을 잘라 내고 가슴을 바닥에 맞춰 512x512 로 assets/art/portrait_<이름>[_<표정>].png 에 저장해요.
 배경이 투명하지 않은 그림(모서리가 불투명)은 넣지 않고 알려 줘요.
 """
@@ -16,7 +16,7 @@ FACES = ["", "happy", "sad", "surprised", "angry"]  # GameData.NPC_FACES, "" = �
 SIZE = 512
 PAD = 8
 
-JOBS = [n + ("_" + f if f else "") for n in NPCS for f in FACES if not (n == "turtle" and f == "")]
+JOBS = [n + ("_" + f if f else "") for n in NPCS for f in FACES]
 
 for n in JOBS:
     p = SRC / ("%s.png" % n)
@@ -36,5 +36,6 @@ for n in JOBS:
     sq = sq.resize((SIZE - PAD * 2, SIZE - PAD * 2), Image.LANCZOS)
     out = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     out.paste(sq, (PAD, PAD))
-    out.save(OUT / ("portrait_%s.png" % n))
+    # 거북 할아버지 기본 그림은 예전 이름(turtle_portrait.png)을 그대로 써요
+    out.save(OUT / ("turtle_portrait.png" if n == "turtle" else "portrait_%s.png" % n))
     print("넣음:", n)
