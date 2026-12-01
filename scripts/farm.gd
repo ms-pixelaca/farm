@@ -68,6 +68,7 @@ func _on_tile_event(tile: Vector2i, kind: String, text: String) -> void:
 	_fx.append({"kind": kind, "pos": pos, "t": 0.0, "text": text, "seed": randi()})
 
 
+const GRADE_LIFE := 1.8  # 수확 등급 뱃지가 떠 있는 시간
 const POP_TIME := 0.42   # 수확한 작물이 땅에서 튀어 오르는 시간 (그다음 hud.gd 가 가방으로 날려 보내요)
 
 
@@ -77,7 +78,8 @@ func _on_item_gained(tile: Vector2i, item: String, _count: int) -> void:
 		return
 	var tex: Texture2D = load("res://assets/art/item_%s.png" % item)
 	if tex != null:
-		_fx.append({"kind": "pop", "pos": Iso.tile_center(tile), "t": 0.0, "text": "", "seed": randi(), "tex": tex})
+		# 등급(상/중/하) 뱃지도 같이 띄워요. harvest() 가 item_gained 직전에 last_harvest_grade 를 정해 둬요
+		_fx.append({"kind": "pop", "pos": Iso.tile_center(tile), "t": 0.0, "text": "", "seed": randi(), "tex": tex, "grade": GameState.last_harvest_grade, "life": GRADE_LIFE})
 
 
 func _make_outer_decor() -> void:
@@ -125,7 +127,7 @@ func _process(delta: float) -> void:
 	_animal_calls(delta)
 	for f in _fx:
 		f.t += delta
-	_fx = _fx.filter(func(f): return f.t < 1.2)
+	_fx = _fx.filter(func(f): return f.t < f.get("life", 1.2))
 	if GameState.placing_building != "" and GameState.placing_at.x < 0:
 		# 상점에서 건물을 고르면 바로 화면 가운데(가까운 빈 풀밭)에 미리보기를 띄워요
 		var mid := Iso.to_grid(_world(get_viewport().get_visible_rect().size * 0.5))
@@ -790,6 +792,8 @@ func _draw_fx(f: Dictionary) -> void:
 				draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
 				draw_arc(Vector2.ZERO, rr, 0, TAU, 32, Color(1.0, 0.95, 0.6, 0.8 * (1.0 - t * 2.0)), 4.0, true)
 				draw_set_transform(Vector2.ZERO)
+			if f.has("grade"):
+				_draw_grade_badge(c, t, f.grade)
 		"fert":  # 비료: 포대를 기울여 알갱이를 솔솔 뿌리고, 흙이 초록빛으로 반짝여요
 			var bag_t := clampf(t / 0.7, 0.0, 1.0)
 			if t < 0.8:
@@ -833,6 +837,37 @@ func _draw_fx(f: Dictionary) -> void:
 		var tp := c + Vector2(-80, -110 - t * 50.0)
 		draw_string_outline(_font, tp, f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, 30, 8, Color(0.29, 0.18, 0.13, a))
 		draw_string(_font, tp, f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, 30, Color(1.0, 0.95, 0.5, a))
+
+
+const GRADE_COLORS := [Color(0.62, 0.62, 0.6), Color(0.45, 0.72, 0.32), Color(1.0, 0.74, 0.12)]  # 하 회색, 중 초록, 상 금색
+
+
+func _draw_grade_badge(c: Vector2, t: float, grade: int) -> void:
+	## 수확한 자리 위에 동그란 등급 뱃지 "상/중/하" 가 톡 튀어나와 잠깐 떠 있다가 사라져요
+	var appear := clampf((t - 0.12) / 0.25, 0.0, 1.0)
+	if appear <= 0.0:
+		return
+	var a := clampf((GRADE_LIFE - t) / 0.4, 0.0, 1.0)
+	var pop := 1.0 + 0.35 * sin(appear * PI)  # 커졌다가 제자리
+	var r := 25.0 * appear * pop
+	var at := c + Vector2(52, -140 - t * 14.0)
+	var col: Color = GRADE_COLORS[grade]
+	var dark := Color(0.29, 0.18, 0.13, a)
+	if grade == 2:  # 상: 뒤에 반짝이는 빛살
+		for i in 8:
+			var ang := i * TAU / 8.0 + t * 1.5
+			var d0 := r + 4.0
+			var d1 := r + 14.0 + 4.0 * sin(t * 10.0 + i)
+			draw_line(at + Vector2(cos(ang), sin(ang)) * d0, at + Vector2(cos(ang), sin(ang)) * d1, Color(1.0, 0.92, 0.4, a), 4.0, true)
+	draw_circle(at + Vector2(0, 3), r + 4.0, Color(0, 0, 0, 0.18 * a))
+	draw_circle(at, r + 4.0, dark)
+	draw_circle(at, r, Color(col.r, col.g, col.b, a))
+	draw_circle(at + Vector2(-r * 0.3, -r * 0.35), r * 0.28, Color(1, 1, 1, 0.35 * a))  # 반들반들 하이라이트
+	var fs := int(34 * appear * pop)
+	if fs >= 8:
+		var tp := at + Vector2(-40, fs * 0.36)
+		draw_string_outline(_font, tp, GameData.GRADE_NAMES[grade], HORIZONTAL_ALIGNMENT_CENTER, 80, fs, 6, dark)
+		draw_string(_font, tp, GameData.GRADE_NAMES[grade], HORIZONTAL_ALIGNMENT_CENTER, 80, fs, Color(1, 1, 1, a))
 
 
 func _draw_ground(p: Vector2i) -> void:
