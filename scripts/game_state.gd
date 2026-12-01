@@ -631,7 +631,7 @@ func harvest(p: Vector2i) -> void:
 	if researched("lucky_harvest") and randf() < 0.25:
 		inventory[cid] += 1
 		message.emit("풍년! %s 하나 더" % crop.name)
-	message.emit("%s %s 수확! (+%d 경험치)" % [GameData.GRADE_NAMES[grade], crop.name, crop.xp])
+	message.emit("%s 수확! %s 등급 (+%d 경험치)" % [crop.name, GameData.GRADE_NAMES[grade], crop.xp])
 	last_harvest_grade = grade
 	t.crop = ""
 	t.elapsed = 0.0
