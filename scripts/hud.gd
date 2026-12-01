@@ -151,6 +151,13 @@ var _levels_scroll: ScrollContainer
 var _levelup_title: Label
 var _levelup_text: Label
 var _levelup_news: VBoxContainer  # 새로 열린 작물 / 연구 / 요리
+var _title: Control          # 타이틀 화면 (게임을 켜면 맨 먼저)
+var _title_logo: Control
+var _title_otter: TextureRect
+var _title_buttons: VBoxContainer
+var _title_confirm: Control  # 새 게임 확인 상자
+var _title_on_start := false
+var _settings_story_btns: Array = []  # 설정의 '다시 보기' 버튼들 (타이틀에서는 숨겨요)
 var _intro: Control
 var _intro_text: Label
 var _intro_hint: Label
@@ -219,6 +226,8 @@ func _ready() -> void:
 	layer = 2
 	# 목록(스크롤) 안의 버튼 위에서 손가락으로 끌어도 목록이 밀리게 해요
 	get_tree().node_added.connect(func(n): _scroll_fix.call_deferred(n))
+	# 실제 게임으로 켰을 때만 타이틀 화면 (시험용 스크린샷 장면에서는 바로 농장)
+	_title_on_start = get_tree().current_scene == get_parent()
 	var root := Control.new()
 	_root = root
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 빈 곳 터치는 농장으로 전달
@@ -504,6 +513,7 @@ func _ready() -> void:
 	_intro.reparent(_top_layer, false)
 	_intro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_tour(root)
+	_build_title(root)
 	_ui_scale = Sfx.ui_scale()
 	_apply_ui_scale()
 	get_viewport().size_changed.connect(_apply_ui_scale)
@@ -517,7 +527,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	# 화면에 맞는 배경 음악 (곡 파일이 있을 때만 바뀌어요)
-	Sfx.scene_music = "prologue" if _intro.visible else "festival" if _fest_layer.visible else ""
+	Sfx.scene_music = "prologue" if _intro.visible else "title" if _title.visible else "festival" if _fest_layer.visible else ""
 	var d := GameState.date_info()
 	var w := GameState.current_weather()
 	if _weather_icon.get_meta("w", "") != w:
@@ -564,7 +574,7 @@ func _process(delta: float) -> void:
 	_edit_bar.visible = GameState.edit_mode
 	_edit_banner.visible = GameState.edit_mode
 	_edit_frame.visible = GameState.edit_mode
-	_main_hud.visible = not GameState.edit_mode
+	_main_hud.visible = not GameState.edit_mode and not _title.visible
 	if _edit_bar.visible:
 		# 테두리와 이름표가 천천히 숨 쉬듯 반짝
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
@@ -631,10 +641,11 @@ func _process(delta: float) -> void:
 	_update_guide(delta)
 	_update_stick()
 	_fit_windows()
+	_update_title()
 	var turtle = get_node_or_null("../Turtle")
 	if turtle != null:
 		# 처음 안내, 화면 설명, 이야기 중에는 거북 할아버지가 집 문 옆에 가만히 서 있어요
-		turtle.hold = not GameState.tutorial_over or _tour_layer.visible or _intro.visible or _story.visible
+		turtle.hold = not GameState.tutorial_over or _tour_layer.visible or _intro.visible or _title.visible or _story.visible
 	if _tour_layer.visible:
 		_place_tour()
 	_maybe_show_story()
@@ -890,7 +901,7 @@ func _build_levelup(root: Control) -> void:
 
 func _update_goal() -> void:
 	## 왼쪽 목표 줄: 지금 이야기 목표와 진행. 처음 안내 중에는 숨겨요
-	var show := GameState.tutorial_over and GameState.intro_seen and not _intro.visible
+	var show := GameState.tutorial_over and GameState.intro_seen and not _intro.visible and not _title.visible
 	var c := GameState.story_current()
 	var text := ""
 	if show and not c.is_empty():
@@ -1122,7 +1133,7 @@ func _build_intro(root: Control) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			_intro_tap())
 	_intro.visible = false
-	if not GameState.intro_seen:
+	if not GameState.intro_seen and not _title_on_start:
 		show_intro.call_deferred()
 
 
@@ -1255,6 +1266,297 @@ func _end_intro() -> void:
 			# 마지막 사진(할아버지가 열쇠를 건네는 장면)에서 바로 이어서 첫 인사
 			tw.tween_interval(0.4)
 			tw.tween_callback(_open_turtle)  # 첫 인사 대화
+
+
+# ---------- 타이틀 화면 ----------
+
+const TITLE_BG := "res://assets/art/title_bg.png"      # 배경 그림 (있으면 사용, 없으면 뒤의 농장이 그대로 보여요)
+const TITLE_LOGO := "res://assets/art/title_logo.png"  # 로고 그림 (있으면 사용, 없으면 글씨 로고)
+
+
+func _build_title(root: Control) -> void:
+	## 게임을 켜면 맨 먼저 나오는 화면: 로고, 이어하기 / 새 게임 / 설정. 타이틀 곡(bgm_title)이 흘러요.
+	## 배경 그림이 아직 없으면 지금 내 농장이 뒤에 살짝 비쳐 보여요.
+	_title = Control.new()
+	_title.mouse_filter = Control.MOUSE_FILTER_STOP  # 뒤의 농장은 눌리지 않게
+	root.add_child(_title)
+	_title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var has_bg := ResourceLoader.exists(TITLE_BG)
+	if has_bg:
+		var bg := TextureRect.new()
+		bg.texture = load(TITLE_BG)
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_title.add_child(bg)
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 위는 하늘빛, 아래는 따뜻한 빛으로 살짝 덮어서 글씨와 버튼이 잘 보이게
+	var shade := TextureRect.new()
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.42, 0.62, 1.0])
+	if has_bg:
+		g.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.0), Color(0.24, 0.14, 0.08, 0.0), Color(0.24, 0.14, 0.08, 0.45)])
+	else:
+		g.colors = PackedColorArray([Color(0.62, 0.85, 1.0, 0.72), Color(0.95, 0.97, 1.0, 0.28), Color(0.3, 0.18, 0.1, 0.12), Color(0.24, 0.14, 0.08, 0.62)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	gt.width = 8
+	gt.height = 256
+	shade.texture = gt
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# ----- 로고 -----
+	_title_logo = Control.new()
+	_title_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title.add_child(_title_logo)
+	_title_logo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_title_logo.offset_left = -400
+	_title_logo.offset_right = 400
+	_title_logo.offset_top = 40
+	_title_logo.offset_bottom = 300
+	_title_logo.pivot_offset = Vector2(400, 130)
+	if ResourceLoader.exists(TITLE_LOGO):
+		var logo := TextureRect.new()
+		logo.texture = load(TITLE_LOGO)
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_title_logo.add_child(logo)
+		logo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	else:
+		# 글씨 로고: 두꺼운 갈색 테두리 + 아래로 그림자, 글자마다 색을 다르게
+		var colors := ["#ffd35a", "#ffb04a", "#8fdc5c", "#6cc8f5"]
+		var word := "해달 농장"
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 2)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_title_logo.add_child(row)
+		row.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		row.offset_bottom = 190
+		var ci := 0
+		for i in word.length():
+			var ch := word[i]
+			var l := Label.new()
+			l.text = ch
+			l.add_theme_font_size_override("font_size", 136)
+			l.add_theme_constant_override("outline_size", 34)
+			l.add_theme_color_override("font_outline_color", Color("#6b3d22"))
+			l.add_theme_color_override("font_shadow_color", Color(0.25, 0.12, 0.05, 0.55))
+			l.add_theme_constant_override("shadow_offset_x", 0)
+			l.add_theme_constant_override("shadow_offset_y", 10)
+			l.add_theme_constant_override("shadow_outline_size", 34)
+			if ch == " ":
+				l.custom_minimum_size.x = 36
+			else:
+				l.add_theme_color_override("font_color", Color(colors[ci % colors.size()]))
+				l.pivot_offset = Vector2(60, 120)
+				l.rotation = deg_to_rad([-5.0, 4.0, -3.0, 5.0][ci % 4])
+				ci += 1
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(l)
+		# 부제 리본
+		var rib := PanelContainer.new()
+		var rs := _round_style(Color("#ff8a5c"), Color.WHITE, 4, 26)
+		rs.content_margin_left = 30
+		rs.content_margin_right = 30
+		rs.content_margin_top = 6
+		rs.content_margin_bottom = 8
+		rs.shadow_color = Color(0.3, 0.15, 0.05, 0.35)
+		rs.shadow_offset = Vector2(0, 5)
+		rs.shadow_size = 2
+		rib.add_theme_stylebox_override("panel", rs)
+		rib.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sub := Label.new()
+		sub.text = "바다를 떠난 해달이의 인생 2막 농사"
+		sub.add_theme_font_size_override("font_size", 28)
+		sub.add_theme_constant_override("outline_size", 8)
+		sub.add_theme_color_override("font_outline_color", Color("#a0452a"))
+		rib.add_child(sub)
+		_title_logo.add_child(rib)
+		rib.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE)
+		rib.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		rib.offset_top = 196
+		rib.offset_bottom = 196
+
+	# ----- 신나는 해달 (배경 그림이 없을 때만) -----
+	_title_otter = TextureRect.new()
+	var at := AtlasTexture.new()
+	at.atlas = load("res://assets/art/otter_cheer_front.png")
+	at.region = Rect2(0, 0, 320, 320)
+	_title_otter.texture = at
+	_title_otter.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_title_otter.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_title_otter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_otter.visible = not has_bg
+	_title.add_child(_title_otter)
+	_title_otter.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_title_otter.offset_left = -330
+	_title_otter.offset_top = -330
+	_title_otter.offset_right = -30
+	_title_otter.offset_bottom = -30
+
+	# ----- 버튼 -----
+	_title_buttons = VBoxContainer.new()
+	_title_buttons.add_theme_constant_override("separation", 14)
+	_title.add_child(_title_buttons)
+	_title_buttons.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE)
+	_title_buttons.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_title_buttons.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_title_buttons.offset_bottom = -54
+	_title_buttons.offset_top = -54
+
+	var ver := Label.new()
+	ver.text = "해달 농장 %s" % ProjectSettings.get_setting("application/config/version", "")
+	ver.add_theme_font_size_override("font_size", 18)
+	ver.modulate = Color(1, 1, 1, 0.75)
+	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title.add_child(ver)
+	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 14)
+	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+	_build_title_confirm()
+	_title.visible = false
+	if _title_on_start:
+		show_title()
+
+
+func _title_button(text: String, color: String, dark: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(340, 74)
+	b.add_theme_font_size_override("font_size", 32)
+	b.add_theme_constant_override("outline_size", 8)
+	var st := _round_style(Color(color), Color.WHITE, 5, 37)
+	st.shadow_color = Color(Color(dark), 0.9)
+	st.shadow_offset = Vector2(0, 6)
+	st.shadow_size = 1
+	var st2 := _round_style(Color(dark), Color.WHITE, 5, 37)
+	b.add_theme_stylebox_override("normal", st)
+	b.add_theme_stylebox_override("hover", st)
+	b.add_theme_stylebox_override("pressed", st2)
+	b.add_theme_color_override("font_outline_color", Color(dark).darkened(0.35))
+	b.pivot_offset = Vector2(170, 37)
+	b.pressed.connect(func(): Sfx.play("click"))
+	return b
+
+
+func _build_title_confirm() -> void:
+	## 새 게임 확인: 지금 농장이 지워지니까 한 번 더 물어봐요
+	_title_confirm = Control.new()
+	_title.add_child(_title_confirm)
+	_title_confirm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.4)
+	_title_confirm.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var win := PanelContainer.new()
+	var sb := _round_style(Color("#fff4dc"), Color("#7a4c30"), 5, 28)
+	sb.set_content_margin_all(28)
+	win.add_theme_stylebox_override("panel", sb)
+	_title_confirm.add_child(win)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 18)
+	win.add_child(box)
+	var head := Label.new()
+	head.text = "새 게임"
+	head.add_theme_font_size_override("font_size", 32)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(head)
+	var msg := _ink_label("새로 시작하면 지금 농장이 모두 지워져요.\n정말 처음부터 할까요?", 26)
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(msg)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 18)
+	box.add_child(row)
+	var yes := _shop_button("처음부터")
+	yes.custom_minimum_size.x = 180
+	yes.add_theme_stylebox_override("normal", _round_style(Color("#ff8a5c"), Color.WHITE, 3, 26))
+	yes.add_theme_stylebox_override("hover", _round_style(Color("#ff8a5c"), Color.WHITE, 3, 26))
+	yes.pressed.connect(func():
+		_title_confirm.visible = false
+		GameState.reset_game()
+		_title_start(true))
+	row.add_child(yes)
+	var no := _shop_button("그만두기")
+	no.custom_minimum_size.x = 180
+	no.pressed.connect(func(): _title_confirm.visible = false)
+	row.add_child(no)
+	win.custom_minimum_size.x = 560
+	win.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	win.grow_vertical = Control.GROW_DIRECTION_BOTH
+	win.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	_title_confirm.visible = false
+
+
+func show_title() -> void:
+	## 타이틀 화면 열기. 이어할 농장이 있으면 '이어하기'가 맨 위에 커다랗게
+	for c in _title_buttons.get_children():
+		_title_buttons.remove_child(c)
+		c.queue_free()
+	var has_farm := GameState.intro_seen
+	if has_farm:
+		var cont := _title_button("이어하기", "#7cc650", "#4f9a2e")
+		cont.pressed.connect(func(): _title_start(false))
+		_title_buttons.add_child(cont)
+	var newg := _title_button("새 게임" if has_farm else "시작하기", "#ffb547" if has_farm else "#7cc650", "#d9862a" if has_farm else "#4f9a2e")
+	newg.pressed.connect(func():
+		if GameState.intro_seen:
+			_title_confirm.visible = true
+		else:
+			_title_start(true))
+	_title_buttons.add_child(newg)
+	var sett := _title_button("설정", "#6cb8e8", "#3f8cc0")
+	sett.custom_minimum_size = Vector2(340, 62)
+	sett.add_theme_font_size_override("font_size", 26)
+	sett.pressed.connect(_open_settings)
+	_title_buttons.add_child(sett)
+	_title_confirm.visible = false
+	_title.modulate.a = 1.0
+	_title.visible = true
+	# 로고는 통 튀어나오고, 버튼은 아래에서 차례로 올라와요
+	_title_logo.scale = Vector2(0.6, 0.6)
+	_title_logo.modulate.a = 0.0
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_title_logo, "scale", Vector2.ONE, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_title_logo, "modulate:a", 1.0, 0.4)
+	var i := 0
+	for b in _title_buttons.get_children():
+		b.modulate.a = 0.0
+		tw.tween_property(b, "modulate:a", 1.0, 0.35).set_delay(0.45 + i * 0.12)
+		i += 1
+
+
+func _update_title() -> void:
+	## 로고가 둥실둥실, 해달이가 신나게 (매 프레임)
+	if not _title.visible:
+		return
+	var t := Time.get_ticks_msec() * 0.001
+	_title_logo.position.y = 40 + sin(t * 1.6) * 6.0
+	if _title_otter.visible:
+		(_title_otter.texture as AtlasTexture).region.position.x = 320 * (int(t * 6.0) % 4)
+
+
+func _title_start(fresh: bool) -> void:
+	## 타이틀을 닫고 게임으로. 새 게임이면 처음 이야기(프롤로그)부터
+	if fresh:
+		Sfx.play("chime", -4.0)
+		show_intro()
+		_title.visible = false
+		return
+	var tw := create_tween()
+	tw.tween_property(_title, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(func():
+		_title.visible = false
+		_title.modulate.a = 1.0)
 
 
 # ---------- 계절 축제 ----------
@@ -1545,7 +1847,7 @@ func _maybe_show_story() -> void:
 		return
 	if _guide_done_time > 0.0:
 		return  # 안내를 막 마쳤으면 할아버지 마지막 인사를 먼저 읽게 해요
-	if _intro.visible or _tour_layer.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	if _intro.visible or _title.visible or _tour_layer.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
 			or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
 			or GameState.placing_deco != "" or GameState.placing_building != "" or _result_layer.visible or _lab_layer.visible:
@@ -2175,6 +2477,7 @@ func _build_settings_window(root: Control) -> void:
 		_settings_layer.visible = false
 		start_tour(true))
 	box.add_child(tour)
+	_settings_story_btns = [replay, tour]
 	var ver := _ink_label("해달 농장 %s" % ProjectSettings.get_setting("application/config/version", ""), 18)
 	ver.add_theme_color_override("font_color", Color("#a08a70"))
 	box.add_child(ver)
@@ -2182,7 +2485,10 @@ func _build_settings_window(root: Control) -> void:
 
 func _open_settings() -> void:
 	_refresh_settings()
+	for b in _settings_story_btns:
+		b.visible = not _title.visible  # 타이틀 화면에서는 '다시 보기'를 숨겨요
 	_settings_layer.visible = true
+	_settings_layer.move_to_front()  # 타이틀 화면 위로
 
 
 func _refresh_settings() -> void:
@@ -2849,7 +3155,7 @@ func _fill_market_chart() -> void:
 func _update_stick() -> void:
 	## 창이 열려 있으면 조이스틱을 숨기고, 안내 상자가 있으면 그 위로 올려요
 	var vp := _root.size
-	_stick.visible = not (_intro.visible or _levelup.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
+	_stick.visible = not (_intro.visible or _title.visible or _levelup.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
 			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
 			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible)
 	var bottom := vp.y - 10.0
@@ -2950,7 +3256,7 @@ func _set_guide_who(who: String) -> void:
 
 
 func _update_guide(delta: float) -> void:
-	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
+	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _title.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible
 	var step := GameState.tutorial_step()
 	# 심기·물 주기 같은 도구를 쓰거나 건물을 놓는 중에는 다른 안내를 미뤄 둬요 (다 하고 나면 떠요)
