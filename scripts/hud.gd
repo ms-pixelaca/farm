@@ -517,8 +517,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	# 화면에 맞는 배경 음악 (곡 파일이 있을 때만 바뀌어요)
-	Sfx.scene_music = "prologue" if _intro.visible else "festival" if _fest_layer.visible \
-			else "kitchen" if _kitchen_layer.visible else ""
+	Sfx.scene_music = "prologue" if _intro.visible else "festival" if _fest_layer.visible else ""
 	var d := GameState.date_info()
 	var w := GameState.current_weather()
 	if _weather_icon.get_meta("w", "") != w:
