@@ -625,7 +625,7 @@ func do_action(p: Vector2i, action: String) -> void:
 func harvest(p: Vector2i) -> void:
 	var t: Dictionary = tiles[p]
 	var crop: Dictionary = GameData.CROPS[t.crop]
-	if not try_spend(0 if researched("big_basket") else GameData.HARVEST_COST):
+	if not try_spend(harvest_cost()):
 		return
 	var cid: String = t.crop
 	var before: int = inventory.get(cid, 0)
@@ -4210,3 +4210,8 @@ func _load_book(data: Dictionary) -> void:
 	for k in data.get("book_free", {}):
 		book_free[str(k)] = true
 	book_sync(true)  # 옛 저장: 이미 거둔 작물, 만든 요리, 있는 동물, 만난 이웃을 채워요
+
+
+func harvest_cost() -> int:
+	## 수확 에너지: 큰 수확 바구니 연구 뒤엔 절반
+	return GameData.HARVEST_COST / 2 if researched("big_basket") else GameData.HARVEST_COST

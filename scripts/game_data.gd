@@ -22,9 +22,9 @@ const BASE_MAX_ENERGY := 100
 const MAX_ENERGY_PER_LEVEL := 3    # 레벨이 오를 때마다 최대치 +3 (사용자 결정 2026-11-30: 에너지가 모자라야 요리할 이유가 생겨요)
 const ENERGY_FULL_SECONDS := 3600.0 # 빈 에너지가 꽉 차는 데 약 60분 (어느 레벨이든 같아요, 사용자 결정 2026-11-30: 40분 → 60분)
 const FOOD_OVERFILL := 1.5         # 음식은 최대 에너지의 1.5배까지 채울 수 있어요 (자연 충전은 최대치까지만)
-const WATER_COST := 2              # 물 주기 (2026-11-30 사용자 결정 1 → 2)
+const WATER_COST := 4              # 물 주기 (2026-12-01 사용자 결정: 심기·물·수확 모두 4)
 const TILL_COST := 2               # [임시] 밭 갈기
-const HARVEST_COST := 2            # 수확 (2026-11-30 사용자 결정 1 → 2)
+const HARVEST_COST := 4            # 수확 (2026-12-01 사용자 결정 4, 큰 수확 바구니 연구 뒤엔 절반)
 const WATER_XP := 1
 
 # ---------- 장애물 (기획서: 잡초 1, 그루터기 3, 바위 5) ----------
@@ -35,7 +35,7 @@ const OBSTACLES := {
 }
 
 # ---------- 작물 [임시: 종류, 시간] ----------
-# plant_cost(심기 에너지)는 사용자 확정 2026-11-30: 순무1, 감자2, 호박·배추·Lv6~10 3, Lv11~15 4, Lv16~20 5
+# plant_cost(심기 에너지)는 사용자 결정 2026-12-01: 모든 작물 4 (전엔 순무1 ~ Lv16~20 5)
 # grow_seconds 는 현실 시간(초). 물을 한 번 주면 그때부터 자라요.
 # 심는 시기: "months" 가 있으면 그 달에만, 없으면 "seasons" 의 계절에만 심어요.
 # 저레벨에 빈 시기가 없게: 순무, 감자는 사계절. 호박은 4~11월, 배추는 12~3월.
@@ -43,17 +43,17 @@ const OBSTACLES := {
 const CROPS := {
 	"turnip": {
 		"name": "순무", "grow_seconds": 120.0, "seasons": ["spring", "summer", "autumn", "winter"],
-		"plant_cost": 1, "xp": 6, "unlock_level": 1,
+		"plant_cost": 4, "xp": 6, "unlock_level": 1,
 		"temp": [-5, 35], "water": "easy", "nutrient_use": 20, "sell": 8,
 	},
 	"potato": {
 		"name": "감자", "grow_seconds": 180.0, "seasons": ["spring", "summer", "autumn", "winter"],
-		"plant_cost": 2, "xp": 15, "unlock_level": 2,
+		"plant_cost": 4, "xp": 15, "unlock_level": 2,
 		"temp": [-5, 35], "water": "easy2", "nutrient_use": 30, "sell": 20,
 	},
 	"pumpkin": {
 		"name": "호박", "grow_seconds": 900.0, "months": [4, 5, 6, 7, 8, 9, 10, 11],
-		"plant_cost": 3, "xp": 80, "unlock_level": 3,
+		"plant_cost": 4, "xp": 80, "unlock_level": 3,
 		"temp": [8, 35], "water": "dryish", "nutrient_use": 40, "sell": 105,
 	},
 	# 2026-12-01 사용자 결정: 감자(자주 거두면 분당 코인 6.7, 경험치 5)보다 Lv3 작물이 더 이득이게 호박·배추를 올리고,
@@ -61,23 +61,23 @@ const CROPS := {
 	# 배추: 호박과 짝이에요. 호박이 안 되는 12~3월에 심어요
 	"cabbage": {
 		"name": "배추", "grow_seconds": 900.0, "months": [12, 1, 2, 3],
-		"plant_cost": 3, "xp": 80, "unlock_level": 3,
+		"plant_cost": 4, "xp": 80, "unlock_level": 3,
 		"temp": [-5, 22], "water": "wetish_ok", "nutrient_use": 40, "sell": 105,
 	},
 	# Lv6~10 작물: 오래 자라는 대신 경험치와 코인을 많이 줘요. 심어 두고 딴 일을 하다 와도 돼요
 	"corn": {
 		"name": "옥수수", "grow_seconds": 1200.0, "months": [6, 7, 8],
-		"plant_cost": 3, "xp": 105, "unlock_level": 6,
+		"plant_cost": 4, "xp": 105, "unlock_level": 6,
 		"temp": [15, 33], "water": "normal_weak", "nutrient_use": 30, "sell": 140,
 	},
 	"strawberry": {
 		"name": "딸기", "grow_seconds": 1500.0, "months": [11, 12, 1, 2, 3, 4, 5],
-		"plant_cost": 3, "xp": 135, "unlock_level": 7,
+		"plant_cost": 4, "xp": 135, "unlock_level": 7,
 		"temp": [-8, 25], "water": "wetish", "nutrient_use": 30, "sell": 180,
 	},
 	"watermelon": {
 		"name": "수박", "grow_seconds": 1800.0, "months": [5, 6, 7],
-		"plant_cost": 3, "xp": 165, "unlock_level": 8,
+		"plant_cost": 4, "xp": 165, "unlock_level": 8,
 		"temp": [20, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 220,
 	},
 	# Lv11~20 작물 [임시]: 40분~1시간. 15부터는 레벨이 천천히 올라요
@@ -92,24 +92,24 @@ const CROPS := {
 	"rice": {"name": "벼", "grow_seconds": 2700.0, "months": [7, 8, 9],
 		"plant_cost": 4, "xp": 275, "unlock_level": 15, "temp": [18, 35], "water": "paddy", "nutrient_use": 45, "sell": 355},
 	"blueberry": {"name": "블루베리", "grow_seconds": 3000.0, "months": [5, 6, 7],
-		"plant_cost": 5, "xp": 310, "unlock_level": 16, "temp": [5, 30], "water": "wetish", "nutrient_use": 45, "sell": 400},
+		"plant_cost": 4, "xp": 310, "unlock_level": 16, "temp": [5, 30], "water": "wetish", "nutrient_use": 45, "sell": 400},
 	"melon": {"name": "멜론", "grow_seconds": 3300.0, "months": [6, 7],
-		"plant_cost": 5, "xp": 345, "unlock_level": 17, "temp": [20, 35], "water": "dry_vweak", "nutrient_use": 50, "sell": 445},
+		"plant_cost": 4, "xp": 345, "unlock_level": 17, "temp": [20, 35], "water": "dry_vweak", "nutrient_use": 50, "sell": 445},
 	"sunflower": {"name": "해바라기", "grow_seconds": 3300.0, "months": [6, 7, 8],
-		"plant_cost": 5, "xp": 350, "unlock_level": 18, "temp": [15, 35], "water": "dry_ok", "nutrient_use": 50, "sell": 450},
+		"plant_cost": 4, "xp": 350, "unlock_level": 18, "temp": [15, 35], "water": "dry_ok", "nutrient_use": 50, "sell": 450},
 	"grape": {"name": "포도", "grow_seconds": 3600.0, "months": [8, 9],
-		"plant_cost": 5, "xp": 390, "unlock_level": 19, "temp": [15, 32], "water": "dry_weak", "nutrient_use": 50, "sell": 500},
+		"plant_cost": 4, "xp": 390, "unlock_level": 19, "temp": [15, 32], "water": "dry_weak", "nutrient_use": 50, "sell": 500},
 	"peach": {"name": "복숭아", "grow_seconds": 3600.0, "months": [6, 7, 8],
-		"plant_cost": 5, "xp": 395, "unlock_level": 20, "temp": [10, 32], "water": "dryish_vweak", "nutrient_use": 50, "sell": 505},
+		"plant_cost": 4, "xp": 395, "unlock_level": 20, "temp": [10, 32], "water": "dryish_vweak", "nutrient_use": 50, "sell": 505},
 	# 자기 전에 심는 작물 (사용자 요청 2026-12-01): 6~8시간. 1년(6시간)이 넘게 자라니 사계절 아무 때나 심고,
 	# 온도는 넓게 받아요. long: 봇과 안내가 "오래 자리를 비울 때" 작물로 알아봐요. 값은 [임시]
 	"wasabi": {"name": "와사비", "grow_seconds": 21600.0, "seasons": ["spring", "summer", "autumn", "winter"], "long": true,
 		"plant_cost": 4, "xp": 1100, "unlock_level": 10, "temp": [-10, 40], "water": "easy", "nutrient_use": 50, "sell": 1500},
 	"asparagus": {"name": "아스파라거스", "grow_seconds": 25200.0, "seasons": ["spring", "summer", "autumn", "winter"], "long": true,
-		"plant_cost": 5, "xp": 1500, "unlock_level": 15, "temp": [-10, 40], "water": "easy", "nutrient_use": 50, "sell": 2100},
+		"plant_cost": 4, "xp": 1500, "unlock_level": 15, "temp": [-10, 40], "water": "easy", "nutrient_use": 50, "sell": 2100},
 	# 인삼: 원래 Lv10 30분 작물이었는데 사용자 요청으로 Lv20 의 8시간 작물로 바꿨어요
 	"ginseng": {"name": "인삼", "grow_seconds": 28800.0, "seasons": ["spring", "summer", "autumn", "winter"], "long": true,
-		"plant_cost": 5, "xp": 2000, "unlock_level": 20, "temp": [-10, 40], "water": "easy", "nutrient_use": 50, "sell": 3000},
+		"plant_cost": 4, "xp": 2000, "unlock_level": 20, "temp": [-10, 40], "water": "easy", "nutrient_use": 50, "sell": 3000},
 }
 const CROP_ORDER := ["turnip", "potato", "pumpkin", "cabbage", "corn", "strawberry", "watermelon",
 		"tomato", "carrot", "sweet_potato", "pepper", "rice", "blueberry", "melon", "sunflower", "grape", "peach",
@@ -369,7 +369,7 @@ const RESEARCH := [
 	{"id": "rich_fertilizer", "cat": "farm", "level": 9, "cost": 380, "seconds": 240.0, "name": "좋은 비료", "desc": "비료 효과 +50 → +80"},
 	{"id": "auto_feeder", "cat": "animal", "level": 10, "cost": 500, "seconds": 300.0, "name": "자동 먹이통", "desc": "동물 먹이 주기에 에너지가 안 들어요"},
 	{"id": "fry", "cat": "cook", "level": 11, "cost": 800, "seconds": 300.0, "name": "볶기", "desc": "센 불에 볶아 볶음 요리를 만들어요", "skill": "fry"},
-	{"id": "big_basket", "cat": "farm", "level": 12, "cost": 1000, "seconds": 300.0, "name": "큰 수확 바구니", "desc": "수확에 에너지가 안 들어요"},
+	{"id": "big_basket", "cat": "farm", "level": 12, "cost": 1000, "seconds": 300.0, "name": "큰 수확 바구니", "desc": "수확 에너지가 절반으로 줄어요"},
 	{"id": "big_homes", "cat": "animal", "level": 13, "cost": 1200, "seconds": 360.0, "name": "넓은 닭장과 축사", "desc": "닭장·축사 넓히기를 열어요 (상점에서 코인으로 지어요)"},
 	{"id": "sprinkler2", "cat": "farm", "level": 14, "cost": 1400, "seconds": 420.0, "name": "고급 스프링클러", "desc": "둘레 24칸에 물을 주는 큰 스프링클러"},
 	{"id": "ferment", "cat": "cook", "level": 15, "cost": 1600, "seconds": 480.0, "name": "발효", "desc": "요거트와 고추장을 담가요", "skill": "ferment"},
@@ -423,7 +423,7 @@ const RESEARCH_TALK := {  # 요리가 아닌 연구를 마쳤을 때 장면 (부
 		["owl", "상점의 '꾸미기 물건'에서 스프링클러를 사서 밭 사이 풀밭에 놓게. 둘레 여덟 칸에 물을 뿌린다네, 부엉."]],
 	"rich_fertilizer": [["owl", "낙엽과 조개껍데기를 섞었더니 아주 좋은 비료가 됐네."]],
 	"auto_feeder": [["owl", "먹이통을 달아 주었네. 이제 동물 먹이 주기가 훨씬 수월할 걸세."]],
-	"big_basket": [["owl", "큰 바구니를 짜 주었네. 이제 수확해도 지치지 않을 걸세, 부엉."]],
+	"big_basket": [["owl", "큰 바구니를 짜 주었네. 이제 수확해도 덜 지칠 걸세, 부엉."]],
 	"big_homes": [["owl", "닭장과 축사를 넓히는 법을 알아냈네. 상점 '건물'에서 코인으로 넓혀 보게."]],
 	"sprinkler2": [["owl", "고급 스프링클러일세. 훨씬 멀리까지 물을 뿌린다네."]],
 	"greenhouse": [["owl", "비닐을 씌우는 비법일세. 춥든 덥든 작물이 늘 알맞은 온도에서 자라니 품질이 좋아질 거야."]],

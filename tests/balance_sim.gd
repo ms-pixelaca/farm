@@ -76,7 +76,7 @@ func do_round(active: bool) -> void:
 	var fl := fields()
 	for p in fl:
 		var tile: Dictionary = gs.tiles[p]
-		if gs.is_ready(tile) and act(GameData.HARVEST_COST):
+		if gs.is_ready(tile) and act(gs.harvest_cost()):
 			gs.harvest(p)
 	# 소가 있으면 굳은 밭을 소가 갈아요 (해달이 다른 일 하는 동안)
 	gs.ox_catch_up()

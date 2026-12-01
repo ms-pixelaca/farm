@@ -499,7 +499,7 @@ func crop_to_plant() -> String:
 func harvest_all() -> void:
 	for p in fields():
 		var tile: Dictionary = gs.tiles[p]
-		if gs.is_ready(tile) and act(0 if gs.researched("big_basket") else GameData.HARVEST_COST):
+		if gs.is_ready(tile) and act(gs.harvest_cost()):
 			gs.harvest(p)
 
 
