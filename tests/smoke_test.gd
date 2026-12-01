@@ -540,6 +540,8 @@ func _ready() -> void:
 	gs.add_xp(gs.GameData.LEVEL_XP[gs.GameData.OX_LEVEL - 1])
 	check(not gs.has_ox(), "Lv5 가 돼도 연구 전에는 소가 안 와요")
 	gs.coins = 1000
+	check(gs.can_research("ox") != "", "소 쟁기질은 튼튼한 괭이를 먼저 배워야 해요 (갈래 나무)")
+	gs.research_done["sturdy_hoe"] = true
 	check(gs.has_building("lab") and gs.start_research("ox") and gs.research_now.id == "ox", "연구소에서 소 쟁기질 연구 시작")
 	check(not gs.start_research("bake"), "연구는 한 번에 하나")
 	gs._advance(130.0)

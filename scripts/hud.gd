@@ -53,6 +53,10 @@ var _result_box: VBoxContainer
 var _lab_layer: Control      # 연구소 창
 var _lab_box: VBoxContainer
 var _lab_cook_tab := false   # 연구소 탭: false 농사, true 요리
+var _lab_sel := ""           # 연구소 나무에서 고른 연구
+var _lab_pan := {}           # 탭별 나무 위치 (끌어서 옮긴 곳 기억)
+var _lab_canvas: Control     # 나무 판 (끌면 움직여요)
+var _lab_drag := {}          # 끄는 중 {from, moved}
 var _story_skill := ""        # 지금 보여 주는 장면이 요리 기술 장면이면 그 기술
 var _market_layer: Control
 # 공판장 창 (팔기 / 시세보기 탭)
@@ -3934,6 +3938,8 @@ func _open_lab() -> void:
 		_lab_cook_tab = _lab_is_cook(GameState.research_info(rn_id))
 	elif _lab_ready_count(_lab_cook_tab) == 0 and _lab_ready_count(not _lab_cook_tab) > 0:
 		_lab_cook_tab = not _lab_cook_tab
+	_lab_sel = ""   # 열 때마다 지금 할 만한 연구를 골라 가운데에 보여 줘요
+	_lab_pan = {}
 	_fill_lab()
 	_lab_layer.visible = true
 
@@ -3944,59 +3950,127 @@ func _lab_is_cook(r: Dictionary) -> bool:
 
 
 func _lab_ready_count(cook: bool) -> int:
-	## 그 탭에서 지금 연구할 수 있는데 아직 안 한 연구 수 (탭 위 숫자)
+	## 그 탭에서 지금 연구할 수 있는데 아직 안 한 연구 수 (탭 위 숫자). 앞 연구를 안 배웠으면 안 세요
 	var n := 0
 	for r in GameData.RESEARCH:
-		if _lab_is_cook(r) == cook and not GameState.researched(r.id) and GameState.level >= int(r.level) \
-				and GameState.research_now.id != r.id:
+		if _lab_is_cook(r) == cook and GameState.research_open(r.id) and GameState.research_now.id != r.id:
 			n += 1
 	return n
 
 
 func _set_lab_tab(cook: bool) -> void:
+	if cook != _lab_cook_tab:
+		_lab_sel = ""
 	_lab_cook_tab = cook
 	_fill_lab()
 
 
 func _lab_sig() -> String:
-	return "%s|%d|%s|%s|%d|%d" % [_lab_cook_tab, GameState.level, str(GameState.research_done), GameState.research_now.id,
-			int(ceil(GameState.research_now.left)), GameState.coins / 50]
+	return "%s|%d|%s|%s|%d|%d|%s" % [_lab_cook_tab, GameState.level, str(GameState.research_done), GameState.research_now.id,
+			int(ceil(GameState.research_now.left)), GameState.coins / 50, _lab_sel]
+
+
+# 갈래 나무 크기 (UI 단위)
+const LAB_COL_W := 160.0
+const LAB_ROW_H := 150.0
+const LAB_BAND := 20.0      # 뿌리(굽기)와 갈래 사이 조금 더 띄워요
+const LAB_CIRCLE := 84.0
+const LAB_VIEW := Vector2(680, 330)
+
+
+func _lab_tab_ids() -> Array:
+	var ids := []
+	for r in GameData.RESEARCH:
+		if _lab_is_cook(r) == _lab_cook_tab and GameData.RESEARCH_POS.has(r.id):
+			ids.append(r.id)
+	return ids
+
+
+func _lab_band_row() -> int:
+	## 갈래 이름 띠가 들어가는 줄: 요리는 굽기(뿌리) 아래, 농사는 맨 위
+	return 1 if _lab_cook_tab else 0
+
+
+func _lab_node_center(id: String) -> Vector2:
+	var pos: Array = GameData.RESEARCH_POS[id]
+	var row: int = pos[1]
+	var y := 12.0 + row * LAB_ROW_H + (LAB_BAND if row >= _lab_band_row() else 0.0) + LAB_CIRCLE * 0.5
+	return Vector2(20.0 + pos[0] * LAB_COL_W + LAB_COL_W * 0.5, y)
+
+
+func _lab_canvas_size(ids: Array) -> Vector2:
+	var cols := 0
+	var rows := 0
+	for id in ids:
+		cols = maxi(cols, GameData.RESEARCH_POS[id][0] + 1)
+		rows = maxi(rows, GameData.RESEARCH_POS[id][1] + 1)
+	return Vector2(40.0 + cols * LAB_COL_W, 12.0 + rows * LAB_ROW_H + LAB_BAND + 10.0)
+
+
+func _lab_state(id: String) -> String:
+	## done 배움, now 연구 중, open 지금 연구 가능, level 레벨 모자람, need 앞 연구 필요
+	if GameState.researched(id):
+		return "done"
+	if GameState.research_now.id == id:
+		return "now"
+	if GameState.level < int(GameState.research_info(id).level):
+		return "level"
+	if GameState.research_missing(id) != "":
+		return "need"
+	return "open"
+
+
+func _lab_branch_color(id: String) -> Color:
+	## 갈래에 이름이나 분류는 안 붙여요 (사용자 2026-12-01). 뿌리와 끝(요리 명인)만 금색
+	if id in ["grill", "master_chef"]:
+		return Color("#f2b33d")
+	return Color("#7cc650")
+
+
+func _lab_pick_default(ids: Array) -> String:
+	## 처음 고를 연구: 연구 중 > 지금 할 수 있는 것 (레벨 낮은 순) > 다음에 열릴 것 > 첫 칸
+	if GameState.research_now.id in ids:
+		return GameState.research_now.id
+	for st in ["open", "need", "level"]:
+		for id in ids:
+			if _lab_state(id) == st:
+				return id
+	return ids[0] if not ids.is_empty() else ""
 
 
 func _fill_lab() -> void:
-	_lab_layer.set_meta("sig", _lab_sig())
 	for c in _lab_box.get_children():
 		c.queue_free()
+	var ids := _lab_tab_ids()
+	if _lab_sel == "" or not _lab_sel in ids:
+		_lab_sel = _lab_pick_default(ids)
+	_lab_layer.set_meta("sig", _lab_sig())
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 14)
+	top.add_theme_constant_override("separation", 12)
 	_lab_box.add_child(top)
 	var face := TextureRect.new()
 	face.texture = _story_face_texture("owl")
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	face.custom_minimum_size = Vector2(96, 96)
+	face.custom_minimum_size = Vector2(64, 64)
 	top.add_child(face)
-	var col := VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(col)
 	var rn: Dictionary = GameState.research_now
-	var talk := "부엉, 어서 오게. 레벨이 오를 때마다 새로 연구할 것이 생긴다네. 한 번에 하나씩만 할 수 있지."
+	var talk := "부엉, 어서 오게. 앞 연구를 배우면 다음 연구가 열린다네. 한 번에 하나씩만 할 수 있지."
 	if rn.id != "":
 		var left := int(ceil(rn.left))
 		talk = "지금 '%s' 연구 중일세. %d분 %02d초 남았네. 앱을 꺼 둬도 연구는 계속된다네, 부엉." % [GameState.research_info(rn.id).name, left / 60, left % 60]
-	var tl := _ink_label(talk, 20)
+	var tl := _ink_label(talk, 18)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(tl)
-	var owl_row := HBoxContainer.new()
-	owl_row.add_theme_constant_override("separation", 14)
-	col.add_child(owl_row)
-	owl_row.add_child(_ink_label("코인 %d" % GameState.coins, 18))
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	top.add_child(tl)
 	var owl_b := _shop_button("박사님과 이야기")
-	owl_b.custom_minimum_size.x = 200
+	owl_b.custom_minimum_size = Vector2(190, 52)
+	owl_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	owl_b.pressed.connect(func():
 		_lab_layer.visible = false
 		open_npc("owl"))
-	owl_row.add_child(owl_b)
+	top.add_child(owl_b)
 	# 농사 / 요리 탭 (공판장 탭과 같은 모양)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
@@ -4005,7 +4079,7 @@ func _fill_lab() -> void:
 		var n := _lab_ready_count(cook)
 		var label: String = ("요리" if cook else "농사") + (" (%d)" % n if n > 0 else "")
 		var tb := _shop_button(label)
-		tb.custom_minimum_size.x = 160
+		tb.custom_minimum_size.x = 150
 		var sel: bool = cook == _lab_cook_tab
 		var st := _round_style(Color("#7cc650") if sel else Color("#c8b89a"), Color.WHITE, 3, 26)
 		tb.add_theme_stylebox_override("normal", st)
@@ -4014,67 +4088,275 @@ func _fill_lab() -> void:
 		tb.pressed.connect(func(): _set_lab_tab(c))
 		tabs.add_child(tb)
 	var busy_other: bool = rn.id != "" and _lab_is_cook(GameState.research_info(rn.id)) != _lab_cook_tab
-	var tab_hint := "  밭, 물, 동물, 해달 체력" if not _lab_cook_tab else "  굽기, 끓이기 같은 요리 기술"
+	var tab_hint := "  끌어서 나무를 움직여요"
 	if busy_other:
 		tab_hint = "  '%s' 탭에서 연구 중이에요" % ("요리" if not _lab_cook_tab else "농사")
 	var th := _ink_label(tab_hint, 18)
 	th.modulate.a = 0.6
+	th.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_child(th)
-	var sc := ScrollContainer.new()
-	sc.custom_minimum_size.y = 360
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_lab_box.add_child(sc)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 6)
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(list)
-	# 지금 할 수 있는 연구가 먼저, 그다음 곧 열릴 연구, 배운 연구는 맨 아래
-	var order := []
-	for r in GameData.RESEARCH:
-		if _lab_is_cook(r) != _lab_cook_tab:
-			continue  # 다른 탭 연구
-		if int(r.level) > GameState.level + 2:
-			continue  # 너무 먼 연구는 숨겨요 (2레벨 뒤까지만)
-		var rank := 0 if rn.id == r.id else (1 if not GameState.researched(r.id) and GameState.level >= int(r.level) else (2 if not GameState.researched(r.id) else 3))
-		order.append([rank, order.size(), r])
-	order.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
-	for item in order:
-		var r: Dictionary = item[2]
-		var done := GameState.researched(r.id)
-		var now: bool = rn.id == r.id
-		var row := PanelContainer.new()
-		var bg := Color("#dff0d0") if done else (Color("#ffe7a8") if now else Color("#f3ead6"))
-		var sb := _round_style(bg, Color(0, 0, 0, 0), 0, 14)
-		sb.set_content_margin_all(8)
-		row.add_theme_stylebox_override("panel", sb)
-		list.add_child(row)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 12)
-		row.add_child(h)
-		var left_col := VBoxContainer.new()
-		left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(left_col)
-		# 탭 이름과 같은 분류는 [ ] 를 빼고, 동물, 생활만 붙여요
-		var tag: String = "" if r.cat in ["cook", "farm"] else "[%s] " % GameData.RESEARCH_CAT_NAMES[r.cat]
-		left_col.add_child(_ink_label(tag + r.name, 22))
-		var info: String = r.desc
-		if not done and not now:
-			info += " · %d 코인 · %s" % [r.cost, ("%d분" % int(ceil(r.seconds / 60.0))) if r.seconds > 0 else "바로"]
-		left_col.add_child(_ink_label(info, 17))
-		if done:
-			h.add_child(_ink_label("배웠어요 ✓", 20))
-		elif now:
-			var left := int(ceil(rn.left))
-			h.add_child(_ink_label("연구 중 %d:%02d" % [left / 60, left % 60], 20))
-		elif GameState.level < int(r.level):
-			h.add_child(_ink_label("Lv.%d" % r.level, 20))
-		else:
-			var b := _shop_button("연구하기")
-			b.custom_minimum_size.x = 130
-			b.modulate.a = 1.0 if GameState.can_research(r.id) == "" else 0.5
-			var rid: String = r.id
-			b.pressed.connect(func(): GameState.start_research(rid))
-			h.add_child(b)
+	tabs.add_child(_ink_label("코인 %d" % GameState.coins, 20))
+	# 왼쪽 갈래 나무 + 오른쪽 고른 연구 설명
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	_lab_box.add_child(body)
+	body.add_child(_lab_tree_view(ids))
+	body.add_child(_lab_detail(_lab_sel))
+
+
+func _lab_tree_view(ids: Array) -> Control:
+	## 끌어서 움직이는 나무 판 (폰에서도 PC 에서도 똑같이 끌려요)
+	var view := Panel.new()
+	view.custom_minimum_size = LAB_VIEW
+	view.clip_contents = true
+	var vsb := _round_style(Color("#f3ead6"), Color("#d9c7a3"), 3, 20)
+	view.add_theme_stylebox_override("panel", vsb)
+	var canvas := Control.new()
+	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var csize := _lab_canvas_size(ids)
+	canvas.size = csize
+	view.add_child(canvas)
+	_lab_canvas = canvas
+	# 칸 수가 적으면 가운데로
+	var min_off := Vector2(minf(0.0, LAB_VIEW.x - csize.x), minf(0.0, LAB_VIEW.y - csize.y))
+	var max_off := Vector2(maxf(0.0, (LAB_VIEW.x - csize.x) * 0.5), 0.0)
+	view.set_meta("min", min_off)
+	view.set_meta("max", max_off)
+	var key := "cook" if _lab_cook_tab else "farm"
+	if not _lab_pan.has(key):
+		# 처음 열면 고른 연구가 보이게
+		var cpos := _lab_node_center(_lab_sel) if _lab_sel != "" else Vector2.ZERO
+		# 가로는 가운데, 세로는 맨 위부터 (고른 연구가 아래에 있으면 그게 보이게)
+		_lab_pan[key] = Vector2(LAB_VIEW.x * 0.5 - cpos.x, minf(0.0, LAB_VIEW.y - (cpos.y + LAB_CIRCLE * 0.5 + 60.0)))
+	canvas.position = (_lab_pan[key] as Vector2).clamp(min_off, max_off)
+	_lab_pan[key] = canvas.position
+	# 이음선 (뒤에)
+	for id in ids:
+		for need in GameData.RESEARCH_NEEDS.get(id, []):
+			if not GameData.RESEARCH_POS.has(need) or not need in ids:
+				continue
+			var a := _lab_node_center(need) + Vector2(0, LAB_CIRCLE * 0.5 + 50.0)  # 이름 글씨 밑에서 시작
+			var b := _lab_node_center(id) - Vector2(0, LAB_CIRCLE * 0.5)
+			var mid_y := a.y + 8.0 if a.x != b.x else (a.y + b.y) * 0.5
+			var both_done: bool = GameState.researched(need) and GameState.researched(id)
+			var lit: bool = GameState.researched(need)
+			for pass_i in 2:
+				var ln := Line2D.new()
+				ln.points = PackedVector2Array([a, Vector2(a.x, mid_y), Vector2(b.x, mid_y), b]) if a.x != b.x else PackedVector2Array([a, b])
+				ln.width = 14.0 if pass_i == 0 else 8.0
+				ln.joint_mode = Line2D.LINE_JOINT_ROUND
+				ln.begin_cap_mode = Line2D.LINE_CAP_ROUND
+				ln.end_cap_mode = Line2D.LINE_CAP_ROUND
+				if pass_i == 0:
+					ln.default_color = Color.WHITE
+				elif both_done:
+					ln.default_color = _lab_branch_color(id)
+				elif lit:
+					ln.default_color = _lab_branch_color(id).lerp(Color("#d9c7a3"), 0.55)
+				else:
+					ln.default_color = Color("#cdbb98")
+				canvas.add_child(ln)
+	# 연구 동그라미
+	for id in ids:
+		canvas.add_child(_lab_node(id))
+	view.gui_input.connect(func(e): _lab_view_input(view, e, key))
+	return view
+
+
+func _lab_node(id: String) -> Control:
+	var r := GameState.research_info(id)
+	var st := _lab_state(id)
+	var col := _lab_branch_color(id)
+	var c := _lab_node_center(id)
+	var node := Control.new()
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.size = Vector2(LAB_COL_W, LAB_CIRCLE + 56)
+	node.position = c - Vector2(LAB_COL_W * 0.5, LAB_CIRCLE * 0.5)
+	var ring := Panel.new()
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := Color.WHITE if st in ["done", "now", "open"] else Color("#e6dccb")
+	var border := col if st in ["done", "now", "open"] else Color("#b9a98a")
+	var rsb := _round_style(bg, border, 7, int(LAB_CIRCLE * 0.5))
+	if id == _lab_sel:
+		rsb.shadow_color = Color("#ffcf3a")
+		rsb.shadow_size = 10
+	ring.add_theme_stylebox_override("panel", rsb)
+	ring.size = Vector2(LAB_CIRCLE, LAB_CIRCLE)
+	ring.position = Vector2((LAB_COL_W - LAB_CIRCLE) * 0.5, 0)
+	node.add_child(ring)
+	var ic := TextureRect.new()
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.texture = load("res://assets/art/%s.png" % GameData.RESEARCH_ICONS.get(id, "icon_level"))
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.size = Vector2(LAB_CIRCLE - 22, LAB_CIRCLE - 22)
+	ic.position = Vector2(11, 11)
+	if id == "golden_hoe":
+		ic.modulate = Color(1.25, 1.05, 0.35)
+	if st in ["level", "need"]:
+		ic.modulate = Color(0.55, 0.55, 0.55, 0.65)
+	ring.add_child(ic)
+	# 오른쪽 아래 작은 뱃지: 배움 ✓ / 연구 중 / 할 수 있음 !
+	var badge_txt: String = {"done": "✓", "now": "…", "open": "!"}.get(st, "")
+	if badge_txt != "":
+		var bd := Label.new()
+		bd.text = badge_txt
+		bd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		bd.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		bd.add_theme_font_size_override("font_size", 20)
+		var bsb := _round_style({"done": Color("#7cc650"), "now": Color("#f2b33d"), "open": Color("#f0663f")}[st], Color.WHITE, 3, 15)
+		bd.add_theme_stylebox_override("normal", bsb)
+		bd.size = Vector2(30, 30)
+		bd.position = Vector2(LAB_CIRCLE - 26, LAB_CIRCLE - 28)
+		ring.add_child(bd)
+	var nl := _ink_label(r.name, 18)
+	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nl.size = Vector2(LAB_COL_W, 24)
+	nl.position = Vector2(0, LAB_CIRCLE + 2)
+	nl.clip_text = true
+	node.add_child(nl)
+	var sub := ""
+	match st:
+		"done": sub = "배웠어요"
+		"now":
+			var left := int(ceil(GameState.research_now.left))
+			sub = "연구 중 %d:%02d" % [left / 60, left % 60]
+		"level": sub = "Lv.%d" % r.level
+		"need": sub = "Lv.%d · 앞 연구 먼저" % r.level if GameState.level < int(r.level) else "앞 연구 먼저"
+		"open": sub = "%d 코인" % GameState.research_cost(id) if GameState.research_cost(id) > 0 else "바로"
+	var sl := _ink_label(sub, 15)
+	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sl.size = Vector2(LAB_COL_W, 20)
+	sl.position = Vector2(0, LAB_CIRCLE + 26)
+	sl.modulate.a = 0.7
+	node.add_child(sl)
+	return node
+
+
+func _lab_view_input(view: Control, e: InputEvent, key: String) -> void:
+	## 끌면 나무가 움직이고, 살짝 누르면 그 연구를 골라요
+	if _lab_canvas == null:
+		return
+	if e is InputEventMouseButton:
+		var mb := e as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if mb.pressed:
+				_lab_pan_by(view, Vector2(0, 60 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -60), key)
+			return
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			_lab_drag = {"from": mb.position, "moved": false}
+		elif not _lab_drag.is_empty():
+			if not _lab_drag.moved:
+				_lab_tap(mb.position - _lab_canvas.position)
+			_lab_drag = {}
+	elif e is InputEventMouseMotion and not _lab_drag.is_empty():
+		var mm := e as InputEventMouseMotion
+		if not _lab_drag.moved and mm.position.distance_to(_lab_drag.from) < 10.0:
+			return
+		_lab_drag.moved = true
+		_lab_pan_by(view, mm.relative, key)
+
+
+func _lab_pan_by(view: Control, d: Vector2, key: String) -> void:
+	var p: Vector2 = (_lab_canvas.position + d).clamp(view.get_meta("min"), view.get_meta("max"))
+	_lab_canvas.position = p
+	_lab_pan[key] = p
+
+
+func _lab_tap(at: Vector2) -> void:
+	for id in _lab_tab_ids():
+		var c := _lab_node_center(id)
+		if Rect2(c - Vector2(LAB_COL_W * 0.45, LAB_CIRCLE * 0.5 + 6), Vector2(LAB_COL_W * 0.9, LAB_CIRCLE + 56)).has_point(at):
+			if id != _lab_sel:
+				Sfx.play("click")
+				_lab_sel = id
+				_fill_lab()
+			return
+
+
+func _lab_detail(id: String) -> Control:
+	## 오른쪽: 고른 연구 설명과 '연구하기'
+	var panel := PanelContainer.new()
+	var psb := _round_style(Color.WHITE, Color("#d9c7a3"), 3, 20)
+	psb.set_content_margin_all(12)
+	panel.add_theme_stylebox_override("panel", psb)
+	panel.custom_minimum_size = Vector2(250, LAB_VIEW.y)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	panel.add_child(v)
+	if id == "":
+		return panel
+	var r := GameState.research_info(id)
+	var st := _lab_state(id)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	v.add_child(head)
+	var ic := TextureRect.new()
+	ic.texture = load("res://assets/art/%s.png" % GameData.RESEARCH_ICONS.get(id, "icon_level"))
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.custom_minimum_size = Vector2(56, 56)
+	if id == "golden_hoe":
+		ic.modulate = Color(1.25, 1.05, 0.35)
+	head.add_child(ic)
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 0)
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(hv)
+	var nl := _ink_label(r.name, 24)
+	nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hv.add_child(nl)
+	if r.cat in ["animal", "life"]:
+		hv.add_child(_ink_label(GameData.RESEARCH_CAT_NAMES[r.cat], 15))
+	var dl := _ink_label(r.desc, 18)
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dl.custom_minimum_size.x = 220
+	v.add_child(dl)
+	var needs: Array = GameData.RESEARCH_NEEDS.get(id, [])
+	if not needs.is_empty():
+		var parts := []
+		for nd in needs:
+			parts.append(GameState.research_info(nd).name + (" ✓" if GameState.researched(nd) else ""))
+		var nl2 := _ink_label("먼저 배울 것: " + ", ".join(parts), 16)
+		nl2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nl2.custom_minimum_size.x = 220
+		nl2.modulate.a = 0.8
+		v.add_child(nl2)
+	if st != "done" and st != "now":
+		var cost := GameState.research_cost(id)
+		var info := "Lv.%d · %s · %s" % [r.level, ("%d 코인" % cost) if cost > 0 else "무료",
+				("%d분" % int(ceil(r.seconds / 60.0))) if r.seconds > 0 else "바로"]
+		var il := _ink_label(info, 17)
+		il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		il.custom_minimum_size.x = 220
+		v.add_child(il)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(spacer)
+	match st:
+		"done":
+			v.add_child(_ink_label("배웠어요 ✓", 22))
+		"now":
+			var left := int(ceil(GameState.research_now.left))
+			v.add_child(_ink_label("연구 중 %d:%02d" % [left / 60, left % 60], 22))
+		_:
+			var why := GameState.can_research(id)
+			if st != "open":
+				var wl := _ink_label(why, 16)
+				wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				wl.custom_minimum_size.x = 220
+				wl.add_theme_color_override("font_color", Color("#c0392b"))
+				v.add_child(wl)
+			else:
+				var b := _shop_button("연구하기")
+				b.custom_minimum_size = Vector2(200, 56)
+				b.modulate.a = 1.0 if why == "" else 0.5
+				b.pressed.connect(func(): GameState.start_research(id))
+				v.add_child(b)
+	return panel
 
 
 # ---------- 마음대로 요리 ----------

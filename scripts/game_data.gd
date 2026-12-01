@@ -366,6 +366,38 @@ const RESEARCH := [
 	{"id": "master_chef", "cat": "cook", "level": 20, "cost": 2000, "seconds": 900.0, "name": "요리 명인", "desc": "모든 요리 에너지 +25%"},
 ]
 const RESEARCH_CAT_NAMES := {"cook": "요리", "farm": "농사", "animal": "동물", "life": "생활"}
+# 연구 갈래 나무 (사용자 요청 2026-12-01): 탭마다 갈래로 나뉘고 (갈래 이름은 안 붙여요), 앞 연구를 배워야 다음 연구가 열려요.
+# 레벨, 비용, 시간은 위 RESEARCH 그대로. 이미 배운 연구는 앞 연구를 안 배웠어도 그대로 남아요.
+const RESEARCH_NEEDS := {
+	# 요리: 굽기에서 세 갈래, 요리 명인에서 다시 만나요
+	"bake": ["grill"], "fry": ["bake"],
+	"boil": ["grill"], "steam": ["boil"],
+	"mix": ["grill"], "ferment": ["mix"],
+	"master_chef": ["fry", "steam", "ferment"],
+	# 농사: 네 갈래
+	"ox": ["sturdy_hoe"], "golden_hoe": ["ox"],
+	"sprinkler": ["wide_cannon"], "sprinkler2": ["sprinkler"],
+	"big_basket": ["rich_fertilizer"], "greenhouse": ["big_basket"], "lucky_harvest": ["greenhouse"],
+	"big_homes": ["auto_feeder"], "otter_stamina": ["big_homes"],
+}
+# 나무에서 자리: [칸(왼쪽부터), 줄(위부터)]
+const RESEARCH_POS := {
+	"grill": [1, 0], "bake": [0, 1], "fry": [0, 2], "boil": [1, 1], "steam": [1, 2], "mix": [2, 1], "ferment": [2, 2],
+	"master_chef": [1, 3],
+	"sturdy_hoe": [0, 0], "ox": [0, 1], "golden_hoe": [0, 2],
+	"wide_cannon": [1, 0], "sprinkler": [1, 1], "sprinkler2": [1, 2],
+	"rich_fertilizer": [2, 0], "big_basket": [2, 1], "greenhouse": [2, 2], "lucky_harvest": [2, 3],
+	"auto_feeder": [3, 0], "big_homes": [3, 1], "otter_stamina": [3, 2],
+}
+# 동그라미 안 그림 [임시]: 연구마다 따로 그리기 전까지 있는 그림을 빌려 써요
+const RESEARCH_ICONS := {
+	"grill": "dish_grill", "bake": "dish_bake", "fry": "dish_fry", "boil": "dish_boil", "steam": "dish_steam",
+	"mix": "dish_mix", "ferment": "dish_ferment", "master_chef": "item_peach_pie",
+	"sturdy_hoe": "icon_hoe", "ox": "item_ox", "golden_hoe": "icon_hoe",
+	"wide_cannon": "icon_water", "sprinkler": "deco_sprinkler", "sprinkler2": "deco_sprinkler2",
+	"rich_fertilizer": "icon_fertilizer", "big_basket": "icon_pickup", "greenhouse": "icon_temperature", "lucky_harvest": "item_corn",
+	"auto_feeder": "item_egg", "big_homes": "item_milk", "otter_stamina": "icon_energy",
+}
 const RESEARCH_TALK := {  # 요리가 아닌 연구를 마쳤을 때 장면 (부엉이 박사)
 	"sturdy_hoe": [["owl", "손잡이를 바꾸고 날을 갈았네. 이제 힘을 덜 들이고 밭을 갈 걸세, 부엉."]],
 	"ox": [["owl", "부엉! 연구가 끝났네. 소에게 쟁기를 채우는 법을 알아냈다네."], ["otter:surprised", "소요? 소가 밭을 갈아요?"],
