@@ -176,7 +176,10 @@ func _advance(seconds: float, clock := -1.0) -> void:
 			energy_timer -= gained * per
 
 	if cooking.recipe != "":
+		var was: float = cooking.left
 		cooking.left = max(0.0, cooking.left - seconds)
+		if was > 0.0 and cooking.left <= 0.0:
+			Sfx.play("cook_done")  # 띵! 다 익었어요
 
 	if research_now.id != "":
 		research_now.left = maxf(0.0, research_now.left - seconds)
@@ -2867,7 +2870,7 @@ func place_building(p: Vector2i, exact := false) -> bool:
 	_set_building(kind, at)
 	placing_building = ""
 	placing_at = Vector2i(-1, -1)
-	Sfx.play("buy")
+	Sfx.play("build")
 	for q in building_cells(at):
 		tile_event.emit(q, "place", "")
 	message.emit("%s 을(를) 지었어요!" % GameData.bname(kind))

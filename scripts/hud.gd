@@ -516,6 +516,9 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	# 화면에 맞는 배경 음악 (곡 파일이 있을 때만 바뀌어요)
+	Sfx.scene_music = "prologue" if _intro.visible else "festival" if _fest_layer.visible \
+			else "kitchen" if _kitchen_layer.visible else "market" if (_market_layer.visible or _shop_layer.visible) else ""
 	var d := GameState.date_info()
 	var w := GameState.current_weather()
 	if _weather_icon.get_meta("w", "") != w:
@@ -1587,7 +1590,7 @@ func _show_story_page() -> void:
 	if who.contains(":") and who != prev_who:
 		_pop_story_face()
 	_story_text.text = line[1]
-	Sfx.play("page", -8.0)
+	Sfx.talk(who)
 	for c in _story_choices.get_children():
 		_story_choices.remove_child(c)
 		c.queue_free()
