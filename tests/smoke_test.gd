@@ -105,7 +105,8 @@ func _ready() -> void:
 	check(gs.coins == 48 + 40 + 60, "레벨업 코인 선물 (Lv2 40 + Lv3 60)")
 	gs.coins = 48
 	check(gs.level == 3 and gs.max_energy() == 106 and gs.energy == 106, "레벨업: 최대 에너지 증가, 가득 채움")
-	check(gs.field_limit() == 12, "Lv3 밭 한도 12칸")
+	check(gs.field_limit() == 6, "Lv3 밭 한도 6칸 (Lv6까지 6칸, 그 뒤 레벨마다 1칸)")
+	gs.bought_fields = 6  # 밭 놓기 시험용으로 한도를 12칸으로 (Lv20 에 코인으로 산 밭처럼)
 	check(gs.buy("field") and gs.coins == 48 and gs.start_placing_field(), "밭은 무료로 받기")
 	gs.tiles[Vector2i(6, 5)].ground = "path"  # 새 게임엔 길이 없어요. 깔아 둔 길이라 치고
 	check(not gs.place_field(Vector2i(6, 5)), "길에는 밭을 못 놓음")
@@ -501,7 +502,7 @@ func _ready() -> void:
 
 	# 레벨 해금표
 	var u2: Array = gs.GameData.level_unlocks(2)
-	check("감자 씨앗" in u2 and "연구: 끓이기" in u2 and "요리: 순무 수프" in u2 and "상점에서 비료 사기" in u2 and "밭 9칸까지" in u2, "Lv2 해금표 %s" % str(u2))
+	check("감자 씨앗" in u2 and "연구: 끓이기" in u2 and "요리: 순무 수프" in u2 and "상점에서 비료 사기" in u2 and "밭 6칸까지" in u2, "Lv2 해금표 %s" % str(u2))
 	check(not "동쪽 숲길 너머 새 땅" in gs.GameData.level_unlocks(4), "새 땅은 레벨업 창이 아니라 이야기로 열림")
 	legacy_reset(gs)
 	gs.coins = 100
@@ -825,7 +826,9 @@ func _ready() -> void:
 	gs.level = 10
 	gs.story_mark_seen()
 	gs.coins = 2500
-	check(gs.story_ready(), "코인 목표는 가진 코인으로 확인")
+	check(not gs.story_ready(), "10장: 코인만으로는 안 끝남 (건물 업그레이드)")
+	gs.quest_event("upgrade")
+	check(gs.story_ready(), "10장: 업그레이드 1번")
 	var wells: int = gs.inventory.get("deco_well", 0)
 	check(gs.claim_story() and gs.inventory.get("deco_well", 0) == wells + 1, "10장 보상에 우물")
 	check(not gs.story_available(), "11장은 Lv.11 부터")
@@ -843,12 +846,16 @@ func _ready() -> void:
 	gs.story_chapter = GameData.STORY.size() - 1
 	gs.level = 20
 	gs.story_mark_seen()
-	gs.coins = 25000
+	gs.building_upgrades = {}
+	check(not gs.story_ready(), "20장: 업그레이드를 다 해야 끝남")
+	gs.building_upgrades = {"kitchen": 1, "coop": 3, "barn": 3}
 	var mills: int = gs.inventory.get("deco_windmill", 0)
 	check(gs.claim_story() and gs.inventory.get("deco_windmill", 0) == mills + 1 and gs.story_current().is_empty(), "20장 보상에 풍차, 이야기 끝")
 	gs.save_game()
 	gs.load_game()
 	check(gs.story_chapter == GameData.STORY.size(), "이야기 진행이 저장됨")
+	check(gs.building_upgrades.get("coop", 0) == 3, "건물 업그레이드가 저장됨")
+	gs.building_upgrades = {}
 
 	# 계절 축제: 4월은 봄 축제
 	gs.level = 5
@@ -945,7 +952,7 @@ func _ready() -> void:
 		gs.tiles[p].moisture = 0.0
 	gs.water(f0)
 	check(gs.tiles[f0 + Vector2i(1, 0)].moisture > 0.0, "넓은 물대포: 옆 밭도 젖음")
-	check(gs.animal_max("chicken") == 4 * gs.building_count("coop") + 2 and gs.fertilizer_amount() == 80, "넓은 닭장, 좋은 비료")
+	check(gs.animal_max("chicken") == 4 * gs.building_count("coop") and gs.fertilizer_amount() == 80, "넓은 닭장 연구는 업그레이드만 열고, 좋은 비료")
 	check(gs.max_energy() == GameData.BASE_MAX_ENERGY + 19 * GameData.MAX_ENERGY_PER_LEVEL + 30, "해달 체력 단련")
 	gs.coins = 500
 	check(gs.buy_deco("deco_sprinkler"), "스프링클러 사기")

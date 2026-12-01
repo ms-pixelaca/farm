@@ -77,6 +77,9 @@ var recent := {}            # 해달이 최근에 한 일 {"kind": "harvest", "i
 var firsts := {}            # 처음 거둔 작물 {"pumpkin": true}
 var request_after := {"idx": -1, "day": -1}  # 마지막으로 들어준 부탁 (다음 날 뒷이야기)
 var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0 이 되면 꺼낼 수 있어요
+var cooking2 := {"recipe": "", "left": 0.0}  # 두 번째 화덕 (부엌 업그레이드 '화덕 하나 더')
+var building_upgrades := {}  # 건물 업그레이드 단계 {"kitchen": 1, "coop": 2} (GameData.UPGRADES)
+var bought_fields := 0       # Lv20 부터 코인으로 더 산 밭 칸 수 (한도가 그만큼 늘어요)
 var time_scale := 1.0      # 테스트용 배속 (설정의 1/2/4/8배, F9 는 60배). 저장하지 않아서 다시 켜면 1배
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
@@ -185,6 +188,12 @@ func _advance(seconds: float, clock := -1.0) -> void:
 		if was > 0.0 and cooking.left <= 0.0:
 			Sfx.play("cook_done")  # 띵! 다 익었어요
 
+	if cooking2.recipe != "":
+		var was2: float = cooking2.left
+		cooking2.left = max(0.0, cooking2.left - seconds)
+		if was2 > 0.0 and cooking2.left <= 0.0:
+			Sfx.play("cook_done")
+
 	if research_now.id != "":
 		research_now.left = maxf(0.0, research_now.left - seconds)
 		if research_now.left <= 0.0:
@@ -216,35 +225,40 @@ func _advance(seconds: float, clock := -1.0) -> void:
 
 
 func _grow_fields(start: float, seconds: float) -> void:
+	## 오래 꺼 뒀다 켜도 빨리 끝나게 (2026-12-01): 하루(현실 1분)보다 잘게 자르지 않고,
+	## 스프링클러가 닿는 밭은 처음에 한 번만 찾아 둬요. 하루에 마르는 양(5 안팎)이
+	## 스프링클러가 다시 물을 주는 여유(10)보다 작아서, 하루 단위로 물을 줘도 결과가 같아요.
 	var clock := start
 	var left := seconds
 	var chunk_min := maxf(2.0, seconds / 3000.0)  # 아주 오래 꺼 뒀어도 너무 잘게 자르지 않게
-	var sprinklers := _sprinkler_tiles()
 	var soil := tiles.values().filter(func(t): return t.ground == "soil")  # 밭만 (풀밭까지 매번 돌면 느려요)
-	if not sprinklers.is_empty():
-		chunk_min = minf(chunk_min, 20.0)  # 스프링클러가 있으면 꺼 둔 동안에도 자주 물을 줄 수 있게 잘게 잘라요
+	var sprinkled := _sprinkled_soil()
+	var growing := soil.filter(func(t): return t.crop != "" and not is_ready(t))
+	var speed := 1.0 if tutorial_over else GameData.TUTORIAL_GROW_SPEED
 	while left > 0.0:
 		var d := int(clock / GameData.SECONDS_PER_DAY)
 		var to_next := (d + 1) * GameData.SECONDS_PER_DAY - clock
 		var step := minf(left, maxf(minf(chunk_min, to_next), 0.01))
-		var weather := weather_of_day(d)
 		var temp := temperature_of_day(d)
 		var rate := moisture_rate(d) / GameData.SECONDS_PER_DAY  # 1초에 바뀌는 수분
-		_run_sprinklers(step, sprinklers)  # 꺼 둔 동안에도 조각마다 스프링클러가 물을 줘요
+		_run_sprinklers(step, sprinkled)  # 꺼 둔 동안에도 조각마다 스프링클러가 물을 줘요
+		var dm := rate * step
 		for t in soil:
-			var m0: float = t.moisture
-			t.moisture = clampf(m0 + rate * step, 0.0, 100.0)
-			if t.crop == "" or is_ready(t):
-				continue
+			t.moisture = clampf(t.moisture + dm, 0.0, 100.0)
+		var done := false
+		for t in growing:
 			var grow: float = GameData.CROPS[t.crop].grow_seconds
-			var sp := growth_speed(t, temp)
-			t.elapsed = minf(grow, t.elapsed + step * sp)
+			if t.elapsed >= grow:
+				done = true
+				continue
+			t.elapsed = minf(grow, t.elapsed + step * speed)
 			t.grown = float(t.get("grown", 0.0)) + step
 			if condition_good(t, temp):
 				t.good = float(t.get("good", 0.0)) + step
+		if done:
+			growing = growing.filter(func(t): return t.crop != "" and not is_ready(t))
 		clock += step
 		left -= step
-		var _w := weather
 
 
 func day_index() -> int:
@@ -510,7 +524,7 @@ func act_on_tile(p: Vector2i) -> void:
 	if t == null:
 		return
 	if t.ground == "kitchen":
-		if cooking.recipe != "" and cooking.left <= 0.0:
+		if cooking_ready():
 			collect_cooking()
 		else:
 			open_place.emit("kitchen")
@@ -719,7 +733,39 @@ func plant(p: Vector2i, crop_id: String) -> void:
 # ---------------- 밭 사고 놓기, 상점 ----------------
 
 func field_limit() -> int:
-	return GameData.FIELD_LIMIT[level - 1]
+	return GameData.FIELD_LIMIT[level - 1] + bought_fields
+
+
+func extra_field_price() -> int:
+	## Lv20 부터 코인으로 사는 밭 한 칸 값 (살수록 비싸져요)
+	return GameData.EXTRA_FIELD_PRICE + GameData.EXTRA_FIELD_STEP * bought_fields
+
+
+func can_buy_extra_field() -> String:
+	if level < GameData.EXTRA_FIELD_LEVEL:
+		return "Lv.%d 부터 코인으로 밭을 더 살 수 있어요" % GameData.EXTRA_FIELD_LEVEL
+	if bought_fields >= GameData.EXTRA_FIELD_MAX:
+		return "더 살 수 있는 밭이 없어요"
+	if fields_owned() < field_limit():
+		return "아직 놓을 수 있는 밭이 남았어요"
+	if coins < extra_field_price():
+		return "코인이 부족해요 (%d 필요)" % extra_field_price()
+	return ""
+
+
+func buy_extra_field() -> bool:
+	var why := can_buy_extra_field()
+	if why != "":
+		Sfx.play("nope")
+		message.emit(why)
+		return false
+	coins -= extra_field_price()
+	bought_fields += 1
+	inventory["field"] = inventory.get("field", 0) + 1
+	Sfx.play("buy")
+	message.emit("밭 한 칸을 샀어요! 풀밭에 놓아요 (이제 %d칸)" % field_limit())
+	save_game()
+	return true
 
 
 func fields_owned() -> int:
@@ -1179,6 +1225,34 @@ func goal_help(goal: String) -> Dictionary:
 				return {"id": "help_buy_" + kind, "auto": true, "target": home, "text": "%s 텅 비었구먼! 화살표가 가리키는 %s 눌러 %s 데려오게. 먹이를 주면 %s 준다네." % [josa(GameData.BUILDING_NAMES[home], "이가"), josa(GameData.BUILDING_NAMES[home], "을를"), josa(an, "을를"), "달걀을" if goal == "egg" else "우유를"]}
 			return {"id": "help_feed_" + kind, "target": home, "text": "%s 눌러 %s에게 먹이를 주게. 배부르면 조금 뒤에 %s 준다네. 다 되면 눌러서 %s." % [josa(GameData.BUILDING_NAMES[home], "을를"), an, "달걀을" if goal == "egg" else "우유를", "달걀을 줍게" if goal == "egg" else "우유를 짜게"]}
 		"born":
+			# 짝 지을 수 있는 집을 먼저 찾고, 없으면 무엇이 모자란지 알려 줘요 (2026-12-01)
+			var why := ""
+			var why_home := ""
+			for kind in ["chicken", "cow"]:
+				var home: String = GameData.ANIMALS[kind].home
+				if not has_building(home) or not breeding_unlocked(kind):
+					continue
+				var an: String = GameData.ANIMALS[kind].name
+				var list := animals_of(kind)
+				var f := list.any(func(x): return x.gender == "f")
+				var m := list.any(func(x): return x.gender == "m")
+				if f and m and animal_space(kind) > 0:
+					return {"id": "help_born", "target": home, "text": "%s 눌러 암컷과 수컷을 골라 '짝 지어 주기'를 하게. 조금 지나면 아기가 태어난다네." % josa(GameData.BUILDING_NAMES[home], "을를")}
+				if why != "":
+					continue
+				why_home = home
+				if not (f and m):
+					var other := "수컷" if f else "암컷"
+					var bn: String = GameData.BUILDING_NAMES[home]
+					why = "%s 짝을 지으려면 암컷과 수컷이 다 있어야 한다네. 지금은 %s만 있구먼. %s 눌러 %s 한 마리 더 데려오게. 이번엔 %s으로 올 걸세." % [an, "암컷" if f else "수컷", josa(bn, "을를"), josa(an, "을를"), other]
+					if animal_space(kind) <= 0:
+						why = "%s 짝을 지으려면 암컷과 수컷이 다 있어야 한다네. 지금은 %s만 있구먼. %s 꽉 찼으니 한 마리를 이웃 농장에 보내고 새로 데려오게. 이번엔 %s으로 올 걸세." % [an, "암컷" if f else "수컷", josa(bn, "이가"), other]
+					if list.is_empty():
+						why = "%s 텅 비었구먼! %s 눌러 %s 두 마리 데려오게. 암컷과 수컷이 있어야 짝을 짓는다네." % [josa(GameData.BUILDING_NAMES[home], "이가"), josa(GameData.BUILDING_NAMES[home], "을를"), josa(an, "을를")]
+				else:
+					why = "%s 꽉 차서 아기가 들어갈 자리가 없다네. 상점에서 %s 하나 더 짓거나, 한 마리를 이웃 농장에 보내 자리를 비워 주게." % [josa(GameData.BUILDING_NAMES[home], "이가"), josa(GameData.BUILDING_NAMES[home], "을를")]
+			if why != "":
+				return {"id": "help_born_" + why_home, "auto": true, "target": why_home, "text": why}
 			for home in ["coop", "barn"]:
 				if has_building(home):
 					return {"id": "help_born", "target": home, "text": "%s 눌러 암컷과 수컷을 골라 '짝 지어 주기'를 하게. 조금 지나면 아기가 태어난다네." % josa(GameData.BUILDING_NAMES[home], "을를")}
@@ -1193,6 +1267,13 @@ func goal_help(goal: String) -> Dictionary:
 			return {"id": "help_research", "target": "lab", "text": "화살표가 가리키는 연구소를 눌러 부엉이 박사에게 연구를 맡기게."}
 		"request":
 			return {"id": "help_request", "target": "", "text": "나한테 말을 걸면 부탁을 알려 주지. 나는 늘 농장 어딘가를 걷고 있다네."}
+		"upgrade", "upgrade_all":
+			var nxt := ""
+			for kind in GameData.UPGRADE_ORDER:
+				var u := next_upgrade(kind)
+				if not u.is_empty() and has_building(kind):
+					nxt = "%s(Lv.%d, %d 코인)" % [u.name, int(u.level), int(u.price)] if nxt == "" else nxt
+			return {"id": "help_" + goal, "target": "shop", "text": "오른쪽 위 '상점'의 '건물' 칸 아래에 '업그레이드'가 있다네. 부엌에 화덕을 하나 더 놓거나 닭장, 축사를 넓힐 수 있지.%s" % ("" if nxt == "" else " 다음은 " + nxt + "일세.")}
 	if goal.begins_with("cook_"):
 		var rid := goal.substr(5)
 		if not GameData.RECIPES.has(rid):
@@ -1341,13 +1422,23 @@ func _request_doable(r: Dictionary) -> bool:
 
 func _item_growable(item: String, count: int) -> bool:
 	if GameData.CROPS.has(item):
-		return in_season(item)
+		return in_season(item) and _long_crop_ok(item)
 	if GameData.RECIPES.has(item):
 		var needs: Dictionary = GameData.RECIPES[item].needs
 		for ing in needs:
-			if GameData.CROPS.has(ing) and inventory.get(ing, 0) < needs[ing] * count and not in_season(ing):
+			if GameData.CROPS.has(ing) and inventory.get(ing, 0) < needs[ing] * count and (not in_season(ing) or not _long_crop_ok(ing)):
 				return false
 	return true
+
+
+func _long_crop_ok(crop_id: String) -> bool:
+	## 자기 전에 심는 작물(6~8시간)은 밭에 심어 두었을 때만 부탁에 나와요. 안 심었으면 그 부탁은 건너뛰어요 (2026-12-01)
+	if not GameData.CROPS[crop_id].get("long", false):
+		return true
+	for t in tiles.values():
+		if t.ground == "soil" and t.crop == crop_id:
+			return true
+	return false
 
 
 func can_deliver() -> bool:
@@ -1738,6 +1829,8 @@ func _goal_impossible(goal: String, have: int, need: int) -> bool:
 				if not research_done.get(r.id, false):
 					return false
 			return true
+		"upgrade":
+			return upgrades_total() >= upgrades_max()
 	return false
 
 
@@ -1747,6 +1840,8 @@ func story_progress() -> int:
 		return 0
 	if c.goal == "coins":
 		return mini(int(c.need), coins)
+	if c.goal == "upgrade_all":
+		return mini(int(c.need), upgrades_total())
 	if story_seen and story_have < int(c.need) and _goal_impossible(str(c.goal), story_have, int(c.need)):
 		return int(c.need)
 	return story_have
@@ -2084,24 +2179,34 @@ func _sprinkler_tiles() -> Array:
 	return out
 
 
-func _run_sprinklers(seconds: float, list: Array) -> void:
+func _sprinkled_soil() -> Array:
+	## 스프링클러 물이 닿는 밭 (겹쳐도 한 번만)
+	var seen := {}
+	for e in _sprinkler_tiles():
+		var p: Vector2i = e[0]
+		var r: int = e[1]
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var q: Vector2i = p + Vector2i(dx, dy)
+				var t = tiles.get(q)
+				if t != null and t.ground == "soil":
+					seen[q] = t
+	return seen.values()
+
+
+func _run_sprinklers(seconds: float, soil: Array) -> void:
 	## 스프링클러 둘레의 마른 밭에 5초마다 물을 줘요 (반쯤 마르면 다시)
-	## 꺼 둔 시간을 한꺼번에 흘릴 때도 잘게 잘라 부르니까 그동안 계속 물을 줘요
-	if list.is_empty():
+	## 꺼 둔 시간을 한꺼번에 흘릴 때도 조각마다 부르니까 그동안 계속 물을 줘요
+	if soil.is_empty():
 		_sprinkler_timer = 0.0
 		return
 	_sprinkler_timer -= seconds
 	if _sprinkler_timer > 0.0:
 		return
 	_sprinkler_timer = 5.0
-	for e in list:
-		var p: Vector2i = e[0]
-		var r: int = e[1]
-		for dy in range(-r, r + 1):
-			for dx in range(-r, r + 1):
-				var t = tiles.get(p + Vector2i(dx, dy))
-				if t != null and t.ground == "soil" and water_need(t):  # 작물에 맞게 알아서 (과습은 안 만들어요)
-					t.moisture = minf(100.0, t.moisture + GameData.WATER_ADD)
+	for t in soil:
+		if water_need(t):  # 작물에 맞게 알아서 (과습은 안 만들어요)
+			t.moisture = minf(100.0, t.moisture + GameData.WATER_ADD)
 
 
 # ---------------- 연구소 ----------------
@@ -2129,7 +2234,93 @@ func fertilizer_amount() -> int:
 
 func animal_max(kind: String) -> int:
 	var home: String = GameData.ANIMALS[kind].home
-	return int(GameData.ANIMALS[kind].max) * building_count(home) + (2 if researched("big_homes") else 0)
+	return (int(GameData.ANIMALS[kind].max) + upgrade_bonus(home)) * building_count(home)
+
+
+# ---------------- 건물 업그레이드 ----------------
+
+func upgrade_level(kind: String) -> int:
+	return int(building_upgrades.get(kind, 0))
+
+
+func next_upgrade(kind: String) -> Dictionary:
+	## 다음에 살 업그레이드 (다 했으면 빈 사전)
+	var list: Array = GameData.UPGRADES.get(kind, [])
+	var i := upgrade_level(kind)
+	return list[i] if i < list.size() else {}
+
+
+func upgrades_total() -> int:
+	var n := 0
+	for k in GameData.UPGRADE_ORDER:
+		n += upgrade_level(k)
+	return n
+
+
+func upgrades_max() -> int:
+	var n := 0
+	for k in GameData.UPGRADE_ORDER:
+		n += GameData.UPGRADES[k].size()
+	return n
+
+
+func upgrade_bonus(home: String) -> int:
+	## 닭장/축사 넓히기로 늘어난, 건물 하나에 더 들어가는 마리 수
+	var n := 0
+	var list: Array = GameData.UPGRADES.get(home, [])
+	for i in mini(upgrade_level(home), list.size()):
+		n += int(list[i].get("add", 0))
+	return n
+
+
+func can_upgrade(kind: String) -> String:
+	var u := next_upgrade(kind)
+	if u.is_empty():
+		return "끝까지 업그레이드했어요"
+	if not has_building(kind):
+		return "%s 먼저 지어요" % josa(GameData.BUILDING_NAMES[kind], "을를")
+	if level < int(u.level):
+		return "Lv.%d 부터 할 수 있어요" % int(u.level)
+	if u.has("research") and not researched(str(u.research)):
+		return "연구소에서 '%s' 먼저 연구해요" % research_name(str(u.research))
+	if coins < int(u.price):
+		return "코인이 부족해요 (%d 필요)" % int(u.price)
+	return ""
+
+
+func buy_upgrade(kind: String) -> bool:
+	var why := can_upgrade(kind)
+	if why != "":
+		Sfx.play("nope")
+		message.emit(why)
+		return false
+	var u := next_upgrade(kind)
+	coins -= int(u.price)
+	building_upgrades[kind] = upgrade_level(kind) + 1
+	Sfx.play("build")
+	tile_event.emit(building_tile(kind), "harvest", u.name)
+	message.emit("%s 완료! %s" % [u.name, u.desc])
+	quest_event("upgrade")
+	save_game()
+	return true
+
+
+func stoves() -> int:
+	## 부엌 화덕 수
+	return 1 + upgrade_level("kitchen")
+
+
+func cooking_ready() -> bool:
+	return (cooking.recipe != "" and cooking.left <= 0.0) or (cooking2.recipe != "" and cooking2.left <= 0.0)
+
+
+func free_stove() -> int:
+	## 빈 화덕 번호 (1, 2). 없으면 0
+	if cooking.recipe == "":
+		return 1
+	if stoves() >= 2 and cooking2.recipe == "":
+		return 2
+	return 0
 
 
 func building_count(base: String) -> int:
@@ -2367,7 +2558,9 @@ func can_cook(recipe_id: String) -> String:
 	for item in r.needs:
 		if inventory.get(item, 0) < r.needs[item]:
 			return "%s %d개가 필요해요" % [GameData.item_name(item), r.needs[item]]
-	if cook_seconds(recipe_id) > 0.0 and cooking.recipe != "":
+	if cook_seconds(recipe_id) > 0.0 and free_stove() == 0:
+		if stoves() >= 2:
+			return "화덕 두 개가 다 차 있어요"
 		return "화덕에서 %s 가 끓고 있어요" % GameData.RECIPES[cooking.recipe].name
 	return ""
 
@@ -2403,7 +2596,10 @@ func cook(recipe_id: String) -> bool:
 		message.emit("%s 완성! 가방에 넣었어요" % r.name)
 		add_xp(r.xp)
 	else:
-		cooking = {"recipe": recipe_id, "left": secs}
+		if free_stove() == 2:
+			cooking2 = {"recipe": recipe_id, "left": secs}
+		else:
+			cooking = {"recipe": recipe_id, "left": secs}
 		if first and secs >= GameData.FIRST_COOK_SECONDS:
 			message.emit("처음 만드는 %s! 이리저리 궁리하느라 %d분 걸려요. 다음부턴 금방이에요" % [r.name, int(secs / 60.0)])
 		else:
@@ -2420,16 +2616,22 @@ func cook_seconds(recipe_id: String) -> float:
 
 
 func collect_cooking() -> void:
-	if cooking.recipe == "" or cooking.left > 0.0:
-		return
-	var id: String = cooking.recipe
-	var r: Dictionary = GameData.RECIPES[id]
-	inventory[id] = inventory.get(id, 0) + 1
-	cooking = {"recipe": "", "left": 0.0}
-	message.emit("%s 완성! 가방에 넣었어요" % r.name)
-	tile_event.emit(building_tile("kitchen"), "harvest", "+%d XP" % r.xp)
-	tutorial_mark("collect")
-	add_xp(r.xp)
+	## 다 익은 화덕 요리를 꺼내요 (화덕이 두 개면 둘 다)
+	for k in 2:
+		var ck: Dictionary = cooking if k == 0 else cooking2
+		if ck.recipe == "" or ck.left > 0.0:
+			continue
+		var id: String = ck.recipe
+		var r: Dictionary = GameData.RECIPES[id]
+		inventory[id] = inventory.get(id, 0) + 1
+		if k == 0:
+			cooking = {"recipe": "", "left": 0.0}
+		else:
+			cooking2 = {"recipe": "", "left": 0.0}
+		message.emit("%s 완성! 가방에 넣었어요" % r.name)
+		tile_event.emit(building_tile("kitchen"), "harvest", "+%d XP" % r.xp)
+		tutorial_mark("collect")
+		add_xp(r.xp)
 
 
 func eat(recipe_id: String) -> void:
@@ -2631,6 +2833,9 @@ func new_game() -> void:
 	placing_deco = ""
 	moving_deco = Vector2i(-1, -1)
 	cooking = {"recipe": "", "left": 0.0}
+	cooking2 = {"recipe": "", "left": 0.0}
+	building_upgrades = {}
+	bought_fields = 0
 	animals = []
 	next_animal_id = 1
 	building_flip = {}
@@ -3182,6 +3387,10 @@ func buy_animal(kind: String, breed := "basic") -> bool:
 		return false
 	coins -= breed_price(kind, breed)
 	var a := new_animal(kind, [], breed)
+	# 짝을 지을 수 있게: 이미 있는 같은 동물이 모두 한 성별이면 새로 오는 동물은 다른 성별 (2026-12-01)
+	var have := animals_of(kind)
+	if not have.is_empty() and have.all(func(x): return x.gender == have[0].gender):
+		a.gender = "m" if have[0].gender == "f" else "f"
 	animals.append(a)
 	_fill_roamers()
 	message.emit("%s(%s, %s, %s)를 데려왔어요! 먹이를 주면 %s 을(를) 줘요" % [a.name, breed_name(a), gender_name(a),
@@ -3471,6 +3680,9 @@ func save_game() -> void:
 		"inventory": inventory,
 		"coins": coins,
 		"cooking": cooking,
+		"cooking2": cooking2,
+		"building_upgrades": building_upgrades,
+		"bought_fields": bought_fields,
 		"animals": animals,
 		"next_animal_id": next_animal_id,
 		"building_flip": building_flip,
@@ -3660,7 +3872,7 @@ func load_game() -> bool:
 	if not data.has("cooked"):
 		# 옛 저장: 가방에 있거나 화덕에 있거나 찾아낸 요리는 만들어 본 걸로 쳐요
 		for k in GameData.RECIPES:
-			if int(inventory.get(k, 0)) > 0 or discovered.get(k, false) or str(data.get("cooking", {}).get("recipe", "")) == k:
+			if int(inventory.get(k, 0)) > 0 or discovered.get(k, false) or str(data.get("cooking", {}).get("recipe", "")) == k or str(data.get("cooking2", {}).get("recipe", "")) == k:
 				cooked[k] = true
 	tiles = {}
 	for row in data.tiles:
@@ -3739,6 +3951,13 @@ func load_game() -> bool:
 		request_after = {"idx": -1, "day": -1}
 	var ck = data.get("cooking", {})
 	cooking = {"recipe": str(ck.get("recipe", "")), "left": float(ck.get("left", 0.0))}
+	var ck2 = data.get("cooking2", {})
+	cooking2 = {"recipe": str(ck2.get("recipe", "")), "left": float(ck2.get("left", 0.0))}
+	building_upgrades = {}
+	var bu = data.get("building_upgrades", {})
+	for k in bu:
+		building_upgrades[str(k)] = int(bu[k])
+	bought_fields = int(data.get("bought_fields", 0))
 	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.
 	_last_tick_unix = float(data.saved_at)
 	# 이야기가 이미 '숲 너머' 까지 왔는데 땅이 닫혀 있으면 열어 줘요. 이미 열린 땅은 그대로예요
@@ -3756,3 +3975,10 @@ func reset_game() -> void:
 	new_game()
 	_last_tick_unix = Time.get_unix_time_from_system()
 	message.emit("새 게임을 시작했어요")
+
+
+func research_name(id: String) -> String:
+	for r in GameData.RESEARCH:
+		if r.id == id:
+			return str(r.name)
+	return id

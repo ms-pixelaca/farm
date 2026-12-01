@@ -55,6 +55,11 @@ func _ready() -> void:
 			if not level_time.has(l):
 				level_time[l] = t
 		check_invariants()
+		if OS.get_environment("TRACE") != "":
+			var gross := 0
+			for k in income:
+				gross += int(income[k])
+			print("TRACE %.0f %d %d %d %d" % [t, gs.xp, gs.level, gs.coins, gross])
 		if int(t) % 3600 < int(CHECK_EVERY) and not active:
 			roundtrip_save()
 		if not active:
@@ -101,20 +106,31 @@ func fields() -> Array:
 	return out
 
 
+var income := {}
+var income_lv10 := {}
+func earn(cat: String, f: Callable) -> void:
+	var c0: int = gs.coins
+	f.call()
+	if gs.coins > c0:
+		income[cat] = int(income.get(cat, 0)) + gs.coins - c0
+
+
 func session(active: bool) -> void:
+	if gs.level >= 10 and income_lv10.is_empty():
+		income_lv10 = income.duplicate()
 	scenes()
 	tutorial()
-	daily()
+	earn("할 일·출석", daily)
 	collect_kitchen()
 	animals()
-	harvest_all()
-	deliver()
-	story_claim()
+	earn("레벨업 선물", harvest_all)
+	earn("부탁", deliver)
+	earn("이야기 보상", story_claim)
 	buildings()
 	research()
 	cook_something()
 	eat_if_needed()
-	sell_extra()
+	earn("공판장 판매", sell_extra)
 	expand_fields()
 	plant_all()
 	water_all()
@@ -257,6 +273,19 @@ func research() -> void:
 		gs.start_research(best)
 	elif best != "" and gs.coins < gs.research_cost(best):
 		pass
+	# 건물 업그레이드: 연구비를 조금 남기고
+	var reserve := 0
+	for r in GameData.RESEARCH:
+		if not gs.researched(r.id) and gs.level >= int(r.level):
+			reserve = maxi(reserve, gs.research_cost(r.id))
+	for kind in GameData.UPGRADE_ORDER:
+		var u: Dictionary = gs.next_upgrade(kind)
+		if not u.is_empty() and gs.can_upgrade(kind) == "" and gs.coins >= int(u.price) + reserve:
+			gs.buy_upgrade(kind)
+	# Lv20: 밭 더 사기
+	while gs.can_buy_extra_field() == "" and gs.coins >= gs.extra_field_price() + reserve:
+		gs.buy_extra_field()
+		expand_fields()
 	# 소
 	if gs.researched("ox") and not gs.ox_owned and gs.coins >= GameData.OX_PRICE:
 		gs.buy_ox()
@@ -308,7 +337,7 @@ func breed() -> void:
 # ------------------------------------------------------------------
 
 func collect_kitchen() -> void:
-	if gs.cooking.recipe != "" and gs.cooking.left <= 0.0:
+	if gs.cooking_ready():
 		gs.collect_cooking()
 		actions += 1
 
@@ -352,7 +381,7 @@ func cook_something() -> void:
 			actions += 1
 		else:
 			break
-		if slow:
+		if slow and gs.free_stove() == 0:
 			break
 	# '요리 N번' 이야기: 마음대로 요리도 세요
 	if gs.story_seen and str(gs.story_current().get("goal", "")) == "cook" and not gs.story_ready():
@@ -456,13 +485,13 @@ func crop_to_plant() -> String:
 		elif GameData.RECIPES.has(item):
 			ings = GameData.RECIPES[item].needs
 		for ing in ings:
-			if GameData.CROPS.has(ing) and gs.inventory.get(ing, 0) < int(ings[ing]) \
+			if GameData.CROPS.has(ing) and gs.inventory.get(ing, 0) < int(ings[ing]) and not GameData.CROPS[ing].get("long", false) \
 					and gs.level >= int(GameData.CROPS[ing].unlock_level) and gs.in_season(ing):
 				return ing
 	var best := ""
 	for id in GameData.CROP_ORDER:
 		var c: Dictionary = GameData.CROPS[id]
-		if gs.level >= c.unlock_level and gs.in_season(id):
+		if gs.level >= c.unlock_level and gs.in_season(id) and not c.get("long", false):
 			best = id
 	return best
 
@@ -491,7 +520,7 @@ func plant_all() -> void:
 		if n_special > fl.size() / 2:
 			crop = ""
 			for id in GameData.CROP_ORDER:
-				if gs.level >= GameData.CROPS[id].unlock_level and gs.in_season(id):
+				if gs.level >= GameData.CROPS[id].unlock_level and gs.in_season(id) and not GameData.CROPS[id].get("long", false):
 					crop = id
 		if crop == "":
 			note("nocrop_%d" % gs.date_info().month, "%d월: 심을 수 있는 작물이 하나도 없음" % gs.date_info().month)
@@ -594,7 +623,7 @@ func snapshot() -> Dictionary:
 		"animals": gs.animals.size(), "breeding": gs.breeding.size(), "ox": gs.ox_owned, "cooking": gs.cooking.recipe,
 		"turtle_request": gs.turtle_request, "fields": gs.fields_owned(), "tips": gs.tips_done.size(), "tours": gs.tours_seen.size(),
 		"cooked": gs.cooked.size(), "friends": JSON.stringify(gs.friends), "quests": JSON.stringify(gs.quests),
-		"tut": gs.tutorial_over, "grades": JSON.stringify(gs.grades), "skills_seen": gs.skills_seen.size(),
+		"tut": gs.tutorial_over, "upg": JSON.stringify(gs.building_upgrades), "bought_fields": gs.bought_fields, "cooking2": gs.cooking2.recipe, "grades": JSON.stringify(gs.grades), "skills_seen": gs.skills_seen.size(),
 		"buildings": JSON.stringify(gs._bpos), "festival_points": gs.festival_points, "attend": gs.attend_count,
 	}
 
@@ -660,8 +689,11 @@ func report() -> void:
 		var dur: String = "%4.0f분" % ((story_end[i] - story_start[i]) / 60.0) if story_end.has(i) and story_start.has(i) else ""
 		print("%2d장 %-12s Lv%2d 시작 %s분 끝 %s분 %s" % [i + 1, GameData.STORY[i].title, GameData.STORY[i].level, s, e, dur])
 	print("\n===== 그 밖 =====")
+	print("업그레이드 %s, 산 밭 %d" % [JSON.stringify(gs.building_upgrades), gs.bought_fields])
 	print("연구 %d/%d, 동물 %d, 요리 %d번, 먹기 %d번, 부탁 %d번, 코인 %d" % [gs.research_done.size(), GameData.RESEARCH.size(), gs.animals.size(), cooked_n, eaten, gs.turtle_request, gs.coins])
 	print("안내 끝남=%s, 남은 팁=%s" % [gs.tutorial_over, gs.current_tip().get("id", "")])
+	print("수입 Lv10까지: ", income_lv10)
+	print("수입 전체: ", income)
 	print("\n===== 문제 %d개 =====" % issues.size())
 	for i in issues:
 		print(i)

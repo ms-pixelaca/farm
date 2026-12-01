@@ -80,11 +80,6 @@ const CROPS := {
 		"plant_cost": 3, "xp": 165, "unlock_level": 8,
 		"temp": [20, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 220,
 	},
-	"ginseng": {
-		"name": "인삼", "grow_seconds": 1800.0, "months": [9, 10, 11],
-		"plant_cost": 3, "xp": 170, "unlock_level": 10,
-		"temp": [0, 25], "water": "dryish_vweak", "nutrient_use": 40, "sell": 220,
-	},
 	# Lv11~20 작물 [임시]: 40분~1시간. 15부터는 레벨이 천천히 올라요
 	"tomato": {"name": "토마토", "grow_seconds": 2400.0, "months": [5, 6, 7],
 		"plant_cost": 4, "xp": 230, "unlock_level": 11, "temp": [15, 30], "water": "dryish_weak", "nutrient_use": 40, "sell": 300},
@@ -106,9 +101,19 @@ const CROPS := {
 		"plant_cost": 5, "xp": 390, "unlock_level": 19, "temp": [15, 32], "water": "dry_weak", "nutrient_use": 50, "sell": 500},
 	"peach": {"name": "복숭아", "grow_seconds": 3600.0, "months": [6, 7, 8],
 		"plant_cost": 5, "xp": 395, "unlock_level": 20, "temp": [10, 32], "water": "dryish_vweak", "nutrient_use": 50, "sell": 505},
+	# 자기 전에 심는 작물 (사용자 요청 2026-12-01): 6~8시간. 1년(6시간)이 넘게 자라니 사계절 아무 때나 심고,
+	# 온도는 넓게 받아요. long: 봇과 안내가 "오래 자리를 비울 때" 작물로 알아봐요. 값은 [임시]
+	"wasabi": {"name": "와사비", "grow_seconds": 21600.0, "seasons": ["spring", "summer", "autumn", "winter"], "long": true,
+		"plant_cost": 4, "xp": 1100, "unlock_level": 10, "temp": [-10, 40], "water": "easy", "nutrient_use": 50, "sell": 1500},
+	"asparagus": {"name": "아스파라거스", "grow_seconds": 25200.0, "seasons": ["spring", "summer", "autumn", "winter"], "long": true,
+		"plant_cost": 5, "xp": 1500, "unlock_level": 15, "temp": [-10, 40], "water": "easy", "nutrient_use": 50, "sell": 2100},
+	# 인삼: 원래 Lv10 30분 작물이었는데 사용자 요청으로 Lv20 의 8시간 작물로 바꿨어요
+	"ginseng": {"name": "인삼", "grow_seconds": 28800.0, "seasons": ["spring", "summer", "autumn", "winter"], "long": true,
+		"plant_cost": 5, "xp": 2000, "unlock_level": 20, "temp": [-10, 40], "water": "easy", "nutrient_use": 50, "sell": 3000},
 }
-const CROP_ORDER := ["turnip", "potato", "pumpkin", "cabbage", "corn", "strawberry", "watermelon", "ginseng",
-		"tomato", "carrot", "sweet_potato", "pepper", "rice", "blueberry", "melon", "sunflower", "grape", "peach"]
+const CROP_ORDER := ["turnip", "potato", "pumpkin", "cabbage", "corn", "strawberry", "watermelon",
+		"tomato", "carrot", "sweet_potato", "pepper", "rice", "blueberry", "melon", "sunflower", "grape", "peach",
+		"wasabi", "asparagus", "ginseng"]
 # water: 좋아하는 흙 수분 (아래 WATER_TYPES).
 # temp: 잘 자라는 온도(°C). nutrient_use: 수확할 때 밭에서 빠지는 영양분. sell: 상점에 팔 때 코인
 
@@ -175,7 +180,9 @@ const LEVELUP_COINS := 20          # [임시] 레벨이 오르면 (새 레벨 x 
 const FERTILIZER_PRICE := 10
 const OX_PRICE := 200  # [임시] 쟁기 소 값 (연구소에서 '소 쟁기질'을 배운 뒤 상점에서 사요). 더 좋은 소는 OX_BREEDS
 const PATH_PRICE := 2              # 흙길 1칸 [임시] (사용자 요청 2026-11-29: 길을 사서 깔고, 있던 길도 없애기). 없애기는 무료
-const FIELD_LIMIT := [6, 9, 12, 16, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 41, 42, 43, 44, 45]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
+# 2026-12-01 사용자 결정: Lv1~6 은 6칸, 그 뒤로 레벨마다 1칸씩 (Lv7 7칸 ... Lv20 20칸).
+# 옛 저장에서 이미 더 많이 놓은 밭은 그대로 두고, 한도보다 많으면 새로 놓지만 못해요.
+const FIELD_LIMIT := [6, 6, 6, 6, 6, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]  # 레벨별 가질 수 있는 밭 수 (Lv1 부터)
 
 # ---------- 레벨 [임시] ----------
 # LEVEL_XP[i] = (i+1) 레벨이 되기 위해 필요한 누적 경험치
@@ -183,8 +190,8 @@ const FIELD_LIMIT := [6, 9, 12, 16, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 
 # Lv11~15 는 레벨당 약 40분, Lv16~20 은 약 1시간 [임시]
 # 2026-12-01 사용자 결정: 코덱스 봇(30분마다 접속, 요리·연구 안 함)에서 Lv6~10, Lv17~20 이 2~5배 늘어져서
 # 필요 경험치를 다시 맞췄어요. 같은 날 작물 값·경험치도 올려서, 그걸 넣은 봇 기준으로 위 목표 시간에 맞춤 (요리를 하는 사람은 더 빨라요)
-const LEVEL_XP := [0, 40, 110, 220, 420, 920, 2220, 3620, 5420, 7420,
-		9920, 13220, 17020, 21120, 25520, 32720, 39920, 47920, 55920, 64620]
+const LEVEL_XP := [0, 40, 110, 220, 420, 770, 1020, 1330, 1820, 2440,
+		3320, 5110, 7360, 9400, 10450, 13950, 18340, 25440, 30860, 35430]
 const MAX_LEVEL := 20
 # 레벨마다 열리는 것 (해금표). 씨앗과 요리는 CROPS / RECIPES 의 unlock_level 을 보고,
 # 밭 수는 FIELD_LIMIT, 최대 에너지는 BASE_MAX_ENERGY + MAX_ENERGY_PER_LEVEL 로 자동으로 계산해요.
@@ -193,7 +200,7 @@ const FERTILIZER_LEVEL := 2        # 상점에서 비료를 살 수 있어요
 const EXPAND_LEVEL := 4            # 이 레벨부터 이야기 '숲 너머' 가 나오고, 그 이야기를 시작하면 동쪽 새 땅이 열려요
 const OX_LEVEL := 5                # 밭 가는 소: 연구소에서 연구하면 수확해서 굳은 밭을 알아서 갈아 줘요
 const LAB_LEVEL := 2               # 연구소가 생겨요
-const OX_TILL_SECONDS := 1.5       # 소가 밭 한 칸을 가는 시간
+const OX_TILL_SECONDS := 3.0       # 소가 밭 한 칸을 가는 시간 (2026-12-01 사용자: 보통 3초, 튼튼한 일소 2초, 황금 1초)
 const REGULAR_LEVEL := 5           # 공판장 단골: 작물을 더 비싸게 팔아요
 const REGULAR_BONUS := 0.2         # +20%
 # [임시] 공판장 시세: 게임 하루마다 값이 바뀌어요 (평균은 기본 값 그대로)
@@ -235,6 +242,12 @@ static func level_unlocks(lv: int) -> Array:
 	for r in RESEARCH:
 		if r.level == lv and r.level > 1:
 			out.append("연구: %s" % r.name)
+	for kind in UPGRADE_ORDER:
+		for u in UPGRADES[kind]:
+			if int(u.level) == lv:
+				out.append("업그레이드: %s (%d 코인%s)" % [u.name, int(u.price), ", 연구 필요" if u.has("research") else ""])
+	if lv == EXTRA_FIELD_LEVEL:
+		out.append("상점에서 밭을 코인으로 더 사기")
 	for id in RECIPE_ORDER:
 		if RECIPES[id].unlock_level == lv and not RECIPES[id].get("secret", false):
 			out.append("요리: %s" % RECIPES[id].name)
@@ -302,7 +315,7 @@ const RECIPES := {
 	"roasted_seeds": {"name": "볶은 해바라기씨", "skill": "fry", "needs": {"sunflower": 1}, "seconds": 0.0, "energy": 100, "xp": 24, "unlock_level": 18, "color": "#7a5a3a"},
 	"grape_ade": {"name": "포도 에이드", "skill": "mix", "needs": {"grape": 2}, "seconds": 0.0, "energy": 190, "xp": 44, "unlock_level": 19, "color": "#9a4ac0"},
 	"peach_pie": {"name": "복숭아 파이", "skill": "bake", "needs": {"peach": 1, "egg": 1, "milk": 1}, "seconds": 600.0, "energy": 320, "xp": 80, "unlock_level": 20, "color": "#ffb090"},
-	"ginseng_porridge": {"name": "인삼 보양죽", "skill": "boil", "needs": {"ginseng": 1, "pumpkin": 1, "egg": 1}, "seconds": 360.0, "energy": 180, "xp": 40, "unlock_level": 10, "color": "#f4ead0"},
+	"ginseng_porridge": {"name": "인삼 보양죽", "skill": "boil", "needs": {"ginseng": 1, "pumpkin": 1, "egg": 1}, "seconds": 360.0, "energy": 180, "xp": 40, "unlock_level": 20, "color": "#f4ead0"},
 }
 const RECIPE_ORDER := ["roast_turnip", "turnip_skewer", "turnip_soup", "steamed_potato", "potato_stew", "pumpkin_porridge", "fried_egg", "potato_gratin", "pumpkin_pudding",
 		"grilled_corn", "corn_soup", "strawberry_milk", "strawberry_cake", "watermelon_punch", "kimchi", "ginseng_porridge",
@@ -342,28 +355,29 @@ const SKILL_ORDER := ["grill", "boil", "steam", "bake", "mix", "fry", "ferment"]
 # 레벨이 되면 연구할 수 있어요. 코인을 내고 시간이 지나면 배워요 (한 번에 하나, 앱을 꺼도 진행).
 # 요리 기술(skill)도 여기서 배워요. 굽기는 처음부터 알아요.
 # cat: cook 요리, farm 농사, animal 동물, life 생활
+# 연구비 (사용자 결정 2026-12-01: 코인 쓸 곳): Lv2~10 연구는 1.25배, Lv11~20 연구는 2배로 올렸어요 [임시]
 const RESEARCH := [
 	{"id": "grill", "cat": "cook", "level": 1, "cost": 0, "seconds": 0.0, "name": "굽기", "desc": "재료를 불에 구워요", "skill": "grill"},
-	{"id": "boil", "cat": "cook", "level": 2, "cost": 30, "seconds": 30.0, "name": "끓이기", "desc": "냄비에 끓여 수프와 스튜를 만들어요", "skill": "boil"},
-	{"id": "steam", "cat": "cook", "level": 3, "cost": 60, "seconds": 60.0, "name": "찌기", "desc": "찜통으로 촉촉하게 익혀요", "skill": "steam"},
-	{"id": "sturdy_hoe", "cat": "farm", "level": 4, "cost": 80, "seconds": 90.0, "name": "튼튼한 괭이", "desc": "밭 갈기 에너지 2 → 1"},
-	{"id": "ox", "cat": "farm", "level": 5, "cost": 150, "seconds": 120.0, "name": "소 쟁기질", "desc": "소가 수확한 밭을 알아서 갈아 줘요"},
-	{"id": "bake", "cat": "cook", "level": 5, "cost": 150, "seconds": 120.0, "name": "오븐 굽기", "desc": "오븐으로 그라탕과 케이크를 구워요", "skill": "bake"},
-	{"id": "wide_cannon", "cat": "farm", "level": 6, "cost": 200, "seconds": 180.0, "name": "넓은 물대포", "desc": "물을 주면 위아래 양옆 밭도 같이 젖어요"},
-	{"id": "mix", "cat": "cook", "level": 7, "cost": 250, "seconds": 180.0, "name": "섞기", "desc": "섞고 버무려 화채와 김치를 만들어요", "skill": "mix"},
-	{"id": "sprinkler", "cat": "farm", "level": 8, "cost": 300, "seconds": 240.0, "name": "스프링클러", "desc": "상점에서 스프링클러를 살 수 있어요 (둘레 8칸에 물)"},
-	{"id": "rich_fertilizer", "cat": "farm", "level": 9, "cost": 300, "seconds": 240.0, "name": "좋은 비료", "desc": "비료 효과 +50 → +80"},
-	{"id": "auto_feeder", "cat": "animal", "level": 10, "cost": 400, "seconds": 300.0, "name": "자동 먹이통", "desc": "동물 먹이 주기에 에너지가 안 들어요"},
-	{"id": "fry", "cat": "cook", "level": 11, "cost": 400, "seconds": 300.0, "name": "볶기", "desc": "센 불에 볶아 볶음 요리를 만들어요", "skill": "fry"},
-	{"id": "big_basket", "cat": "farm", "level": 12, "cost": 500, "seconds": 300.0, "name": "큰 수확 바구니", "desc": "수확에 에너지가 안 들어요"},
-	{"id": "big_homes", "cat": "animal", "level": 13, "cost": 600, "seconds": 360.0, "name": "넓은 닭장과 축사", "desc": "닭과 젖소를 2마리씩 더 키워요"},
-	{"id": "sprinkler2", "cat": "farm", "level": 14, "cost": 700, "seconds": 420.0, "name": "고급 스프링클러", "desc": "둘레 24칸에 물을 주는 큰 스프링클러"},
-	{"id": "ferment", "cat": "cook", "level": 15, "cost": 800, "seconds": 480.0, "name": "발효", "desc": "요거트와 고추장을 담가요", "skill": "ferment"},
-	{"id": "greenhouse", "cat": "farm", "level": 16, "cost": 900, "seconds": 600.0, "name": "비닐하우스 비법", "desc": "기온이 안 맞아도 늘 알맞은 온도로 쳐서, 추위·더위 때문에 등급이 떨어지지 않아요"},
-	{"id": "otter_stamina", "cat": "life", "level": 17, "cost": 1000, "seconds": 600.0, "name": "해달 체력 단련", "desc": "최대 에너지 +30"},
-	{"id": "golden_hoe", "cat": "farm", "level": 18, "cost": 1200, "seconds": 600.0, "name": "황금 괭이", "desc": "밭 갈기에 에너지가 안 들어요"},
-	{"id": "lucky_harvest", "cat": "farm", "level": 19, "cost": 1500, "seconds": 720.0, "name": "풍년 비법", "desc": "수확할 때 4번에 1번 하나 더"},
-	{"id": "master_chef", "cat": "cook", "level": 20, "cost": 2000, "seconds": 900.0, "name": "요리 명인", "desc": "모든 요리 에너지 +25%"},
+	{"id": "boil", "cat": "cook", "level": 2, "cost": 40, "seconds": 30.0, "name": "끓이기", "desc": "냄비에 끓여 수프와 스튜를 만들어요", "skill": "boil"},
+	{"id": "steam", "cat": "cook", "level": 3, "cost": 80, "seconds": 60.0, "name": "찌기", "desc": "찜통으로 촉촉하게 익혀요", "skill": "steam"},
+	{"id": "sturdy_hoe", "cat": "farm", "level": 4, "cost": 100, "seconds": 90.0, "name": "튼튼한 괭이", "desc": "밭 갈기 에너지 2 → 1"},
+	{"id": "ox", "cat": "farm", "level": 5, "cost": 190, "seconds": 120.0, "name": "소 쟁기질", "desc": "소가 수확한 밭을 알아서 갈아 줘요"},
+	{"id": "bake", "cat": "cook", "level": 5, "cost": 190, "seconds": 120.0, "name": "오븐 굽기", "desc": "오븐으로 그라탕과 케이크를 구워요", "skill": "bake"},
+	{"id": "wide_cannon", "cat": "farm", "level": 6, "cost": 250, "seconds": 180.0, "name": "넓은 물대포", "desc": "물을 주면 위아래 양옆 밭도 같이 젖어요"},
+	{"id": "mix", "cat": "cook", "level": 7, "cost": 310, "seconds": 180.0, "name": "섞기", "desc": "섞고 버무려 화채와 김치를 만들어요", "skill": "mix"},
+	{"id": "sprinkler", "cat": "farm", "level": 8, "cost": 380, "seconds": 240.0, "name": "스프링클러", "desc": "상점에서 스프링클러를 살 수 있어요 (둘레 8칸에 물)"},
+	{"id": "rich_fertilizer", "cat": "farm", "level": 9, "cost": 380, "seconds": 240.0, "name": "좋은 비료", "desc": "비료 효과 +50 → +80"},
+	{"id": "auto_feeder", "cat": "animal", "level": 10, "cost": 500, "seconds": 300.0, "name": "자동 먹이통", "desc": "동물 먹이 주기에 에너지가 안 들어요"},
+	{"id": "fry", "cat": "cook", "level": 11, "cost": 800, "seconds": 300.0, "name": "볶기", "desc": "센 불에 볶아 볶음 요리를 만들어요", "skill": "fry"},
+	{"id": "big_basket", "cat": "farm", "level": 12, "cost": 1000, "seconds": 300.0, "name": "큰 수확 바구니", "desc": "수확에 에너지가 안 들어요"},
+	{"id": "big_homes", "cat": "animal", "level": 13, "cost": 1200, "seconds": 360.0, "name": "넓은 닭장과 축사", "desc": "닭장·축사 넓히기를 열어요 (상점에서 코인으로 지어요)"},
+	{"id": "sprinkler2", "cat": "farm", "level": 14, "cost": 1400, "seconds": 420.0, "name": "고급 스프링클러", "desc": "둘레 24칸에 물을 주는 큰 스프링클러"},
+	{"id": "ferment", "cat": "cook", "level": 15, "cost": 1600, "seconds": 480.0, "name": "발효", "desc": "요거트와 고추장을 담가요", "skill": "ferment"},
+	{"id": "greenhouse", "cat": "farm", "level": 16, "cost": 1800, "seconds": 600.0, "name": "비닐하우스 비법", "desc": "기온이 안 맞아도 늘 알맞은 온도로 쳐서, 추위·더위 때문에 등급이 떨어지지 않아요"},
+	{"id": "otter_stamina", "cat": "life", "level": 17, "cost": 2000, "seconds": 600.0, "name": "해달 체력 단련", "desc": "최대 에너지 +30"},
+	{"id": "golden_hoe", "cat": "farm", "level": 18, "cost": 2400, "seconds": 600.0, "name": "황금 괭이", "desc": "밭 갈기에 에너지가 안 들어요"},
+	{"id": "lucky_harvest", "cat": "farm", "level": 19, "cost": 3000, "seconds": 720.0, "name": "풍년 비법", "desc": "수확할 때 4번에 1번 하나 더"},
+	{"id": "master_chef", "cat": "cook", "level": 20, "cost": 4000, "seconds": 900.0, "name": "요리 명인", "desc": "모든 요리 에너지 +25%"},
 ]
 const RESEARCH_CAT_NAMES := {"cook": "요리", "farm": "농사", "animal": "동물", "life": "생활"}
 const RESEARCH_TALK := {  # 요리가 아닌 연구를 마쳤을 때 장면 (부엉이 박사)
@@ -378,7 +392,7 @@ const RESEARCH_TALK := {  # 요리가 아닌 연구를 마쳤을 때 장면 (부
 	"rich_fertilizer": [["owl", "낙엽과 조개껍데기를 섞었더니 아주 좋은 비료가 됐네."]],
 	"auto_feeder": [["owl", "먹이통을 달아 주었네. 이제 동물 먹이 주기가 훨씬 수월할 걸세."]],
 	"big_basket": [["owl", "큰 바구니를 짜 주었네. 이제 수확해도 지치지 않을 걸세, 부엉."]],
-	"big_homes": [["owl", "닭장과 축사를 넓혔네. 식구를 더 들여도 되겠어."]],
+	"big_homes": [["owl", "닭장과 축사를 넓히는 법을 알아냈네. 상점 '건물'에서 코인으로 넓혀 보게."]],
 	"sprinkler2": [["owl", "고급 스프링클러일세. 훨씬 멀리까지 물을 뿌린다네."]],
 	"greenhouse": [["owl", "비닐을 씌우는 비법일세. 춥든 덥든 작물이 늘 알맞은 온도에서 자라니 품질이 좋아질 거야."]],
 	"otter_stamina": [["owl", "아침마다 헤엄치기, 낮잠 자기... 해달 맞춤 운동법일세, 부엉."], ["otter:happy", "헤엄은 자신 있어요! 기운이 넘쳐요!"]],
@@ -522,10 +536,10 @@ const RARE_RELEASE := {1: 600, 2: 1500}
 const OX_BREEDS := {
 	"basic": {"name": "쟁기 소", "level": 5, "price": 200, "speed": 1.0, "till": 1.0, "nutrient": 0, "tint": "#ffffff",
 		"desc": "수확한 밭을 알아서 갈아 줘요"},
-	"strong": {"name": "튼튼한 일소", "level": 10, "price": 700, "speed": 1.6, "till": 0.6, "nutrient": 0, "tint": "#c8885a",
-		"desc": "걸음도 쟁기질도 훨씬 빨라요"},
-	"golden": {"name": "황금 쟁기 소", "level": 15, "price": 1800, "speed": 2.2, "till": 0.4, "nutrient": 10, "tint": "#ffd860",
-		"desc": "아주 빠르고, 갈면서 흙에 영양분 +10"},
+	"strong": {"name": "튼튼한 일소", "level": 10, "price": 700, "speed": 1.6, "till": 0.6667, "nutrient": 0, "tint": "#c8885a",
+		"desc": "걸음도 쟁기질도 빨라요 (한 칸 2초)"},
+	"golden": {"name": "황금 쟁기 소", "level": 15, "price": 1800, "speed": 2.2, "till": 0.3334, "nutrient": 10, "tint": "#ffd860",
+		"desc": "아주 빠르고 (한 칸 1초), 갈면서 흙에 영양분 +10"},
 }
 const OX_BREED_ORDER := ["basic", "strong", "golden"]
 
@@ -543,6 +557,31 @@ const BUILDING_INFO := {
 	"coop": {"level": 3, "price": 120, "desc": "닭을 키워 달걀을 얻어요"},
 	"barn": {"level": 5, "price": 250, "desc": "젖소를 키워 우유를 얻어요"},
 }
+# ---------- 건물 업그레이드 (사용자 결정 2026-12-01: 남는 코인을 쓸 곳) [임시 값] ----------
+# 부엌: 화덕을 하나 더 놓아 오래 걸리는 요리를 두 개 같이 올려요.
+# 닭장/축사 넓히기: 단계마다 닭장(축사) 하나에 들어가는 마리 수가 늘어요 (지어 둔 닭장 모두).
+const UPGRADES := {
+	"kitchen": [
+		{"level": 8, "price": 2000, "name": "화덕 하나 더", "desc": "오래 걸리는 요리를 두 개 같이 올려요"},
+	],
+	"coop": [
+		{"level": 13, "price": 3000, "research": "big_homes", "name": "닭장 넓히기 1단계", "desc": "닭장마다 닭 2마리 더", "add": 2},
+		{"level": 15, "price": 8000, "research": "big_homes", "name": "닭장 넓히기 2단계", "desc": "닭장마다 닭 2마리 더", "add": 2},
+		{"level": 17, "price": 20000, "research": "big_homes", "name": "닭장 넓히기 3단계", "desc": "닭장마다 닭 2마리 더", "add": 2},
+	],
+	"barn": [
+		{"level": 14, "price": 5000, "research": "big_homes", "name": "축사 넓히기 1단계", "desc": "축사마다 젖소 1마리 더", "add": 1},
+		{"level": 16, "price": 12000, "research": "big_homes", "name": "축사 넓히기 2단계", "desc": "축사마다 젖소 1마리 더", "add": 1},
+		{"level": 19, "price": 35000, "research": "big_homes", "name": "축사 넓히기 3단계", "desc": "축사마다 젖소 2마리 더", "add": 2},
+	],
+}
+const UPGRADE_ORDER := ["kitchen", "coop", "barn"]
+# Lv20 부터는 밭을 코인으로 더 사요 (사용자 결정 2026-12-01). 살수록 비싸져요: k번째 = 기본 + 오름 x (k-1)
+const EXTRA_FIELD_LEVEL := 20
+const EXTRA_FIELD_PRICE := 5000
+const EXTRA_FIELD_STEP := 2500
+const EXTRA_FIELD_MAX := 25
+
 const COOP_LEVEL := 3
 const BARN_LEVEL := 5
 
@@ -566,7 +605,7 @@ const TURTLE_REQUESTS := [
 	{"level": 6, "needs": {"corn_soup": 1}, "coins": 250, "xp": 40, "talk": "옥수수 수프가 그렇게 달고 고소하다던데. 한 그릇 맛보고 싶구먼.", "after": "옥수수 수프가 소문대로 달고 고소하더군. 이 나이에 새 맛을 알게 되다니."},
 	{"level": 7, "needs": {"strawberry_cake": 1}, "coins": 350, "xp": 50, "talk": "손녀 생일이라네. 딸기 케이크를 하나 부탁해도 되겠나?", "after": "손녀가 케이크를 보고 폴짝폴짝 뛰었다네. 해달 아저씨한테 고맙다고 전해 달라더군."},
 	{"level": 9, "needs": {"kimchi": 1}, "coins": 450, "xp": 70, "talk": "김장철이 왔구먼. 자네 배추로 담근 김치 맛 좀 보세.", "after": "자네 김치로 겨울 걱정 끝일세. 바닷가 이웃들한테도 조금씩 나눠 줬다네."},
-	{"level": 10, "needs": {"ginseng_porridge": 1}, "coins": 600, "xp": 90, "talk": "요즘 등딱지가 시리다네. 인삼 보양죽 한 그릇이면 백 년은 더 살겠어.", "after": "인삼죽을 먹었더니 등딱지가 반질반질해졌어. 백 년은 몰라도 십 년은 더 살겠구먼, 허허."},
+	{"level": 20, "needs": {"ginseng_porridge": 1}, "coins": 3000, "xp": 400, "talk": "요즘 등딱지가 시리다네. 인삼 보양죽 한 그릇이면 백 년은 더 살겠어.", "after": "인삼죽을 먹었더니 등딱지가 반질반질해졌어. 백 년은 몰라도 십 년은 더 살겠구먼, 허허."},
 	{"level": 11, "needs": {"tomato_soup": 1}, "coins": 700, "xp": 110, "talk": "빨간 토마토로 끓인 수프라... 이 늙은이도 한번 먹어 보세.", "after": "토마토 수프라는 거, 처음엔 빨개서 매운 줄 알았는데 새콤하니 좋더군."},
 	{"level": 13, "needs": {"sweet_potato": 5}, "coins": 900, "xp": 140, "talk": "다람쥐 꼬마가 고구마를 그렇게 좋아한다지 뭔가. 5개만 주겠나?", "after": "다람쥐 꼬마가 고구마를 볼에 잔뜩 넣고 가는 걸 봤다네. 볼이 이만했지, 허허."},
 	{"level": 15, "needs": {"fried_rice": 1}, "coins": 1100, "xp": 180, "talk": "볶음밥이라는 걸 들어 봤나? 쌀알이 톡톡 튄다더군.", "after": "볶음밥 쌀알이 정말 톡톡 튀더군. 이가 시원찮아도 먹기 좋았다네."},
@@ -688,6 +727,7 @@ const FEATURE_TIPS := [
 	{"id": "buy_sprinkler", "level": 8, "target": "shop", "research": "sprinkler", "text": "스프링클러가 생겼구먼! '상점'의 꾸미기 물건에서 스프링클러를 사서 밭 사이 풀밭에 놓아 보게."},
 	{"id": "sprinkler", "level": 8, "target": "lab", "text": "연구소에서 '스프링클러'를 연구하면 밭 사이에 놓아 둘레 밭에 물을 알아서 줄 수 있다네."},
 	{"id": "regular", "level": 5, "target": "market", "text": "이제 공판장 단골일세. 작물을 팔면 값을 20% 더 쳐 준다네."},
+	{"id": "long_crops", "level": 10, "target": "", "text": "와사비 씨앗이 생겼구먼! 와사비는 다 자라는 데 6시간이나 걸린다네. 대신 값이 아주 좋지. 잠자러 가기 전이나 오래 자리를 비울 때 심어 두게. 나중엔 아스파라거스와 인삼도 열린다네."},
 	{"id": "big_crops", "level": 6, "target": "", "text": "이제부터 열리는 작물은 20~30분이 걸린다네. 심고 물을 준 뒤 다른 일을 하다 오게. 물은 30분 동안 마르지 않지."},
 ]
 
@@ -859,7 +899,7 @@ const STORY := [
 		"reward": {"coins": 300}, "scene": [
 		["turtle", "겨울이 오기 전에 김치를 담가야지. 혼자 먹는 김치보다 나눠 먹는 김치가 맛있다네."],
 		["otter", "바다에선 늘 혼자였는데... 이번엔 이웃들과 나눠 볼게요."]]},
-	{"level": 10, "title": "인생 2막", "goal": "coins", "need": 2000, "goal_text": "코인 %d개 모으기",
+	{"level": 10, "title": "인생 2막", "goal": "upgrade", "need": 1, "goal_text": "건물 업그레이드 %d번 하기 (상점 '건물')",
 		"reward": {"coins": 500, "deco_well": 1}, "scene": [
 		["seagull:sad", "해달! 소문 들었어. 육지에서 제일 멋진 농장을 한다며? 그리고... 파도 코인은 망했어."],
 		["otter:happy", "하하, 그럴 줄 알았어. 괜찮아?"],
@@ -869,7 +909,7 @@ const STORY := [
 			["이젠 괜찮아", [["otter:happy", "이젠 괜찮아. 순무는 매일 조금씩 크고, 그게 더 짜릿하더라."]]]]],
 		["seagull", "...너 많이 변했다. 좋은 쪽으로."],
 		["turtle:happy", "허허, 이제 자네는 진짜 농부일세. 오늘부터는 내가 가르칠 게 아니라 같이 고민할 일이 많겠구먼."],
-		["turtle", "든든한 곳간부터 채워 보게나. 곳간이 차야 이웃도 챙길 수 있는 법이라네."]]},
+		["turtle", "이제 농장을 키울 때일세. 상점에서 부엌이든 닭장이든 하나 넓혀 보게나. 곳간이 넓어야 이웃도 챙길 수 있는 법이라네."]]},
 	{"level": 11, "title": "빨간 열매", "goal": "harvest_tomato", "need": 10, "goal_text": "토마토 %d개 수확하기",
 		"reward": {"coins": 600, "fertilizer": 3}, "scene": [
 		["owl:happy", "부엉! 연구소 창밖으로 보니 자네 밭이 참 훌륭하더군. 토마토라는 걸 키워 볼 텐가?"],
@@ -937,9 +977,9 @@ const STORY := [
 		["raccoon", "...그것도 나쁘지 않네요. 사실 저도 다리 나무 값에 조금 보탰어요. 비밀이에요!"],
 		["squirrel", "저도 도토리 백 개 냈어요! 아, 도토리는 안 받는대요..."],
 		["chef", "잔치 음식은 내가 맡을게. 해달, 너는 에이드만 맛있게 만들어!"]]},
-	{"level": 20, "title": "바다와 육지 사이", "goal": "coins", "need": 20000, "goal_text": "코인 %d개 모으기",
+	{"level": 20, "title": "바다와 육지 사이", "goal": "upgrade_all", "need": 7, "goal_text": "건물 업그레이드 끝까지 하기 (%d단계)",
 		"reward": {"coins": 5000, "deco_windmill": 1}, "scene": [
-		["beaver", "해달 씨! 다리 뼈대가 다 섰슈. 이제 마지막 나무 값만 모으면 바다까지 이어져유!"],
+		["beaver", "해달 씨! 다리 뼈대가 다 섰슈. 해달 씨 농장 공사 하면서 남는 나무로 마지막 판자를 깔면 바다까지 이어져유!"],
 		["seagull", "해달, 바다 마을에 네 농장 소문이 다 퍼졌어. 다리가 놓이면... 이제 돌아올 거야?"],
 		["otter", "음...", [
 			["아직이야", [["otter", "아직이야. 최고의 농장주가 되면, 그때 당당하게 돌아갈 거야."]]],
@@ -1002,9 +1042,9 @@ const FESTIVALS := {
 	"summer": {"name": "수박 축제", "color": "#ff6a5a",
 		"items": {"potato": 1, "corn": 2, "watermelon": 4, "fried_egg": 3, "grilled_corn": 6, "watermelon_punch": 12}},
 	"autumn": {"name": "풍년 축제", "color": "#f0a030",
-		"items": {"potato": 1, "pumpkin": 2, "pumpkin_porridge": 6, "potato_stew": 6, "corn_soup": 10, "ginseng": 5}},
+		"items": {"potato": 1, "pumpkin": 2, "pumpkin_porridge": 6, "potato_stew": 6, "corn_soup": 10, "ginseng": 20}},
 	"winter": {"name": "눈꽃 축제", "color": "#8ac8f0",
-		"items": {"turnip": 1, "milk": 3, "cabbage": 2, "turnip_soup": 5, "kimchi": 12, "ginseng_porridge": 14}},
+		"items": {"turnip": 1, "milk": 3, "cabbage": 2, "turnip_soup": 5, "kimchi": 12, "ginseng_porridge": 25}},
 }
 const FESTIVAL_TIERS := [
 	{"points": 10, "reward": {"coins": 60, "fertilizer": 1}},

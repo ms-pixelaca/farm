@@ -1027,10 +1027,16 @@ func _on_leveled_up(level: int, _unlock_text: String) -> void:
 	_fill_levelup_news(level)
 	_levelup_text.text = "에너지 가득! (최대 %d)   코인 +%d" % [max_e, level * GameData.LEVELUP_COINS]
 	_levelup.visible = true
-	_levelup.pivot_offset = _levelup.size * 0.5
-	_levelup.scale = Vector2(0.6, 0.6)
+	_levelup.reset_size()
+	_levelup.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	# 글씨 '아주 크게'에서 새로 열린 것이 많으면 창이 화면보다 커져요. 그땐 다 보이게 조금 줄여요 (2026-12-01)
+	var need := _levelup.get_combined_minimum_size()
+	var avail := _root.size - Vector2(20, 20)
+	var k := minf(1.0, minf(avail.x / maxf(1.0, need.x), avail.y / maxf(1.0, need.y)))
+	_levelup.pivot_offset = need * 0.5
+	_levelup.scale = Vector2(0.6, 0.6) * k
 	var tw := create_tween()
-	tw.tween_property(_levelup, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_levelup, "scale", Vector2(k, k), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _fill_levelup_news(level: int) -> void:
@@ -2017,6 +2023,19 @@ func _build_shop_window(root: Control) -> void:
 		if kind == "kitchen":
 			_tour_targets["shop_kitchen"] = brow.line
 
+	# 건물 업그레이드 (사용자 결정 2026-12-01: 부엌 화덕 하나 더, 닭장/축사 넓히기)
+	_shop_section(bpage, "업그레이드: 지은 건물을 더 좋게 만들어요")
+	var ugrid := GridContainer.new()
+	ugrid.columns = 2
+	ugrid.add_theme_constant_override("h_separation", 18)
+	ugrid.add_theme_constant_override("v_separation", 6)
+	bpage.add_child(ugrid)
+	for kind in GameData.UPGRADE_ORDER:
+		var urow := _shop_row(ugrid, kind, "upg_" + kind)
+		urow.line.custom_minimum_size.x = 390
+		urow.button.pressed.connect(func(): GameState.buy_upgrade(kind))
+		_shop_rows["btn_upg_" + kind] = urow.button
+
 	# 밭 (밭 칸, 비료)
 	var fpage: VBoxContainer = _shop_pages["field"]
 	_shop_section(fpage, "밭은 레벨이 오를수록 더 많이 가질 수 있어요")
@@ -2027,6 +2046,12 @@ func _build_shop_window(root: Control) -> void:
 		if GameState.inventory.get("field", 0) > 0 or GameState.buy("field"):
 			_set_shop_open(false)
 			GameState.start_placing_field())
+	var buy_xf := _shop_row(fpage, "item_field", "extra_field")
+	buy_xf.button.pressed.connect(func():
+		if GameState.buy_extra_field():
+			_set_shop_open(false)
+			GameState.start_placing_field())
+	_shop_rows["btn_extra_field"] = buy_xf.button
 	var buy_fert := _shop_row(fpage, "item_fertilizer", "fertilizer")
 	buy_fert.button.text = "%d 코인" % GameData.FERTILIZER_PRICE
 	buy_fert.button.pressed.connect(func(): GameState.buy("fertilizer"))
@@ -2243,7 +2268,7 @@ func _update_shop() -> void:
 		var state: String = "지었어요" if built else ("Lv.%d 해금" % bi.level if GameState.level < int(bi.level) else bi.desc)
 		if multi and GameState.has_building(kind):
 			var an: Dictionary = GameData.ANIMALS["chicken" if kind == "coop" else "cow"]
-			state = "%d개 있어요 · 하나 더 지으면 %s %d마리 더" % [GameState.building_count(kind), an.name, an.max]
+			state = "%d개 있어요 · 하나 더 지으면 %s %d마리 더" % [GameState.building_count(kind), an.name, int(an.max) + GameState.upgrade_bonus(kind)]
 		_shop_rows["bld_" + kind].text = "%s\n%s" % [GameData.BUILDING_NAMES[kind], state]
 		b.text = "완료" if built else "%d 코인" % bi.price
 		b.disabled = built
@@ -2251,6 +2276,37 @@ func _update_shop() -> void:
 		# 처음 안내 중엔 지을 건물 줄을 반짝여요
 		var hot: bool = kind == "kitchen" and GameState.tutorial_step().get("id", "") == "build"
 		b.modulate = Color(1, 1, 1, b.modulate.a).lerp(Color(1.5, 1.35, 0.6, 1), (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)) if hot else 0.0)
+	for kind in GameData.UPGRADE_ORDER:
+		var u: Dictionary = GameState.next_upgrade(kind)
+		var ub: Button = _shop_rows["btn_upg_" + kind]
+		var total: int = GameData.UPGRADES[kind].size()
+		if u.is_empty():
+			var last: Dictionary = GameData.UPGRADES[kind][total - 1]
+			_shop_rows["upg_" + kind].text = "%s\n끝까지 했어요" % str(last.name).replace(" 3단계", "").replace(" 2단계", "").replace(" 1단계", "")
+			ub.text = "완료"
+			ub.disabled = true
+			ub.modulate.a = 1.0
+			continue
+		var ust: String = u.desc
+		if not GameState.has_building(kind):
+			ust = "%s 먼저 지어요" % GameState.josa(GameData.BUILDING_NAMES[kind], "을를")
+		elif GameState.level < int(u.level):
+			ust = "Lv.%d 해금 · %s" % [int(u.level), u.desc]
+		elif u.has("research") and not GameState.researched(str(u.research)):
+			ust = "연구 '%s' 필요" % GameState.research_name(str(u.research))
+		_shop_rows["upg_" + kind].text = "%s%s\n%s" % [u.name, "" if total == 1 else " (%d/%d)" % [GameState.upgrade_level(kind) + 1, total], ust]
+		ub.text = "%d 코인" % int(u.price)
+		ub.disabled = false
+		ub.modulate.a = 1.0 if GameState.can_upgrade(kind) == "" else 0.5
+	var xf_why: String = GameState.can_buy_extra_field()
+	if GameState.level < GameData.EXTRA_FIELD_LEVEL:
+		_shop_rows.extra_field.text = "밭 더 사기 (코인)\nLv.%d 해금 · 레벨 한도보다 밭을 더 가져요" % GameData.EXTRA_FIELD_LEVEL
+	elif GameState.bought_fields >= GameData.EXTRA_FIELD_MAX:
+		_shop_rows.extra_field.text = "밭 더 사기\n더 살 수 있는 밭이 없어요"
+	else:
+		_shop_rows.extra_field.text = "밭 더 사기 (코인, 살수록 비싸져요)\n산 밭 %d / %d칸" % [GameState.bought_fields, GameData.EXTRA_FIELD_MAX]
+	_shop_rows.btn_extra_field.text = "%d 코인" % GameState.extra_field_price()
+	_shop_rows.btn_extra_field.modulate.a = 1.0 if xf_why == "" else 0.5
 	for id in GameData.DECO_ORDER:
 		var d: Dictionary = GameData.DECOS[id]
 		var have: int = GameState.inventory.get(id, 0)
@@ -3826,14 +3882,18 @@ func _set_cook_skill_tab(sk_id: String) -> void:
 
 
 func _update_kitchen() -> void:
-	var ck: Dictionary = GameState.cooking
-	if ck.recipe == "":
-		_kitchen_rows.pot.text = "화덕: 비어 있어요. 오래 걸리는 요리는 화덕에 올려 두고 나중에 꺼내요"
-	elif ck.left > 0.0:
-		var left := int(ceil(ck.left))
-		_kitchen_rows.pot.text = "화덕: %s 끓는 중... %d분 %d초 남음" % [GameData.RECIPES[ck.recipe].name, left / 60, left % 60]
-	else:
-		_kitchen_rows.pot.text = "화덕: %s 완성! 화덕을 누르면 꺼내요" % GameData.RECIPES[ck.recipe].name
+	var pots := []
+	for k in GameState.stoves():
+		var ck: Dictionary = GameState.cooking if k == 0 else GameState.cooking2
+		var nm := "화덕" if GameState.stoves() == 1 else "화덕%d" % (k + 1)
+		if ck.recipe == "":
+			pots.append("%s: 비어 있어요%s" % [nm, ". 오래 걸리는 요리는 화덕에 올려 두고 나중에 꺼내요" if GameState.stoves() == 1 else ""])
+		elif ck.left > 0.0:
+			var left := int(ceil(ck.left))
+			pots.append("%s: %s 끓는 중... %d분 %d초 남음" % [nm, GameData.RECIPES[ck.recipe].name, left / 60, left % 60])
+		else:
+			pots.append("%s: %s 완성! 화덕을 누르면 꺼내요" % [nm, GameData.RECIPES[ck.recipe].name])
+	_kitchen_rows.pot.text = "   ".join(pots)
 	var any_food := false
 	var groups := [[], [], []]  # 지금 만들 수 있음 / 재료·화덕 기다림 / 아직 잠김
 	var tab_has := {}

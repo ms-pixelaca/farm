@@ -1007,7 +1007,11 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 
 func _draw_kitchen(c: Vector2) -> void:
 	_draw_building("kitchen", c)
+	# 화덕이 두 개면 다 된 쪽을 먼저, 아니면 끓는 쪽을 보여 줘요
 	var ck: Dictionary = GameState.cooking
+	var ck2: Dictionary = GameState.cooking2
+	if ck2.recipe != "" and (ck.recipe == "" or (ck2.left <= 0.0 and ck.left > 0.0)):
+		ck = ck2
 	if ck.recipe == "":
 		return
 	var pot := c + Vector2(7 if GameState.building_flip.get("kitchen", false) else -7, -84) * _bk("kitchen")
