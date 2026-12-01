@@ -214,6 +214,20 @@ var _tour_kind := ""         # "open" 첫 안내, "replay" 설정에서 다시 �
 var _tour_vars := {}         # 상황 안내 글에 넣을 말 ({fields}, {building}, {weather})
 var _built_wait := 0.0       # 건물을 지은 뒤 조금 있다가 꾸미기 안내
 var _tour_rest := 0.0        # 상황 안내가 끝난 뒤 다음 안내까지 쉬는 시간 (줄줄이 나오지 않게)
+var _book_layer: Control     # 도감 창
+var _book_tab := "crop"
+var _book_sel := ""           # 도감에서 고른 칸
+var _book_tab_btns := {}
+var _book_grid: GridContainer
+var _book_scroll: ScrollContainer
+var _book_detail: VBoxContainer
+var _book_reward: HBoxContainer
+var _book_head: Label
+var _book_foot: Label
+var _book_dot: Control        # 도감 버튼 빨간 점 (받을 보물 상자)
+var _book_banner: PanelContainer  # "도감에 새로 등록!" 알림
+var _book_banner_t := 0.0
+var _book_queue: Array = []   # 한꺼번에 여러 개 등록되면 차례로 보여 줘요
 var _tour_targets := {}       # 이름 -> 강조할 Control
 
 const INTRO_SCENES := [  # 프롤로그 《해달의 첫 밭》. 사진 n 장 = assets/art/intro/intro_n.png, "photo": 0 이면 사진은 그대로 두고 글만
@@ -439,13 +453,23 @@ func _ready() -> void:
 	_daily_dot.size = Vector2(26, 26)
 	_daily_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	daily.add_child(_daily_dot)
+	var book_btn := _round_button(side, "res://assets/art/icon_book.png", "도감")
+	book_btn.pressed.connect(_open_book)
+	_book_dot = Panel.new()
+	_book_dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 13))
+	_book_dot.position = Vector2(84, 2)
+	_book_dot.size = Vector2(26, 26)
+	_book_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	book_btn.add_child(_book_dot)
+	_book_dot.visible = false
 	var settings := _round_button(side, "res://assets/art/icon_settings.png", "설정")
 	settings.pressed.connect(_open_settings)
-	_side_buttons = [shop, edit, daily, settings]
+	_side_buttons = [shop, edit, daily, book_btn, settings]
 	_side_box = side
 	_tour_targets["shop"] = shop
 	_tour_targets["edit"] = edit
 	_tour_targets["daily"] = daily
+	_tour_targets["book"] = book_btn
 	_tour_targets["settings"] = settings
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -473,6 +497,7 @@ func _ready() -> void:
 	_build_kitchen_window(root)
 	_build_market_window(root)
 	_build_levels_window(root)
+	_build_book_window(root)
 	_build_daily_window(root)
 	_build_settings_window(root)
 	_build_festival_window(root)
@@ -672,6 +697,8 @@ func _process(delta: float) -> void:
 		elif _raccoon_sig() != _raccoon_layer.get_meta("sig", ""):
 			_fill_raccoon()
 	_daily_dot.visible = GameState.daily_alert()
+	_book_dot.visible = GameState.book_alert()
+	_update_book_banner(delta)
 	if _daily_layer.visible and _daily_sig() != _daily_layer.get_meta("sig", ""):
 		_fill_daily()  # 진행이 바뀌었을 때만 다시 그려요
 
@@ -948,7 +975,7 @@ func _check_window_pop() -> void:
 	## 창이 새로 열리면 "뽀옹" 소리
 	var n := 0
 	for l in [_bag_layer, _shop_layer, _kitchen_layer, _market_layer, _daily_layer, _settings_layer, _home_layer, _animal_layer, _mate_layer,
-			_levels_layer, _lab_layer, _fest_layer, _raccoon_layer, _talk_layer, _result_layer]:
+			_levels_layer, _book_layer, _lab_layer, _fest_layer, _raccoon_layer, _talk_layer, _result_layer]:
 		if l.visible:
 			n += 1
 	if n > _open_count:
@@ -1666,6 +1693,7 @@ func _open_raccoon() -> void:
 		return
 	_fill_raccoon()
 	_raccoon_layer.visible = true
+	GameState.book_meet("raccoon")
 
 
 func _raccoon_sig() -> String:
@@ -1838,7 +1866,7 @@ func _maybe_show_story() -> void:
 		return  # 안내를 막 마쳤으면 할아버지 마지막 인사를 먼저 읽게 해요
 	if _intro.visible or _title.visible or _tour_layer.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
-			or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or GameState.edit_mode or GameState.placing_field \
+			or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible or GameState.edit_mode or GameState.placing_field \
 			or GameState.placing_deco != "" or GameState.placing_building != "" or _result_layer.visible or _lab_layer.visible:
 		return
 	show_story()
@@ -2149,6 +2177,8 @@ func _breed_tex_path(kind: String, breed: String) -> String:
 func _breed_tint(kind: String, breed: String) -> Color:
 	if breed != "basic" and ResourceLoader.exists("res://assets/art/%s_%s_idle.png" % [kind, breed]):
 		return Color.WHITE
+	if not GameData.ANIMAL_BREEDS.has(kind):
+		return Color(GameData.OX_BREEDS.get(breed, {}).get("tint", "#ffffff")) if kind == "ox" else Color.WHITE
 	var t: String = GameData.ANIMAL_BREEDS[kind].get(breed, {}).get("tint", "#ffffff")
 	if t == "rainbow":
 		return Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0002, 1.0), 0.35, 1.0)
@@ -3204,7 +3234,7 @@ func _update_stick() -> void:
 	var vp := _root.size
 	_stick.visible = not (_intro.visible or _title.visible or _levelup.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
 			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
-			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible)
+			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible)
 	_stick.locked = _tour_layer.visible  # 안내 중엔 조이스틱을 눌러도 안내가 넘어가게
 	var bottom := vp.y - 10.0
 	# 엄지가 닿기 편하게 왼쪽 끝이 아니라 화면 가로 1/4 쯤에 둬요
@@ -3305,7 +3335,7 @@ func _set_guide_who(who: String) -> void:
 
 func _update_guide(delta: float) -> void:
 	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _title.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
-			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible
+			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible
 	var step := GameState.tutorial_step()
 	# 심기·물 주기 같은 도구를 쓰거나 건물을 놓는 중에는 다른 안내를 미뤄 둬요 (다 하고 나면 떠요)
 	var tool_busy := GameState.brush != "" or GameState.placing_building != ""
@@ -3405,6 +3435,8 @@ func _maybe_context_tour(busy: bool, step: Dictionary, delta: float) -> void:
 		start_context_tour(["edit"], {"building": GameData.bname(GameState.last_built)})
 	elif GameState.daily_alert() and not seen.has("daily"):
 		start_context_tour(["daily"])
+	elif GameState.book_total() > 0 and _book_banner_t <= 0.0 and _book_queue.is_empty() and not seen.has("book"):
+		start_context_tour(["book"])
 	elif GameState.current_weather() in ["rain", "snow"] and not seen.has("date"):
 		start_context_tour(["date"], {"weather": "눈이" if GameState.current_weather() == "snow" else "비가"})
 
@@ -3531,6 +3563,8 @@ func open_npc(npc: String) -> void:
 	_talk_npc = npc
 	GameState.talking_npc = npc
 	_talk_layer.visible = false
+	if not npc in ["turtle", "chef", "owl"]:
+		GameState.book_meet(npc)  # 거북·셰프·부엉이는 첫인사가 끝나면 등록돼요
 	if npc == "turtle" and not GameState.turtle_met:
 		play_talk(NpcData.TURTLE_HELLO, "", func():
 			GameState.turtle_met = true
@@ -6371,3 +6405,426 @@ func _end_tour() -> void:
 	_tour_layer.visible = false
 	if _tour_kind == "context":
 		_tour_rest = 12.0
+
+
+# ---------- 도감 ----------
+# 탭(작물/요리/동물/이웃) + 왼쪽 칸 목록 + 오른쪽 설명 + 아래 보물 상자. 못 찾은 칸은 까만 그림자와 ???
+
+func _build_book_window(root: Control) -> void:
+	var p := _popup(root, "도감", 1080)
+	_book_layer = p[0]
+	var box: VBoxContainer = p[1]
+	_book_head = p[2].get_child(0)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	box.add_child(tabs)
+	for tab in GameData.BOOK_TABS:
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(170, 54)
+		b.add_theme_font_size_override("font_size", 22)
+		b.pressed.connect(func():
+			Sfx.play("click")
+			_book_tab = tab
+			_book_sel = ""
+			_fill_book())
+		tabs.add_child(b)
+		var dot := Panel.new()
+		dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 11))
+		dot.position = Vector2(152, -6)
+		dot.size = Vector2(22, 22)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(dot)
+		_book_tab_btns[tab] = [b, dot]
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	box.add_child(body)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 4)
+	body.add_child(left)
+	_book_scroll = ScrollContainer.new()
+	_book_scroll.custom_minimum_size = Vector2(6 * 110 + 4, 372)
+	_book_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left.add_child(_book_scroll)
+	_book_grid = GridContainer.new()
+	_book_grid.columns = 6
+	_book_grid.add_theme_constant_override("h_separation", 8)
+	_book_grid.add_theme_constant_override("v_separation", 8)
+	_book_scroll.add_child(_book_grid)
+	_book_foot = _ink_label("", 18)
+	left.add_child(_book_foot)
+	var det := PanelContainer.new()
+	var dsb := _round_style(Color("#fffaf0"), Color("#c49a68"), 3, 20)
+	dsb.set_content_margin_all(14)
+	det.add_theme_stylebox_override("panel", dsb)
+	det.custom_minimum_size = Vector2(340, 400)
+	body.add_child(det)
+	_book_detail = VBoxContainer.new()
+	_book_detail.add_theme_constant_override("separation", 6)
+	det.add_child(_book_detail)
+	_book_reward = HBoxContainer.new()
+	_book_reward.add_theme_constant_override("separation", 10)
+	box.add_child(_book_reward)
+	# 처음 등록 알림 (농장 화면 오른쪽 위, 버튼 옆)
+	_book_banner = PanelContainer.new()
+	var bsb := _round_style(Color("#fff4dc"), Color("#ffb52e"), 4, 22)
+	bsb.content_margin_left = 12
+	bsb.content_margin_right = 18
+	bsb.content_margin_top = 6
+	bsb.content_margin_bottom = 6
+	_book_banner.add_theme_stylebox_override("panel", bsb)
+	_book_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_book_banner.visible = false
+	_book_banner.z_index = 90
+	root.add_child(_book_banner)
+	var bh := HBoxContainer.new()
+	bh.add_theme_constant_override("separation", 10)
+	bh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_book_banner.add_child(bh)
+	var bi := TextureRect.new()
+	bi.name = "Icon"
+	bi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bi.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	bi.custom_minimum_size = Vector2(64, 64)
+	bi.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bh.add_child(bi)
+	var bt := VBoxContainer.new()
+	bt.add_theme_constant_override("separation", 0)
+	bt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bh.add_child(bt)
+	var l1 := _ink_label("도감에 새로 등록!", 18)
+	l1.name = "Top"
+	l1.add_theme_color_override("font_color", Color("#e08a00"))
+	bt.add_child(l1)
+	var l2 := _ink_label("", 28)
+	l2.name = "Name"
+	bt.add_child(l2)
+	GameState.book_found.connect(func(tab, id):
+		_book_queue.append([tab, id]))
+
+
+func _open_book() -> void:
+	_close_tile_menu()
+	# 받을 상자나 NEW 가 있는 탭을 먼저 보여 줘요
+	if not GameState.book_can_claim(_book_tab) and GameState.book_new_count(_book_tab) == 0:
+		for tab in GameData.BOOK_TABS:
+			if GameState.book_can_claim(tab) or GameState.book_new_count(tab) > 0:
+				_book_tab = tab
+				break
+	_book_sel = ""
+	_fill_book()
+	_book_layer.visible = true
+
+
+func _book_icon(tab: String, id: String, icon: TextureRect) -> void:
+	icon.modulate = Color.WHITE
+	match tab:
+		"crop", "dish":
+			icon.texture = load("res://assets/art/item_%s.png" % id)
+		"animal":
+			_set_animal_icon(icon, id.get_slice(":", 0), id.get_slice(":", 1))
+		"npc":
+			icon.texture = _story_face_texture(id)
+
+
+func _book_name(tab: String, id: String) -> String:
+	match tab:
+		"crop":
+			return GameData.CROPS[id].name
+		"dish":
+			return GameData.RECIPES[id].name
+		"animal":
+			var kind := id.get_slice(":", 0)
+			var breed := id.get_slice(":", 1)
+			if kind == "ox":
+				return GameData.OX_BREEDS[breed].name
+			return GameData.ANIMAL_BREEDS[kind][breed].name
+		"npc":
+			return NpcData.NPCS[id].name
+	return id
+
+
+func _book_rare(tab: String, id: String) -> bool:
+	if tab == "animal" and id.get_slice(":", 0) != "ox":
+		return int(GameData.ANIMAL_BREEDS[id.get_slice(":", 0)][id.get_slice(":", 1)].rare) > 0
+	if tab == "dish":
+		return GameData.RECIPES[id].get("secret", false)
+	return false
+
+
+func _fill_book() -> void:
+	var tab := _book_tab
+	var ids: Array = GameState.book_ids(tab)
+	_book_head.text = "도감  %d / %d" % [GameState.book_total(), _book_all_count()]
+	for t in GameData.BOOK_TABS:
+		var bd: Array = _book_tab_btns[t]
+		var b: Button = bd[0]
+		b.text = "%s %d/%d" % [GameData.BOOK_TAB_NAMES[t], GameState.book_count(t), GameState.book_ids(t).size()]
+		var on: bool = t == tab
+		var sb := _round_style(Color("#ffb52e") if on else Color("#e8d4b0"), Color.WHITE if on else Color("#c49a68"), 3, 20)
+		for st in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(st, sb)
+		bd[1].visible = GameState.book_can_claim(t) or GameState.book_new_count(t) > 0
+	for c in _book_grid.get_children():
+		c.queue_free()
+	if _book_sel == "" or not _book_sel in ids:
+		_book_sel = ""
+		for id in ids:  # NEW 가 있으면 그것부터, 아니면 찾은 첫 칸
+			if GameState.book_entry(tab, id).get("new", false):
+				_book_sel = id
+				break
+		if _book_sel == "":
+			_book_sel = ids[0]
+	for id in ids:
+		_book_grid.add_child(_book_card(tab, id))
+	if tab == "dish":
+		_book_foot.text = "엉뚱한 자유 요리 %d가지를 맛봤어요" % GameState.book_free.size() if not GameState.book_free.is_empty() else "부엌의 '마음대로 요리'에서 숨은 레시피를 찾아봐요"
+	elif tab == "animal":
+		_book_foot.text = "좋은 품종과 희귀종은 교배로 만나요"
+	else:
+		_book_foot.text = ""
+	_book_foot.visible = _book_foot.text != ""
+	_fill_book_detail()
+	_fill_book_reward()
+
+
+func _book_all_count() -> int:
+	var n := 0
+	for t in GameData.BOOK_TABS:
+		n += GameState.book_ids(t).size()
+	return n
+
+
+func _book_card(tab: String, id: String) -> Control:
+	var known := GameState.book_has(tab, id)
+	var e := GameState.book_entry(tab, id)
+	var sel := id == _book_sel
+	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	card.custom_minimum_size = Vector2(102, 118)
+	var border := Color("#ffb020") if sel else (Color("#e8b830") if known and _book_rare(tab, id) else Color("#c49a68"))
+	var bg := Color("#fff0c8") if sel else (Color("#f3dfb8") if known else Color("#ddd2c0"))
+	var sb := _round_style(bg, border, 5 if sel else 3, 16)
+	sb.set_content_margin_all(4)
+	card.add_theme_stylebox_override("panel", sb)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(v)
+	var icon := TextureRect.new()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(90, 82)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_book_icon(tab, id, icon)
+	if not known:
+		icon.modulate = Color(0.16, 0.12, 0.1, 0.6)  # 까만 그림자
+	v.add_child(icon)
+	var name := _ink_label(_book_name(tab, id) if known else "???", 16)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name.clip_text = true
+	name.custom_minimum_size.x = 92
+	if not known:
+		name.add_theme_color_override("font_color", Color("#8a7a6a"))
+	v.add_child(name)
+	if known and e.get("new", false):
+		var nw := Label.new()
+		nw.text = "NEW"
+		nw.add_theme_font_size_override("font_size", 15)
+		nw.add_theme_constant_override("outline_size", 0)
+		var nsb := _round_style(Color("#ff4a3a"), Color.WHITE, 2, 9)
+		nsb.content_margin_left = 5
+		nsb.content_margin_right = 5
+		nw.add_theme_stylebox_override("normal", nsb)
+		nw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		nw.size_flags_horizontal = Control.SIZE_SHRINK_END
+		nw.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		card.add_child(nw)
+	if known and tab == "crop" and int(e.get("g", -1)) >= 0:
+		var g := int(e.g)
+		var gl := Label.new()
+		gl.text = GameData.GRADE_NAMES[g]
+		gl.add_theme_font_size_override("font_size", 15)
+		gl.add_theme_constant_override("outline_size", 0)
+		var gsb := _round_style([Color("#a0a0a0"), Color("#5fb04a"), Color("#f0b020")][g], Color.WHITE, 2, 11)
+		gsb.content_margin_left = 5
+		gsb.content_margin_right = 5
+		gl.add_theme_stylebox_override("normal", gsb)
+		gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		gl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		card.add_child(gl)
+	_on_slot_tap(card, func():
+		Sfx.play("click")
+		_book_sel = id
+		GameState.book_seen(tab, id)
+		_fill_book())
+	return card
+
+
+func _book_line(text: String, size := 19, color := INK) -> Label:
+	var l := _ink_label(text, size)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 310
+	l.add_theme_color_override("font_color", color)
+	_book_detail.add_child(l)
+	return l
+
+
+func _fill_book_detail() -> void:
+	for c in _book_detail.get_children():
+		c.queue_free()
+	var tab := _book_tab
+	var id := _book_sel
+	if id == "":
+		return
+	var known := GameState.book_has(tab, id)
+	var e := GameState.book_entry(tab, id)
+	GameState.book_seen(tab, id)
+	var icon := TextureRect.new()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(310, 150)
+	_book_icon(tab, id, icon)
+	if not known:
+		icon.modulate = Color(0.16, 0.12, 0.1, 0.6)
+	_book_detail.add_child(icon)
+	var name := _book_line(_book_name(tab, id) if known else "???", 30)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var gray := Color("#8a7a6a")
+	match tab:
+		"crop":
+			var c: Dictionary = GameData.CROPS[id]
+			if known:
+				_book_line("제철: %s · 자라는 데 %s" % [GameData.crop_months_text(id), GameData.grow_days_text(id)])
+				_book_line("지금까지 %d개 거뒀어요" % int(e.n))
+				if int(e.g) >= 0:
+					_book_line("가장 좋은 등급: %s" % GameData.GRADE_NAMES[int(e.g)], 19, [gray, Color("#3f8a30"), Color("#d08a00")][int(e.g)])
+			else:
+				_book_line("아직 거두지 못했어요", 19, gray)
+				_book_line("Lv.%d 부터 심을 수 있어요" % int(c.unlock_level) if GameState.level < int(c.unlock_level) else "씨를 뿌려 처음 거두면 등록돼요", 19, gray)
+		"dish":
+			var r: Dictionary = GameData.RECIPES[id]
+			if known:
+				var needs := []
+				for item in r.needs:
+					needs.append("%s %d" % [GameData.item_name(item), r.needs[item]])
+				_book_line("%s · %s" % [GameData.SKILLS[r.skill].name, ", ".join(needs)])
+				_book_line("에너지 +%d" % int(r.energy))
+				_book_line("지금까지 %d번 만들었어요" % int(e.n))
+				if r.get("secret", false):
+					_book_line("마음대로 요리에서 찾은 숨은 레시피예요", 18, Color("#d08a00"))
+			elif r.get("secret", false):
+				_book_line("숨은 레시피예요", 19, gray)
+				_book_line("부엌의 '마음대로 요리'에서 %s 기술로 이것저것 만들어 봐요" % GameData.SKILLS[r.skill].name, 19, gray)
+			else:
+				_book_line("아직 만들어 보지 못했어요", 19, gray)
+				_book_line("Lv.%d · %s 기술로 만들어요" % [int(r.unlock_level), GameData.SKILLS[r.skill].name], 19, gray)
+		"animal":
+			var kind := id.get_slice(":", 0)
+			var breed := id.get_slice(":", 1)
+			if kind == "ox":
+				var o: Dictionary = GameData.OX_BREEDS[breed]
+				if known:
+					_book_line(str(o.desc))
+				else:
+					_book_line("아직 만나지 못했어요", 19, gray)
+					_book_line("Lv.%d 부터 상점에서 데려와요" % int(o.level) + (" (연구소 '소 쟁기질' 먼저)" if breed == "basic" else ""), 19, gray)
+			else:
+				var b: Dictionary = GameData.ANIMAL_BREEDS[kind][breed]
+				var gi: Dictionary = GameData.BREED_GRADES[int(b.grade)]
+				if known:
+					_book_line("%s %s · %s" % [GameData.ANIMALS[kind].name, gi.star, gi.name] if gi.star != "" else "%s · %s" % [GameData.ANIMALS[kind].name, gi.name])
+					if int(b.rare) > 0:
+						_book_line("희귀종!", 20, Color("#d08a00"))
+					if b.has("desc"):
+						_book_line(str(b.desc))
+					_book_line("먹이를 주면 %s을(를) 줘요" % GameData.PRODUCTS[GameData.ANIMALS[kind].product].name, 18)
+				else:
+					_book_line("아직 만나지 못했어요", 19, gray)
+					if int(b.rare) > 0:
+						_book_line("숨은 희귀 유전자 두 개가 만나면 태어나요", 19, gray)
+					elif breed == "basic":
+						_book_line("Lv.%d 부터 상점에서 데려와요" % int(b.level), 19, gray)
+					else:
+						_book_line("교배하면 가끔 한 단계 좋은 품종이 태어나요 (Lv.%d 부터)" % int(b.level), 19, gray)
+		"npc":
+			var n: Dictionary = NpcData.NPCS[id]
+			if known:
+				_book_line(str(n.about), 18)
+				var hearts := GameState.hearts(id)
+				_book_line("♥".repeat(hearts) + "♡".repeat(NpcData.MAX_HEARTS - hearts), 22, Color("#e5608a"))
+			else:
+				_book_line("아직 만나지 못했어요", 19, gray)
+				_book_line("농장 일을 하다 보면 언젠가 찾아와요", 19, gray)
+
+
+func _fill_book_reward() -> void:
+	for c in _book_reward.get_children():
+		c.queue_free()
+	var tab := _book_tab
+	var have := GameState.book_count(tab)
+	var goals: Array = GameState.book_goals(tab)
+	var claimed := int(GameState.book_claimed.get(tab, 0))
+	var bar := ProgressBar.new()
+	bar.max_value = float(goals[2])
+	bar.value = float(have)
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(300, 30)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_theme_stylebox_override("background", _round_style(Color(0.18, 0.12, 0.08, 0.35), Color.WHITE, 2, 15))
+	bar.add_theme_stylebox_override("fill", _round_style(Color("#5fb04a"), Color.WHITE, 2, 15))
+	_book_reward.add_child(bar)
+	var lab := _ink_label("%d / %d" % [have, goals[2]], 22)
+	lab.custom_minimum_size.x = 80
+	_book_reward.add_child(lab)
+	for k in 3:
+		var r: Dictionary = GameData.BOOK_REWARDS[tab][k]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(196, 56)
+		b.add_theme_font_size_override("font_size", 19)
+		var col := Color("#cfc4b4")
+		if k < claimed:
+			b.text = "%d칸 ✓ 받았어요" % goals[k]
+			col = Color("#b8d8a8")
+		elif k == claimed and have >= goals[k]:
+			b.text = "%d칸 상자 받기!" % goals[k]
+			col = Color("#ff9a3a")
+			b.pressed.connect(func():
+				if GameState.book_claim(tab):
+					_confetti()
+					_fill_book())
+		else:
+			b.text = "%d칸: %d코인" % [goals[k], int(r.coins)]
+		var sb := _round_style(col, Color.WHITE, 3, 18)
+		for st in ["normal", "hover", "pressed", "disabled"]:
+			b.add_theme_stylebox_override(st, sb)
+		b.disabled = not (k == claimed and have >= goals[k])
+		_book_reward.add_child(b)
+
+
+func _update_book_banner(delta: float) -> void:
+	## 처음 등록 알림: 오른쪽 위 버튼들 왼쪽에 2.6초 (여러 개면 차례로)
+	if _book_banner_t > 0.0:
+		_book_banner_t -= delta
+		var a := clampf(minf(_book_banner_t / 0.4, (2.6 - _book_banner_t) / 0.25), 0.0, 1.0)
+		_book_banner.modulate.a = a
+		if _book_banner_t <= 0.0:
+			_book_banner.visible = false
+		return
+	if _book_queue.is_empty() or _intro.visible or _title.visible or _story.visible or _tour_layer.visible:
+		return
+	var it: Array = _book_queue.pop_front()
+	if _book_layer.visible:  # 도감을 보고 있으면 알림 대신 바로 채워요
+		_fill_book()
+		return
+	var icon: TextureRect = _book_banner.find_child("Icon", true, false)
+	_book_icon(it[0], it[1], icon)
+	(_book_banner.find_child("Name", true, false) as Label).text = "%s · %s" % [GameData.BOOK_TAB_NAMES[it[0]], _book_name(it[0], it[1])]
+	_book_banner.reset_size()
+	var side_x: float = _side_box.position.x if _side_box else _root.size.x - 140.0
+	_book_banner.position = Vector2(side_x - _book_banner.size.x - 12.0, 140.0)
+	_book_banner.visible = true
+	_book_banner_t = 2.6
+	Sfx.play("reward", -4.0)

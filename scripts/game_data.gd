@@ -698,6 +698,10 @@ const CONTEXT_TOURS := {
 	"daily": [
 		{"target": "daily", "text": "어이 해달이, '할 일'에 빨간 점이 떴구먼! 여기엔 오늘의 할 일 3개와 출석 선물, 이야기 목표가 있다네. 빨간 점이 뜨면 받을 보상이 있다는 뜻이니 꼭 눌러 보게."},
 	],
+	# 처음 안내가 끝난 뒤 도감에 처음 무언가가 등록됐을 때
+	"book": [
+		{"target": "book", "text": "허허, 방금 도감에 새 칸이 채워졌구먼! 여기 '도감'에는 거둔 작물, 만든 요리, 만난 동물과 이웃이 하나씩 모인다네. 모을수록 보물 상자를 받을 수 있지."},
+	],
 	# 처음 안내에서 요리를 먹을 때
 	"bag": [
 		{"target": "bag", "text": "다 된 요리는 여기 가방에 들어간다네. 거둔 작물과 장식도 다 여기 있지. 요리를 누르면 바로 먹을 수 있네."},
@@ -718,6 +722,7 @@ const UI_TOUR_REPLAY := [
 	{"target": "shop", "text": "이제 오른쪽 버튼들을 보세. 상점에서는 건물과 밭, 비료, 장식을 산다네. 산 건물과 밭은 풀밭에 놓으면 되지. 지금은 집과 밭뿐이지만, 하나씩 늘려 가세."},
 	{"target": "edit", "text": "꾸미기를 누르면 지은 건물과 장식을 손가락으로 끌어서 옮길 수 있다네. 농장을 마음대로 꾸며 보게."},
 	{"target": "daily", "text": "할 일에는 오늘의 할 일과 출석 보상, 이야기 목표가 있다네. 빨간 점이 뜨면 받을 보상이 있다는 뜻이지."},
+	{"target": "book", "text": "도감에는 거둔 작물, 만든 요리, 데려온 동물, 만난 이웃이 모인다네. 아직 못 찾은 칸은 까만 그림자로 보이지. 많이 모으면 보물 상자를 준다네."},
 	{"target": "settings", "text": "설정에서는 음악과 효과음을 켜고 끌 수 있다네. 이 안내도 거기서 다시 볼 수 있지."},
 	{"target": "bag", "text": "오른쪽 아래 가방에는 거둔 작물과 요리, 장식이 들어간다네. 요리는 가방에서 눌러 바로 먹을 수도 있지."},
 	{"target": "", "text": "꿀팁 하나 알려 주지. 밭일은 한 칸씩 누르지 않아도 된다네. 밭을 눌러 '밭 갈기'나 '씨 뿌리기'를 한 번 고른 다음, 다른 밭들을 손가락으로 쓱 문지르게. 지나간 밭이 한꺼번에 갈리고 심어진다네. 물 주기와 수확도 똑같이 쓱 문지르면 되지."},
@@ -774,6 +779,18 @@ static func item_name(id: String) -> String:
 	if DECOS.has(id):
 		return DECOS[id].name
 	return id
+
+
+# ---------- 도감 (2026-12-01 사용자 요청) ----------
+# 탭마다 처음 거두거나 만들거나 만나면 한 칸씩 채워져요. 1/3, 2/3, 전부 모으면 보물 상자 [임시 보상]
+const BOOK_TABS := ["crop", "dish", "animal", "npc"]
+const BOOK_TAB_NAMES := {"crop": "작물", "dish": "요리", "animal": "동물", "npc": "이웃"}
+const BOOK_REWARDS := {
+	"crop": [{"coins": 150, "fertilizer": 2}, {"coins": 500, "fertilizer": 4}, {"coins": 1500, "fertilizer": 8}],
+	"dish": [{"coins": 150, "fertilizer": 2}, {"coins": 500, "fertilizer": 4}, {"coins": 1500, "fertilizer": 8}],
+	"animal": [{"coins": 200, "fertilizer": 2}, {"coins": 600, "fertilizer": 4}, {"coins": 2000, "fertilizer": 8}],
+	"npc": [{"coins": 100, "fertilizer": 1}, {"coins": 300, "fertilizer": 2}, {"coins": 800, "fertilizer": 5}],
+}
 
 
 const SEASON_MONTHS := {"spring": [3, 4, 5], "summer": [6, 7, 8], "autumn": [9, 10, 11], "winter": [12, 1, 2]}

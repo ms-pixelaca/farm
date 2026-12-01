@@ -10,6 +10,7 @@ signal open_tile_menu(tile: Vector2i)
 signal item_gained(tile: Vector2i, item: String, count: int)  # 가방에 들어온 물건 (화면에서 가방으로 날아가요)
 signal free_cooked(result: Dictionary)  # 마음대로 요리가 끝났을 때 (화면에 결과 카드)
 signal open_animal(id: int)  # 동물 하나를 누르면 그 동물 창
+signal book_found(tab: String, id: String)  # 도감에 처음 등록됐을 때 (화면에 "도감에 새로 등록!")
 signal animal_born(id: int)  # 교배로 아기가 태어났을 때 (희귀종이면 화면에서 크게 축하)
 signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
@@ -93,6 +94,10 @@ var research_done := {"grill": true}  # 마친 연구 (요리 기술 포함)
 var research_now := {"id": "", "left": 0.0}  # 연구소에서 지금 하는 연구
 var _sprinkler_timer := 0.0
 var cooked := {}            # 한 번이라도 만들어 본 요리 {"turnip_soup": true} (처음 만드는 요리는 5분)
+var book := {}              # 도감 {"crop": {"pumpkin": {"n": 거둔 수, "g": 가장 좋은 등급, "new": 아직 안 봤는지}}, "dish": {...}, "animal": {"chicken:golden": ...}, "npc": {...}}
+var book_claimed := {}      # 도감 탭별로 받은 보물 상자 수 {"crop": 1}
+var book_free := {}         # 맛본 엉뚱한 자유 요리 {"steam:watermelon": true}
+var _book_timer := 0.0
 var discovered := {}        # 마음대로 요리로 찾은 숨은 레시피 {"steamed_egg": true}
 var festival_id := ""      # 점수를 모으고 있는 축제 ("<년>-<월>"). 새 축제가 열리면 점수가 처음부터
 var festival_points := 0
@@ -125,6 +130,10 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	_update_tree_push(_delta)
+	_book_timer += _delta
+	if _book_timer >= 1.0:
+		_book_timer = 0.0
+		book_sync(false)
 	# 현실 시계를 기준으로 시간을 흘려요. 앱이 잠깐 멈췄다 돌아와도(폰 백그라운드) 그만큼 흘러요.
 	var now := Time.get_unix_time_from_system()
 	var gap: float = maxf(0.0, now - _last_tick_unix)
@@ -645,6 +654,7 @@ func harvest(p: Vector2i) -> void:
 	var got: int = maxi(1, inventory[cid] - before)  # 풍년 보너스로 더 받은 것도 수확 개수에 쳐요
 	quest_event("harvest", got)
 	quest_event("harvest_" + cid, got)
+	book_add("crop", cid, got, grade)
 	add_xp(int(round(crop.xp * 1.1)) if hearts("squirrel") >= 6 else crop.xp)  # 다람쥐 꼬마 하트 6: 조수
 
 
@@ -2541,6 +2551,7 @@ func free_cook(skill: String, item: String) -> Dictionary:
 		var r: Dictionary = GameData.RECIPES[rid]
 		inventory[rid] = inventory.get(rid, 0) + 1
 		cooked[rid] = true
+		book_add("dish", rid)
 		quest_event("cook_" + rid)
 		d.name = r.name
 		if r.get("secret", false) and not discovered.get(rid, false):
@@ -2553,6 +2564,7 @@ func free_cook(skill: String, item: String) -> Dictionary:
 			add_xp(r.xp)
 		return d
 	energy = maxi(energy, mini(food_cap(), energy + int(d.energy)))
+	book_free["%s:%s" % [skill, item]] = true
 	quest_event("eat")
 	d["talk"] = GameData.FREE_COOK_TALK[randi() % GameData.FREE_COOK_TALK.size()]
 	message.emit("%s 냠냠! 에너지 +%d" % [d.name, d.energy])
@@ -2609,6 +2621,7 @@ func cook(recipe_id: String) -> bool:
 	quest_event("cook_" + recipe_id)
 	if secs <= 0.0:
 		inventory[recipe_id] = inventory.get(recipe_id, 0) + 1
+		book_add("dish", recipe_id)
 		message.emit("%s 완성! 가방에 넣었어요" % r.name)
 		add_xp(r.xp)
 	else:
@@ -2645,6 +2658,7 @@ func collect_cooking() -> void:
 		else:
 			cooking2 = {"recipe": "", "left": 0.0}
 		message.emit("%s 완성! 가방에 넣었어요" % r.name)
+		book_add("dish", id)
 		tile_event.emit(building_tile("kitchen"), "harvest", "+%d XP" % r.xp)
 		tutorial_mark("collect")
 		add_xp(r.xp)
@@ -2867,6 +2881,9 @@ func new_game() -> void:
 	chef_met = false
 	recent = {}
 	firsts = {}
+	book = {}
+	book_claimed = {}
+	book_free = {}
 	request_after = {"idx": -1, "day": -1}
 	tiles = {}
 	intro_seen = false
@@ -3728,6 +3745,9 @@ func save_game() -> void:
 		"research_now": research_now,
 		"discovered": discovered,
 		"cooked": cooked,
+		"book": book,
+		"book_claimed": book_claimed,
+		"book_free": book_free,
 		"festival_id": festival_id,
 		"festival_points": festival_points,
 		"festival_claimed": festival_claimed,
@@ -3959,6 +3979,9 @@ func load_game() -> bool:
 	var rc = data.get("recent", {})
 	recent = {} if rc.is_empty() else {"kind": str(rc.get("kind", "")), "item": str(rc.get("item", "")), "day": int(rc.get("day", 0))}
 	firsts = {}
+	book = {}
+	book_claimed = {}
+	book_free = {}
 	for k in data.get("firsts", {}):
 		firsts[k] = true
 	var ra = data.get("request_after", {})
@@ -3974,6 +3997,7 @@ func load_game() -> bool:
 	for k in bu:
 		building_upgrades[str(k)] = int(bu[k])
 	bought_fields = int(data.get("bought_fields", 0))
+	_load_book(data)  # 도감 (옛 저장은 이미 한 것으로 채워요)
 	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.
 	_last_tick_unix = float(data.saved_at)
 	# 이야기가 이미 '숲 너머' 까지 왔는데 땅이 닫혀 있으면 열어 줘요. 이미 열린 땅은 그대로예요
@@ -3998,3 +4022,191 @@ func research_name(id: String) -> String:
 		if r.id == id:
 			return str(r.name)
 	return id
+
+
+# ---------------- 도감 ----------------
+# 작물은 처음 거두면, 요리는 처음 만들면, 동물은 농장에 오면, 이웃은 처음 만나면 등록돼요.
+
+func book_ids(tab: String) -> Array:
+	match tab:
+		"crop":
+			return GameData.CROP_ORDER.duplicate()
+		"dish":
+			return GameData.RECIPE_ORDER.duplicate()
+		"animal":
+			var ids := []
+			for kind in ["chicken", "cow"]:
+				for b in GameData.BREED_ORDER[kind]:
+					ids.append("%s:%s" % [kind, b])
+			for b in GameData.OX_BREED_ORDER:
+				ids.append("ox:" + b)
+			return ids
+		"npc":
+			return NpcData.NPC_ORDER.duplicate()
+	return []
+
+
+func book_has(tab: String, id: String) -> bool:
+	return book.get(tab, {}).has(id)
+
+
+func book_entry(tab: String, id: String) -> Dictionary:
+	return book.get(tab, {}).get(id, {})
+
+
+func book_count(tab: String) -> int:
+	var n := 0
+	for id in book_ids(tab):
+		if book_has(tab, id):
+			n += 1
+	return n
+
+
+func book_total() -> int:
+	var n := 0
+	for tab in GameData.BOOK_TABS:
+		n += book_count(tab)
+	return n
+
+
+func book_add(tab: String, id: String, count := 1, grade := -1, silent := false) -> void:
+	## 도감에 더해요. 처음이면 book_found 를 알려요 (silent 면 조용히: 옛 저장 채우기)
+	if not book.has(tab):
+		book[tab] = {}
+	var e: Dictionary = book[tab].get(id, {})
+	var first := e.is_empty()
+	if first:
+		e = {"n": 0, "g": -1, "new": not silent}
+		book[tab][id] = e
+	e.n = int(e.n) + count
+	e.g = maxi(int(e.g), grade)
+	if first and not silent:
+		book_found.emit(tab, id)
+
+
+func book_seen(tab: String, id: String) -> void:
+	## 도감에서 그 칸을 봤어요 (NEW 표시를 지워요)
+	var e := book_entry(tab, id)
+	if not e.is_empty():
+		e.new = false
+
+
+func book_new_count(tab: String) -> int:
+	var n := 0
+	for id in book.get(tab, {}):
+		if book[tab][id].get("new", false):
+			n += 1
+	return n
+
+
+func book_goals(tab: String) -> Array:
+	## 보물 상자를 받는 칸 수: 1/3, 2/3, 전부
+	var total := book_ids(tab).size()
+	return [int(ceil(total / 3.0)), int(ceil(total * 2 / 3.0)), total]
+
+
+func book_can_claim(tab: String) -> bool:
+	var k := int(book_claimed.get(tab, 0))
+	return k < 3 and book_count(tab) >= book_goals(tab)[k]
+
+
+func book_alert() -> bool:
+	## 받을 보물 상자가 있으면 도감 버튼에 빨간 점
+	for tab in GameData.BOOK_TABS:
+		if book_can_claim(tab):
+			return true
+	return false
+
+
+func book_claim(tab: String) -> bool:
+	if not book_can_claim(tab):
+		return false
+	var k := int(book_claimed.get(tab, 0))
+	var r: Dictionary = GameData.BOOK_REWARDS[tab][k]
+	coins += int(r.get("coins", 0))
+	if r.has("fertilizer"):
+		inventory["fertilizer"] = inventory.get("fertilizer", 0) + int(r.fertilizer)
+	book_claimed[tab] = k + 1
+	Sfx.play("reward")
+	var parts := ["코인 %d" % int(r.get("coins", 0))]
+	if r.has("fertilizer"):
+		parts.append("비료 %d" % int(r.fertilizer))
+	message.emit("도감 %s 보물 상자! %s" % [GameData.BOOK_TAB_NAMES[tab], ", ".join(parts)])
+	save_game()
+	return true
+
+
+func book_sync(silent: bool) -> void:
+	## 동물, 쟁기 소, 이웃은 지금 상태를 보고 채워요. silent 면 작물과 요리도 옛 기록으로 채워요
+	for a in animals:
+		if GameData.ANIMAL_BREEDS.has(a.kind) and not book_has("animal", "%s:%s" % [a.kind, a.breed]):
+			book_add("animal", "%s:%s" % [a.kind, a.breed], 1, -1, silent)
+	if ox_owned:
+		if not book_has("animal", "ox:basic"):
+			book_add("animal", "ox:basic", 1, -1, silent)
+		if not book_has("animal", "ox:" + ox_breed):
+			book_add("animal", "ox:" + ox_breed, 1, -1, silent)
+	for npc in NpcData.NPC_ORDER:
+		if not book_has("npc", npc) and book_npc_met(npc):
+			book_add("npc", npc, 1, -1, silent)
+	if not silent:
+		return
+	for k in firsts:
+		if str(k).begins_with("rare_"):
+			var breed := str(k).substr(5)
+			for kind in ["chicken", "cow"]:
+				if GameData.ANIMAL_BREEDS[kind].has(breed) and not book_has("animal", "%s:%s" % [kind, breed]):
+					book_add("animal", "%s:%s" % [kind, breed], 1, -1, true)
+	for cid in GameData.CROP_ORDER:
+		var have: int = inventory.get(cid, 0)
+		if book_has("crop", cid) or not (firsts.get(cid, false) or have > 0):
+			continue
+		var best := 1
+		var g: Array = grades.get(cid, [])
+		for i in range(g.size() - 1, -1, -1):
+			if int(g[i]) > 0:
+				best = i
+				break
+		book_add("crop", cid, maxi(1, have), best, true)
+	for rid in GameData.RECIPE_ORDER:
+		if book_has("dish", rid):
+			continue
+		if cooked.get(rid, false) or discovered.get(rid, false) or inventory.get(rid, 0) > 0:
+			book_add("dish", rid, maxi(1, inventory.get(rid, 0)), -1, true)
+
+
+func book_npc_met(npc: String) -> bool:
+	## 도감에 넣을 만큼 만났는지: 첫인사를 했거나, 말 걸기/선물/장사를 한 적이 있어요
+	if npc in ["turtle", "chef", "owl"]:
+		return npc_met(npc)
+	var f: Dictionary = friends.get(npc, {})
+	return int(f.get("talk", -1)) >= 0 or int(f.get("pts", 0)) > 0 or int(f.get("gift", -1)) >= 0 or int(f.get("scene", 0)) > 0
+
+
+func book_meet(npc: String) -> void:
+	## 이웃 창을 처음 열었을 때 (너구리 가게, 비버, 다람쥐)
+	if not book_has("npc", npc) and npc in NpcData.NPC_ORDER:
+		book_add("npc", npc)
+
+
+func _load_book(data: Dictionary) -> void:
+	book = {}
+	var b = data.get("book", {})
+	if typeof(b) == TYPE_DICTIONARY:
+		for tab in b:
+			if not str(tab) in GameData.BOOK_TABS or typeof(b[tab]) != TYPE_DICTIONARY:
+				continue
+			book[str(tab)] = {}
+			for id in b[tab]:
+				var e = b[tab][id]
+				if typeof(e) == TYPE_DICTIONARY:
+					book[str(tab)][str(id)] = {"n": int(e.get("n", 1)), "g": int(e.get("g", -1)), "new": bool(e.get("new", false))}
+	book_claimed = {}
+	var bc = data.get("book_claimed", {})
+	if typeof(bc) == TYPE_DICTIONARY:
+		for tab in bc:
+			book_claimed[str(tab)] = clampi(int(bc[tab]), 0, 3)
+	book_free = {}
+	for k in data.get("book_free", {}):
+		book_free[str(k)] = true
+	book_sync(true)  # 옛 저장: 이미 거둔 작물, 만든 요리, 있는 동물, 만난 이웃을 채워요
