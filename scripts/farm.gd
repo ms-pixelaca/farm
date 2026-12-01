@@ -10,6 +10,7 @@ var cursor_tile := Vector2i(-1, -1)
 var menu_tile := Vector2i(-1, -1)   # 선택지/상태 창이 열린 칸 (hud.gd 가 정해요)
 var _tex := {}
 var _time := 0.0
+var _animal_call_wait := 5.0  # 닭장·축사 근처에 있으면 가끔 꼬꼬댁, 음메
 var _season := "spring"  # 지금 계절 (매 프레임 GameState 에서 읽어요)
 var _outer_decor := {}  # 농장 바깥 칸 -> "tree" / "bush" / "weed" / "rock" / "stump"
 
@@ -98,9 +99,30 @@ func _make_outer_decor() -> void:
 				_outer_decor[p] = ["weed_small", "weed_flower", "rock", "rock_big", "stump", "bush"][rng.randi() % 6]
 
 
+func _animal_calls(delta: float) -> void:
+	## 해달이 가까이 가면 동물들이 가끔 울어요. 가까울수록 크게 (배경 음악에는 동물 소리를 안 넣어요)
+	_animal_call_wait -= delta
+	if _animal_call_wait > 0.0:
+		return
+	_animal_call_wait = randf_range(5.0, 12.0)
+	var near := []
+	for i in mini(animals.walkers.size(), GameState.animals.size()):
+		if not GameState.animals[i].get("out", true):
+			continue
+		var d: float = animals.screen_pos(i).distance_to(player.position)
+		if d < 700.0:
+			near.append([i, d])
+	if near.is_empty():
+		return
+	var pick: Array = near.pick_random()
+	var vol: float = lerpf(-8.0, -22.0, pick[1] / 700.0)
+	Sfx.play(animals.walkers[pick[0]].kind, vol)
+
+
 func _process(delta: float) -> void:
 	_time += delta
 	_season = GameState.current_season()
+	_animal_calls(delta)
 	for f in _fx:
 		f.t += delta
 	_fx = _fx.filter(func(f): return f.t < 1.2)

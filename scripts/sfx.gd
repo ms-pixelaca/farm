@@ -9,7 +9,8 @@ const NAMES := ["plant", "water", "clear", "harvest", "levelup", "click", "cook"
 const SETTINGS_PATH := "user://settings.cfg"
 const MUSIC_DB := -14.0  # 음악은 효과음보다 작게
 const FADE_SECONDS := 2.0
-const AMBIENT_DB := -20.0  # 빗소리, 새소리는 아주 작게
+const AMBIENT_DB := -20.0  # 새소리는 아주 작게
+const RAIN_DB := -12.0  # 빗소리는 음악 위로 잘 들리게
 ## 말할 때 "뽀로롱" 음높이: 큰 동물은 낮게, 작은 동물은 높게
 const TALK_PITCH := {"turtle": 0.72, "owl": 0.82, "beaver": 0.9, "chef": 1.0, "raccoon": 1.08, "otter": 1.15, "seagull": 1.25, "squirrel": 1.4}
 
@@ -55,7 +56,7 @@ func _ready() -> void:
 		rs.loop_begin = 0
 		rs.loop_end = int(rs.get_length() * rs.mix_rate)
 	_rain.stream = rs
-	_rain.volume_db = AMBIENT_DB
+	_rain.volume_db = RAIN_DB
 	add_child(_rain)
 	GameState.tile_event.connect(func(_t, kind, _x): play(kind))
 	GameState.leveled_up.connect(func(_l, _u): play("levelup"))
