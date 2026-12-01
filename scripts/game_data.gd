@@ -53,57 +53,59 @@ const CROPS := {
 	},
 	"pumpkin": {
 		"name": "호박", "grow_seconds": 900.0, "months": [4, 5, 6, 7, 8, 9, 10, 11],
-		"plant_cost": 3, "xp": 40, "unlock_level": 3,
-		"temp": [8, 35], "water": "dryish", "nutrient_use": 40, "sell": 50,
+		"plant_cost": 3, "xp": 80, "unlock_level": 3,
+		"temp": [8, 35], "water": "dryish", "nutrient_use": 40, "sell": 105,
 	},
+	# 2026-12-01 사용자 결정: 감자(자주 거두면 분당 코인 6.7, 경험치 5)보다 Lv3 작물이 더 이득이게 호박·배추를 올리고,
+	# 그 위 작물도 레벨이 높을수록 분당 코인·경험치가 조금씩 더 좋게 맞췄어요 (호박 7.0/5.2 에서 작물마다 +0.1)
 	# 배추: 호박과 짝이에요. 호박이 안 되는 12~3월에 심어요
 	"cabbage": {
 		"name": "배추", "grow_seconds": 900.0, "months": [12, 1, 2, 3],
-		"plant_cost": 3, "xp": 40, "unlock_level": 3,
-		"temp": [-5, 22], "water": "wetish_ok", "nutrient_use": 40, "sell": 50,
+		"plant_cost": 3, "xp": 80, "unlock_level": 3,
+		"temp": [-5, 22], "water": "wetish_ok", "nutrient_use": 40, "sell": 105,
 	},
 	# Lv6~10 작물: 오래 자라는 대신 경험치와 코인을 많이 줘요. 심어 두고 딴 일을 하다 와도 돼요
 	"corn": {
 		"name": "옥수수", "grow_seconds": 1200.0, "months": [6, 7, 8],
-		"plant_cost": 3, "xp": 55, "unlock_level": 6,
-		"temp": [15, 33], "water": "normal_weak", "nutrient_use": 30, "sell": 70,
+		"plant_cost": 3, "xp": 105, "unlock_level": 6,
+		"temp": [15, 33], "water": "normal_weak", "nutrient_use": 30, "sell": 140,
 	},
 	"strawberry": {
 		"name": "딸기", "grow_seconds": 1500.0, "months": [11, 12, 1, 2, 3, 4, 5],
-		"plant_cost": 3, "xp": 70, "unlock_level": 7,
-		"temp": [-8, 25], "water": "wetish", "nutrient_use": 30, "sell": 90,
+		"plant_cost": 3, "xp": 135, "unlock_level": 7,
+		"temp": [-8, 25], "water": "wetish", "nutrient_use": 30, "sell": 180,
 	},
 	"watermelon": {
 		"name": "수박", "grow_seconds": 1800.0, "months": [5, 6, 7],
-		"plant_cost": 3, "xp": 85, "unlock_level": 8,
-		"temp": [20, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 120,
+		"plant_cost": 3, "xp": 165, "unlock_level": 8,
+		"temp": [20, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 220,
 	},
 	"ginseng": {
 		"name": "인삼", "grow_seconds": 1800.0, "months": [9, 10, 11],
-		"plant_cost": 3, "xp": 120, "unlock_level": 10,
-		"temp": [0, 25], "water": "dryish_vweak", "nutrient_use": 40, "sell": 200,
+		"plant_cost": 3, "xp": 170, "unlock_level": 10,
+		"temp": [0, 25], "water": "dryish_vweak", "nutrient_use": 40, "sell": 220,
 	},
 	# Lv11~20 작물 [임시]: 40분~1시간. 15부터는 레벨이 천천히 올라요
 	"tomato": {"name": "토마토", "grow_seconds": 2400.0, "months": [5, 6, 7],
-		"plant_cost": 4, "xp": 150, "unlock_level": 11, "temp": [15, 30], "water": "dryish_weak", "nutrient_use": 40, "sell": 230},
+		"plant_cost": 4, "xp": 230, "unlock_level": 11, "temp": [15, 30], "water": "dryish_weak", "nutrient_use": 40, "sell": 300},
 	"carrot": {"name": "당근", "grow_seconds": 2400.0, "months": [3, 4, 9, 10, 11],
-		"plant_cost": 4, "xp": 160, "unlock_level": 12, "temp": [3, 25], "water": "normal", "nutrient_use": 40, "sell": 245},
+		"plant_cost": 4, "xp": 230, "unlock_level": 12, "temp": [3, 25], "water": "normal", "nutrient_use": 40, "sell": 305},
 	"sweet_potato": {"name": "고구마", "grow_seconds": 2400.0, "months": [8, 9],
-		"plant_cost": 4, "xp": 170, "unlock_level": 13, "temp": [18, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 260},
+		"plant_cost": 4, "xp": 235, "unlock_level": 13, "temp": [18, 35], "water": "dry_vweak", "nutrient_use": 40, "sell": 310},
 	"pepper": {"name": "고추", "grow_seconds": 2700.0, "months": [7, 8, 9],
-		"plant_cost": 4, "xp": 190, "unlock_level": 14, "temp": [18, 35], "water": "dryish_weak", "nutrient_use": 45, "sell": 285},
+		"plant_cost": 4, "xp": 270, "unlock_level": 14, "temp": [18, 35], "water": "dryish_weak", "nutrient_use": 45, "sell": 350},
 	"rice": {"name": "벼", "grow_seconds": 2700.0, "months": [7, 8, 9],
-		"plant_cost": 4, "xp": 200, "unlock_level": 15, "temp": [18, 35], "water": "paddy", "nutrient_use": 45, "sell": 300},
+		"plant_cost": 4, "xp": 275, "unlock_level": 15, "temp": [18, 35], "water": "paddy", "nutrient_use": 45, "sell": 355},
 	"blueberry": {"name": "블루베리", "grow_seconds": 3000.0, "months": [5, 6, 7],
-		"plant_cost": 5, "xp": 230, "unlock_level": 16, "temp": [5, 30], "water": "wetish", "nutrient_use": 45, "sell": 340},
+		"plant_cost": 5, "xp": 310, "unlock_level": 16, "temp": [5, 30], "water": "wetish", "nutrient_use": 45, "sell": 400},
 	"melon": {"name": "멜론", "grow_seconds": 3300.0, "months": [6, 7],
-		"plant_cost": 5, "xp": 260, "unlock_level": 17, "temp": [20, 35], "water": "dry_vweak", "nutrient_use": 50, "sell": 380},
+		"plant_cost": 5, "xp": 345, "unlock_level": 17, "temp": [20, 35], "water": "dry_vweak", "nutrient_use": 50, "sell": 445},
 	"sunflower": {"name": "해바라기", "grow_seconds": 3300.0, "months": [6, 7, 8],
-		"plant_cost": 5, "xp": 280, "unlock_level": 18, "temp": [15, 35], "water": "dry_ok", "nutrient_use": 50, "sell": 400},
+		"plant_cost": 5, "xp": 350, "unlock_level": 18, "temp": [15, 35], "water": "dry_ok", "nutrient_use": 50, "sell": 450},
 	"grape": {"name": "포도", "grow_seconds": 3600.0, "months": [8, 9],
-		"plant_cost": 5, "xp": 310, "unlock_level": 19, "temp": [15, 32], "water": "dry_weak", "nutrient_use": 50, "sell": 440},
+		"plant_cost": 5, "xp": 390, "unlock_level": 19, "temp": [15, 32], "water": "dry_weak", "nutrient_use": 50, "sell": 500},
 	"peach": {"name": "복숭아", "grow_seconds": 3600.0, "months": [6, 7, 8],
-		"plant_cost": 5, "xp": 340, "unlock_level": 20, "temp": [10, 32], "water": "dryish_vweak", "nutrient_use": 50, "sell": 480},
+		"plant_cost": 5, "xp": 395, "unlock_level": 20, "temp": [10, 32], "water": "dryish_vweak", "nutrient_use": 50, "sell": 505},
 }
 const CROP_ORDER := ["turnip", "potato", "pumpkin", "cabbage", "corn", "strawberry", "watermelon", "ginseng",
 		"tomato", "carrot", "sweet_potato", "pepper", "rice", "blueberry", "melon", "sunflower", "grape", "peach"]
@@ -179,8 +181,10 @@ const FIELD_LIMIT := [6, 9, 12, 16, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 
 # LEVEL_XP[i] = (i+1) 레벨이 되기 위해 필요한 누적 경험치
 # 목표: 부지런히 하면 Lv5 까지 약 10분, 그 뒤로는 레벨당 약 30분 (tests/balance_sim.tscn 으로 재요)
 # Lv11~15 는 레벨당 약 40분, Lv16~20 은 약 1시간 [임시]
-const LEVEL_XP := [0, 40, 110, 220, 420, 770, 2020, 3720, 5970, 8560,
-		11560, 14960, 18760, 22960, 27560, 33560, 40560, 48560, 57560, 67560]
+# 2026-12-01 사용자 결정: 코덱스 봇(30분마다 접속, 요리·연구 안 함)에서 Lv6~10, Lv17~20 이 2~5배 늘어져서
+# 필요 경험치를 다시 맞췄어요. 같은 날 작물 값·경험치도 올려서, 그걸 넣은 봇 기준으로 위 목표 시간에 맞춤 (요리를 하는 사람은 더 빨라요)
+const LEVEL_XP := [0, 40, 110, 220, 420, 920, 2220, 3620, 5420, 7420,
+		9920, 13220, 17020, 21120, 25520, 32720, 39920, 47920, 55920, 64620]
 const MAX_LEVEL := 20
 # 레벨마다 열리는 것 (해금표). 씨앗과 요리는 CROPS / RECIPES 의 unlock_level 을 보고,
 # 밭 수는 FIELD_LIMIT, 최대 에너지는 BASE_MAX_ENERGY + MAX_ENERGY_PER_LEVEL 로 자동으로 계산해요.

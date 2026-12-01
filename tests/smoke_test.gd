@@ -511,8 +511,8 @@ func _ready() -> void:
 		check(gs.current_request().level <= 1, "Lv1 에는 Lv1 부탁만 (%d)" % k)
 	var base_price: float = gs.base_sell_price("pumpkin")
 	gs.add_xp(gs.GameData.LEVEL_XP[4])
-	check(gs.level == 5 and is_equal_approx(gs.base_sell_price("pumpkin"), 60.0) and is_equal_approx(base_price, 50.0), "Lv5 단골: 호박 기본 60 코인")
-	check(gs.sell_price("pumpkin") == int(round(60.0 * gs.market_mult("pumpkin", gs.day_index()))), "판매가 = 기본 값 x 오늘 시세")
+	check(gs.level == 5 and is_equal_approx(gs.base_sell_price("pumpkin"), GameData.CROPS.pumpkin.sell * 1.2) and is_equal_approx(base_price, GameData.CROPS.pumpkin.sell), "Lv5 단골: 호박 기본 값 +20%")
+	check(gs.sell_price("pumpkin") == int(round(GameData.CROPS.pumpkin.sell * 1.2 * gs.market_mult("pumpkin", gs.day_index()))), "판매가 = 기본 값 x 오늘 시세")
 
 	# 공판장 시세: 하루마다 바뀌고, 같은 날은 같은 값, 정해진 범위 안
 	var mults := {}

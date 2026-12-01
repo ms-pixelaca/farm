@@ -7,7 +7,7 @@ extends Node
 const GameData = preload("res://scripts/game_data.gd")
 const ACTION_TIME := 3.0
 const CHECK_EVERY := 1800.0
-const MAX_TIME := 6.0 * 3600.0
+var MAX_TIME := float(OS.get_environment("SIM_HOURS")) * 3600.0 if OS.get_environment("SIM_HOURS") != "" else 6.0 * 3600.0
 
 var gs
 var actions := 0
