@@ -315,6 +315,27 @@ func _ready() -> void:
 	check(gs.deliver_request() and gs.coins == c0 + 60 and gs.inventory.turnip == 1 and gs.turtle_request == 1, "순무 3개 건네고 60 코인")
 	check(gs.current_request().needs.has("turnip") and gs.current_request().needs.turnip == 5, "다음 부탁은 순무 5개")
 
+	# 코덱스 보고 2번: 젖은 밭에 심어서 물 주기를 건너뛰면, 나중에 흙이 말라도 물 주기 안내로 되돌아가지 않아요
+	gs.reset_game()
+	gs.intro_seen = true
+	var wet_tile: Vector2i = gs.tutorial_target()
+	gs.tiles[wet_tile].moisture = 60.0
+	gs.do_action(wet_tile, "plant:turnip")
+	check(gs.tutorial_step().id == "energy", "젖은 밭에 심으면 물 주기 건너뜀")
+	gs.tutorial_ok("energy")
+	gs.tiles[wet_tile].moisture = 0.0
+	check(gs.tutorial_step().id == "build", "흙이 말라도 물 주기 안내로 되돌아가지 않음")
+
+	# 코덱스 보고 3번: 호박을 다 건네서 호박 부탁이 제철 밖이 돼도, 들어준 부탁 번호가 그대로 적혀요
+	gs.reset_game()
+	gs.tutorial_over = true
+	gs.level = 3
+	gs.total_seconds = 270.0 * 60.0 + 5.0  # 12월
+	gs.turtle_request = 4
+	gs.inventory = {"pumpkin": 2}
+	check(gs.current_request().needs.has("pumpkin") and not gs.in_season("pumpkin"), "12월, 비축한 호박으로 호박 부탁")
+	check(gs.deliver_request() and int(gs.request_after.idx) == 4 and gs.turtle_request == 5, "호박 부탁 번호가 그대로 적힘 (다음 부탁 안 건너뜀)")
+
 	# 처음 하는 사람 안내 (새 흐름: 집과 밭만 → 심기 → 물 → 에너지 → 부엌 짓기 → 요리 → 먹기 → 수확 → 오래 걸리는 요리 → 꺼내기)
 	gs.reset_game()
 	gs.intro_seen = true
@@ -935,6 +956,23 @@ func _ready() -> void:
 	gs._sprinkler_timer = 0.0
 	gs._advance(1.0)
 	check(gs.tiles[sp + Vector2i(1, 1)].moisture > 0.0, "스프링클러가 둘레 밭에 물을 줌")
+	# 꺼 둔 시간을 한꺼번에 흘려도 스프링클러가 계속 물을 줘요 (코덱스 보고 5번)
+	var spt: Dictionary = gs.tiles[sp + Vector2i(1, 1)]
+	spt.crop = "corn"
+	spt.elapsed = 0.0
+	spt.moisture = 0.0
+	spt.grown = 0.0
+	spt.good = 0.0
+	gs.test_weather = "sunny"
+	var t_off := Time.get_ticks_msec()
+	gs._advance(1200.0)
+	gs.test_weather = ""
+	check(spt.moisture > 20.0, "꺼 둔 20분 동안 스프링클러가 계속 물을 줌 (수분 %d)" % int(spt.moisture))
+	print("  오프라인 20분 계산: %d ms" % (Time.get_ticks_msec() - t_off))
+	t_off = Time.get_ticks_msec()
+	gs._advance(GameData.MAX_OFFLINE_SECONDS)
+	print("  오프라인 7일 계산: %d ms" % (Time.get_ticks_msec() - t_off))
+	spt.crop = ""
 	check(GameData.LEVEL_XP.size() == 20 and GameData.FIELD_LIMIT.size() == 20 and GameData.STORY.size() == 20, "레벨 20까지")
 	for id in GameData.CROP_ORDER:
 		check(ResourceLoader.exists("res://assets/art/crop_%s.png" % id) and ResourceLoader.exists("res://assets/art/item_%s.png" % id), "그림 %s" % id)
@@ -1032,6 +1070,34 @@ func _ready() -> void:
 		var face_rx := RegEx.create_from_string('"otter:([a-z]+)"')
 		for face_hit in face_rx.search_all(face_text):
 			check(face_hit.get_string(1) in GameData.OTTER_FACES, "해달 표정 이름 %s" % face_hit.get_string(1))
+
+	# 코덱스 보고 4번: 저장이 망가져도 바로 전 저장에서 이어 가요
+	gs.reset_game()
+	gs.level = 7
+	gs.save_game()
+	gs.level = 8
+	gs.save_game()  # 이제 save.json 은 레벨 8, save.bak.json 은 레벨 7
+	check(FileAccess.file_exists(gs.SAVE_BAK_PATH) and not FileAccess.file_exists(gs.SAVE_TMP_PATH), "저장하면 바로 전 저장이 남고 임시 파일은 없음")
+	var bf := FileAccess.open(gs.SAVE_PATH, FileAccess.WRITE)
+	bf.store_string('{"version": 5, "level": 8, "ti')  # 쓰는 도중에 꺼진 것처럼 잘린 파일
+	bf.close()
+	gs.level = 1
+	check(gs.load_game() and gs.level == 7, "save.json 이 망가지면 바로 전 저장(레벨 7)에서 불러옴")
+	var bf2 := FileAccess.open(gs.SAVE_BAK_PATH, FileAccess.WRITE)
+	bf2.store_string("broken")
+	bf2.close()
+	var bf3 := FileAccess.open(gs.SAVE_PATH, FileAccess.WRITE)
+	bf3.store_string("broken")
+	bf3.close()
+	check(not gs.load_game() and gs.has_any_save(), "둘 다 망가지면 못 불러옴")
+	gs.keep_broken_save()
+	var kept := Array(DirAccess.get_files_at("user://")).filter(func(n): return n.begins_with("save.broken_"))
+	check(kept.size() >= 1, "망가진 저장은 새 게임 전에 따로 남겨 둠")
+	for n in Array(DirAccess.get_files_at("user://")):
+		if n.contains(".broken_"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + n))
+	gs.reset_game()
+	gs.save_game()
 
 	print("FAILS: ", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

@@ -16,6 +16,8 @@ signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장)
 const GameData = preload("res://scripts/game_data.gd")
 const NpcData = preload("res://scripts/npc_data.gd")
 const SAVE_PATH := "user://save.json"
+const SAVE_TMP_PATH := "user://save.tmp.json"  # 다 쓴 뒤 save.json 으로 바꿔 끼워요
+const SAVE_BAK_PATH := "user://save.bak.json"  # 바로 전 저장 (save.json 이 망가지면 이걸 읽어요)
 const SAVE_VERSION := 5  # 지도가 바뀌면 숫자를 올려서 옛 저장을 무시
 const AUTOSAVE_SECONDS := 10.0
 
@@ -112,6 +114,8 @@ var _autosave_timer := 0.0
 
 func _ready() -> void:
 	if not load_game():
+		if has_any_save():
+			keep_broken_save()  # 망가진 저장은 지우지 않고 따로 남겨요
 		new_game()
 		_last_tick_unix = Time.get_unix_time_from_system()
 
@@ -186,8 +190,6 @@ func _advance(seconds: float, clock := -1.0) -> void:
 		if research_now.left <= 0.0:
 			_finish_research()
 
-	_run_sprinklers()
-
 	for a in animals:
 		if a.state == "growing":
 			a.left -= seconds
@@ -217,6 +219,10 @@ func _grow_fields(start: float, seconds: float) -> void:
 	var clock := start
 	var left := seconds
 	var chunk_min := maxf(2.0, seconds / 3000.0)  # 아주 오래 꺼 뒀어도 너무 잘게 자르지 않게
+	var sprinklers := _sprinkler_tiles()
+	var soil := tiles.values().filter(func(t): return t.ground == "soil")  # 밭만 (풀밭까지 매번 돌면 느려요)
+	if not sprinklers.is_empty():
+		chunk_min = minf(chunk_min, 20.0)  # 스프링클러가 있으면 꺼 둔 동안에도 자주 물을 줄 수 있게 잘게 잘라요
 	while left > 0.0:
 		var d := int(clock / GameData.SECONDS_PER_DAY)
 		var to_next := (d + 1) * GameData.SECONDS_PER_DAY - clock
@@ -224,9 +230,8 @@ func _grow_fields(start: float, seconds: float) -> void:
 		var weather := weather_of_day(d)
 		var temp := temperature_of_day(d)
 		var rate := moisture_rate(d) / GameData.SECONDS_PER_DAY  # 1초에 바뀌는 수분
-		for t in tiles.values():
-			if t.ground != "soil":
-				continue
+		_run_sprinklers(step, sprinklers)  # 꺼 둔 동안에도 조각마다 스프링클러가 물을 줘요
+		for t in soil:
 			var m0: float = t.moisture
 			t.moisture = clampf(m0 + rate * step, 0.0, 100.0)
 			if t.crop == "" or is_ready(t):
@@ -623,8 +628,9 @@ func harvest(p: Vector2i) -> void:
 	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
 	item_gained.emit(p, cid, inventory[cid] - before)
 	tutorial_mark("harvest")
-	quest_event("harvest")
-	quest_event("harvest_" + cid)
+	var got: int = maxi(1, inventory[cid] - before)  # 풍년 보너스로 더 받은 것도 수확 개수에 쳐요
+	quest_event("harvest", got)
+	quest_event("harvest_" + cid, got)
 	add_xp(int(round(crop.xp * 1.1)) if hearts("squirrel") >= 6 else crop.xp)  # 다람쥐 꼬마 하트 6: 조수
 
 
@@ -1090,8 +1096,12 @@ func tutorial_step() -> Dictionary:
 		if step.id == "build" and has_building("kitchen"):
 			continue  # 부엌이 이미 있으면 (옛 저장) 짓기는 건너뛰어요
 		if step.id == "water" and tutorial_done.get("plant", false) and not tutorial_done.get("water", false) \
-				and _find_tile(func(t): return t.crop != "" and t.moisture <= 0.0 and not is_ready(t)).x < 0:
-			continue  # 비가 와서 심은 밭이 다 젖었으면 물 주기는 건너뛰어요
+				and (_find_tile(func(t): return t.crop != "" and t.moisture <= 0.0 and not is_ready(t)).x < 0 \
+					or tutorial_done.get("energy", false) or tutorial_done.get("build", false)):
+			# 비가 와서(또는 젖은 밭에 심어서) 심은 밭이 다 젖었으면 물 주기는 건너뛰고 끝낸 것으로 적어 둬요.
+			# 그래야 나중에 흙이 말라도 물 주기 안내로 되돌아가지 않아요.
+			tutorial_done["water"] = true
+			continue
 		if not tutorial_done.get(step.id, false):
 			return step
 	return {}
@@ -1353,12 +1363,15 @@ func deliver_request() -> bool:
 		Sfx.play("nope")
 		message.emit("아직 부탁한 물건이 모자라요")
 		return false
-	var r := current_request()
+	# 번호를 재료를 빼기 전에 정해 둬요. 재료를 빼고 나서 다시 세면 (예: 호박이 다 떨어져서
+	# 호박 부탁을 건너뛰게 되면) 다른 부탁 번호로 적히고 다음 부탁도 한 칸 건너뛰었어요.
+	var idx := _request_index()
+	var r: Dictionary = GameData.TURTLE_REQUESTS[idx]
 	for item in r.needs:
 		inventory[item] -= r.needs[item]
 	coins += r.coins
-	request_after = {"idx": _request_index(), "day": day_index()}
-	turtle_request = _request_index() + 1
+	request_after = {"idx": idx, "day": day_index()}
+	turtle_request = idx + 1
 	add_friend("turtle", NpcData.REQUEST_PTS)
 	Sfx.play("reward")
 	message.emit("거북 할아버지: 고맙네! (+%d 코인, +%d 경험치)" % [r.coins, r.xp])
@@ -2061,16 +2074,29 @@ func sprinkler_radius(id: String) -> int:
 	return 2 if id == "deco_sprinkler2" else (1 if id == "deco_sprinkler" else 0)
 
 
-func _run_sprinklers() -> void:
-	## 스프링클러 둘레의 마른 밭에 물을 줘요 (반쯤 마르면 다시)
-	_sprinkler_timer -= 1.0
+func _sprinkler_tiles() -> Array:
+	## [[칸, 반지름], ...] 스프링클러가 놓인 칸
+	var out := []
+	for p in tiles:
+		var r := sprinkler_radius(str(tiles[p].obstacle))
+		if r > 0:
+			out.append([p, r])
+	return out
+
+
+func _run_sprinklers(seconds: float, list: Array) -> void:
+	## 스프링클러 둘레의 마른 밭에 5초마다 물을 줘요 (반쯤 마르면 다시)
+	## 꺼 둔 시간을 한꺼번에 흘릴 때도 잘게 잘라 부르니까 그동안 계속 물을 줘요
+	if list.is_empty():
+		_sprinkler_timer = 0.0
+		return
+	_sprinkler_timer -= seconds
 	if _sprinkler_timer > 0.0:
 		return
 	_sprinkler_timer = 5.0
-	for p in tiles:
-		var r := sprinkler_radius(str(tiles[p].obstacle))
-		if r == 0:
-			continue
+	for e in list:
+		var p: Vector2i = e[0]
+		var r: int = e[1]
 		for dy in range(-r, r + 1):
 			for dx in range(-r, r + 1):
 				var t = tiles.get(p + Vector2i(dx, dy))
@@ -2416,8 +2442,13 @@ func eat(recipe_id: String) -> void:
 		return
 	inventory[recipe_id] -= 1
 	var gain := dish_energy(recipe_id)
+	var before := energy
 	energy = maxi(energy, mini(food_cap(), energy + gain))
-	message.emit("%s 냠냠! 에너지 +%d" % [r.name, gain])
+	if energy - before < gain:
+		# 음식으로 채울 수 있는 한도(최대 에너지의 1.5배)에서 잘렸으면 실제로 찬 만큼만 알려 줘요
+		message.emit("%s 냠냠! 에너지 +%d (배가 불러서 %d 까지만 찼어요)" % [r.name, energy - before, food_cap()])
+	else:
+		message.emit("%s 냠냠! 에너지 +%d" % [r.name, gain])
 	tutorial_mark("eat")
 	quest_event("eat")
 	Sfx.play("eat")
@@ -3482,17 +3513,67 @@ func save_game() -> void:
 		"attend_date": attend_date,
 		"tiles": tile_list,
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(data))
+	_write_save(JSON.stringify(data))
+
+
+func _save_abs(path: String) -> String:
+	return ProjectSettings.globalize_path(path)
+
+
+func _write_save(text: String) -> void:
+	## 저장은 임시 파일에 먼저 다 쓰고 나서 바꿔 끼워요. 쓰는 도중에 앱이 꺼져도
+	## 원래 저장은 멀쩡하고, 바로 전 저장은 save.bak.json 으로 하나 남겨 둬요.
+	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(text)
+	f.flush()
+	var ok := f.get_error() == OK
+	f.close()
+	if not ok or typeof(JSON.parse_string(FileAccess.get_file_as_string(SAVE_TMP_PATH))) != TYPE_DICTIONARY:
+		return  # 임시 파일이 제대로 안 써졌으면 원래 저장을 건드리지 않아요
+	if FileAccess.file_exists(SAVE_PATH):
+		if FileAccess.file_exists(SAVE_BAK_PATH):
+			DirAccess.remove_absolute(_save_abs(SAVE_BAK_PATH))
+		DirAccess.rename_absolute(_save_abs(SAVE_PATH), _save_abs(SAVE_BAK_PATH))
+	DirAccess.rename_absolute(_save_abs(SAVE_TMP_PATH), _save_abs(SAVE_PATH))
+
+
+func _read_save(path: String) -> Variant:
+	## 읽을 수 있고 버전이 맞는 저장이면 Dictionary, 아니면 null
+	if not FileAccess.file_exists(path):
+		return null
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(data) != TYPE_DICTIONARY or int(data.get("version", 0)) != SAVE_VERSION or not data.has("saved_at"):
+		return null
+	return data
+
+
+func has_any_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH) or FileAccess.file_exists(SAVE_TMP_PATH) or FileAccess.file_exists(SAVE_BAK_PATH)
+
+
+func keep_broken_save() -> void:
+	## 저장을 하나도 못 읽었을 때, 새 게임이 덮어쓰기 전에 원래 파일을 따로 남겨 둬요 (나중에 살릴 수 있게)
+	for path in [SAVE_PATH, SAVE_BAK_PATH]:
+		if FileAccess.file_exists(path):
+			var stamp := str(int(Time.get_unix_time_from_system()))
+			DirAccess.copy_absolute(_save_abs(path), _save_abs(path.replace(".json", ".broken_%s.json" % stamp)))
 
 
 func load_game() -> bool:
-	if not FileAccess.file_exists(SAVE_PATH):
+	# 원래 저장 → 바꿔 끼우기 직전에 꺼진 임시 저장 → 바로 전 저장 순서로 읽어 봐요
+	var data = null
+	var from := ""
+	for path in [SAVE_PATH, SAVE_TMP_PATH, SAVE_BAK_PATH]:
+		data = _read_save(path)
+		if data != null:
+			from = path
+			break
+	if data == null:
 		return false
-	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
-	if typeof(data) != TYPE_DICTIONARY or int(data.get("version", 0)) != SAVE_VERSION:
-		return false
+	if from != SAVE_PATH:
+		push_warning("저장 파일이 망가져서 %s 에서 불러왔어요" % from)
 	# 세상 시계는 저장된 값이 아니라 저장한 순간의 현실 시각으로 맞춰요.
 	# (옛 저장은 사람마다 따로 센 시간이라 버려요. 작물 성장, 꺼둔 시간 반영은 따로 저장돼서 그대로예요)
 	total_seconds = maxf(0.0, float(data.saved_at) - GameData.WORLD_EPOCH_UNIX + time_offset)

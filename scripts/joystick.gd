@@ -15,6 +15,7 @@ const DEAD := 0.12        # 이보다 조금 밀면 안 움직여요
 const MOUSE := -2         # 마우스로 쥐고 있을 때의 손가락 번호
 
 var player: Node = null
+var locked := false       # 화면 안내 중: 보이기만 하고 누른 것은 안내 화면이 받아요 (아무 곳이나 눌러 다음)
 var _finger := -1         # 조이스틱을 쥔 손가락 번호 (-1 = 안 쥠)
 var _knob := Vector2.ZERO # 손잡이 위치 (가운데 기준)
 var _glow := 0.0
@@ -37,6 +38,10 @@ func _hit(screen: Vector2) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if locked:
+		if _finger != -1:
+			_release()
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed and _finger == -1 and _hit(event.position):
 			_finger = event.index

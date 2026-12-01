@@ -113,6 +113,9 @@ var _place_icon: TextureRect
 var _menu_layer: Control   # 밭 선택지 / 작물 상태 창
 var _menu_anchor: Control  # 칸 위치를 따라다니는 상자
 var _menu_tile := Vector2i(-1, -1)
+var _menu_scale := 1.0      # 씨앗 동그라미 크기 (화면이 좁으면 줄여요)
+var _menu_half_w := 260.0   # 메뉴 폭의 절반 (화면 밖으로 안 나가게)
+var _menu_rows := 1         # 씨앗 동그라미 줄 수
 var _menu_mode := ""       # "field", "seeds", "crop"
 var _status := {}          # 상태 창 글자와 막대
 var _seed_pick := ""       # 씨앗 고르기에서 누른 작물 (정보 카드가 떠요)
@@ -138,6 +141,8 @@ var _root: Control              # 모든 UI 의 뿌리. 폰에서 글씨가 작�
 var _fx_layer: CanvasLayer      # 비, 눈, 밤 불빛 (키우지 않아요, UI 뒤)
 var _top_layer: CanvasLayer     # 처음 이야기 (키우지 않아요, 맨 앞)
 var _ui_scale := 1.0
+var _side_buttons := []         # 오른쪽 위 둥근 버튼들 (글씨를 크게 하면 가방과 안 겹치게 줄여요)
+var _side_box: VBoxContainer
 var _main_hud: Control          # 평소 화면 UI (레벨, 에너지, 날짜, 오른쪽 버튼, 가방). 꾸미기 모드에선 숨겨요
 var _edit_banner: PanelContainer  # 꾸미기 모드: 화면 위 큰 이름표
 var _edit_frame: Panel          # 꾸미기 모드: 화면 가장자리 색 테두리
@@ -430,6 +435,8 @@ func _ready() -> void:
 	daily.add_child(_daily_dot)
 	var settings := _round_button(side, "res://assets/art/icon_settings.png", "설정")
 	settings.pressed.connect(_open_settings)
+	_side_buttons = [shop, edit, daily, settings]
+	_side_box = side
 	_tour_targets["shop"] = shop
 	_tour_targets["edit"] = edit
 	_tour_targets["daily"] = daily
@@ -3158,6 +3165,7 @@ func _update_stick() -> void:
 	_stick.visible = not (_intro.visible or _title.visible or _levelup.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
 			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
 			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible)
+	_stick.locked = _tour_layer.visible  # 안내 중엔 조이스틱을 눌러도 안내가 넘어가게
 	var bottom := vp.y - 10.0
 	# 엄지가 닿기 편하게 왼쪽 끝이 아니라 화면 가로 1/4 쯤에 둬요
 	var sx := maxf(14.0, vp.x * 0.24 - _stick.size.x * 0.5)
@@ -5073,19 +5081,37 @@ func _show_menu_mode(mode: String) -> void:
 			items = [["round_tree", "치우기 · 에너지 %d" % GameState.TREE_PUSH_COST, busy or GameState.energy < GameState.TREE_PUSH_COST, "push_tree"]]
 			_menu_caption("큰 나무: 거북 할아버지가 트랙터로 밀어 줘요", Vector2(0, -258))
 	var n := items.size()
+	_menu_scale = 1.0
+	_menu_rows = 1
+	_menu_half_w = 260.0
 	if n <= 5:
 		for i in n:
 			var k := i - (n - 1) * 0.5
 			var pos := Vector2(k * 124, -170 + k * k * 14)  # 칸 위에 둥글게 펼쳐요
 			_menu_bubble(items[i], pos)
 	else:
-		# 많으면 두 줄로 (위 줄이 조금 더 많게)
-		var top := int(ceil(n / 2.0))
+		# 많으면 두 줄로 (위 줄이 조금 더 많게). 화면 폭(오른쪽 버튼 줄 빼고)에 안 들어가면
+		# (씨앗이 많거나 글씨를 '아주 크게' 했을 때) 세 줄로 바꾸고, 그래도 넓으면 동그라미를 조금 줄여요
+		var avail := _root.size.x - 24.0 - 140.0
+		var rows := 2
+		if int(ceil(n / 2.0)) * 118.0 + 40.0 > avail:
+			rows = 3
+		var per := int(ceil(float(n) / rows))
+		var need_w := per * 118.0 + 40.0
+		var sc := clampf(avail / need_w, 0.6, 1.0)
+		var compact := rows > 2 or sc < 1.0  # 이름과 달을 두 줄로 써서 옆 글자와 안 겹치게
+		var row_h := 150.0 if compact else 128.0
+		_menu_scale = sc
+		_menu_rows = rows
+		_menu_half_w = need_w * sc * 0.5
 		for i in n:
-			var row_i := 0 if i < top else 1
-			var cnt := top if row_i == 0 else n - top
-			var k := (i if row_i == 0 else i - top) - (cnt - 1) * 0.5
-			_menu_bubble(items[i], Vector2(k * 118, -290 + row_i * 128))
+			var row_i := i / per
+			var cnt := mini(per, n - row_i * per)
+			var k := (i - row_i * per) - (cnt - 1) * 0.5
+			var it: Array = items[i].duplicate()
+			if compact:
+				it[1] = str(it[1]).replace(" · ", "\n")
+			_menu_bubble(it, Vector2(k * 118 * sc, -162.0 * sc - (rows - 1 - row_i) * row_h * sc), sc)
 
 
 func _menu_caption(text: String, pos: Vector2) -> void:
@@ -5108,14 +5134,14 @@ func _menu_caption(text: String, pos: Vector2) -> void:
 	pill.position = pos - Vector2(pill.size.x * 0.5, 0)
 
 
-func _menu_bubble(item: Array, pos: Vector2) -> void:
+func _menu_bubble(item: Array, pos: Vector2, sc := 1.0) -> void:
 	var b := Button.new()
 	b.icon = load("res://assets/art/%s.png" % item[0])
 	b.expand_icon = true
 	b.focus_mode = Control.FOCUS_NONE
-	b.size = Vector2(92, 92)
-	b.position = pos - Vector2(46, 46)
-	b.add_theme_constant_override("icon_max_width", 72)
+	b.size = Vector2(92, 92) * sc
+	b.position = pos - Vector2(46, 46) * sc
+	b.add_theme_constant_override("icon_max_width", int(72 * sc))
 	var st := _round_style(Color(1, 1, 1, 0.95), Color("#7a4c30"), 4, 46)
 	st.set_content_margin_all(8)
 	st.shadow_color = Color(0, 0, 0, 0.2)
@@ -5128,10 +5154,12 @@ func _menu_bubble(item: Array, pos: Vector2) -> void:
 	_menu_anchor.add_child(b)
 	var l := Label.new()
 	l.text = item[1]
-	l.add_theme_font_size_override("font_size", 19)
+	var two_lines := str(item[1]).contains("\n")
+	l.add_theme_font_size_override("font_size", 17 if two_lines else 19)
+	l.add_theme_constant_override("line_spacing", -4)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.size = Vector2(150, 28)
-	l.position = pos + Vector2(-75, 44)
+	l.size = Vector2(150 * sc, 46 if two_lines else 28)
+	l.position = pos + Vector2(-75 * sc, 44 * sc)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if item[2]:
 		l.modulate = Color(1, 1, 1, 0.7)
@@ -5144,8 +5172,8 @@ func _menu_bubble(item: Array, pos: Vector2) -> void:
 		pst.shadow_size = 10
 		for k in ["normal", "hover", "pressed", "focus"]:
 			b.add_theme_stylebox_override(k, pst)
-		b.size = Vector2(104, 104)
-		b.position = pos - Vector2(52, 52)
+		b.size = Vector2(104, 104) * sc
+		b.position = pos - Vector2(52, 52) * sc
 
 
 func _on_menu_pick(action: String, dimmed: bool) -> void:
@@ -5528,8 +5556,14 @@ func _update_tile_menu() -> void:
 	var world := Iso.tile_center(_menu_tile)
 	var screen: Vector2 = _to_ui(get_viewport().get_canvas_transform() * world)
 	var vp := _root.size
-	var top := 380.0 if _menu_mode == "seeds" else 300.0  # 씨앗은 두 줄이라 위가 잘리지 않게
-	_menu_anchor.position = Vector2(clamp(screen.x, 260, vp.x - 260), clamp(screen.y, top, vp.y - 40))
+	var top := 300.0
+	var right := 8.0
+	if _menu_mode == "seeds":
+		# 씨앗은 여러 줄이라 위가 잘리지 않게, 오른쪽 버튼 줄도 가리지 않게
+		top = 12.0 + (162.0 + 46.0 + (_menu_rows - 1) * (150.0 if _menu_rows > 2 or _menu_scale < 1.0 else 128.0)) * _menu_scale
+		right = 148.0
+	var hw := maxf(_menu_half_w, 120.0)
+	_menu_anchor.position = Vector2(clampf(screen.x, hw + 8.0, maxf(hw + 8.0, vp.x - hw - right)), clampf(screen.y, top, maxf(top, vp.y - 40)))
 	if _menu_mode == "crop" and _status.has("panel"):
 		_update_status()
 		if _status.has("panel"):
@@ -5645,6 +5679,25 @@ func _apply_ui_scale() -> void:
 	scale = Vector2(_ui_scale, _ui_scale)
 	_root.position = Vector2.ZERO
 	_root.size = get_viewport().get_visible_rect().size / _ui_scale
+	_fit_side_buttons()
+
+
+func _fit_side_buttons() -> void:
+	## 글씨를 '아주 크게' 하면 화면이 좁아져서 오른쪽 위 버튼들이 아래 가방 버튼과 겹쳤어요.
+	## 남는 높이에 맞게 버튼을 조금 줄여요 (보통 크기에선 그대로)
+	if _side_buttons.is_empty() or _bag_btn == null:
+		return
+	var n := _side_buttons.size()
+	var sep := 4.0
+	var room: float = _root.size.y - 14.0 - 14.0 - 108.0 - 6.0  # 위 여백, 아래 여백, 가방, 틈
+	var h: float = clampf((room - sep * (n - 1)) / n, 72.0, 108.0)
+	for b in _side_buttons:
+		b.custom_minimum_size = Vector2(120, h)
+		b.add_theme_constant_override("icon_max_width", int(76.0 - (108.0 - h)))
+		b.size = b.custom_minimum_size
+	if _side_box:
+		_side_box.reset_size()
+		_side_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 
 
 func set_ui_size(idx: int) -> void:
@@ -5839,6 +5892,10 @@ func _build_tour(root: Control) -> void:
 	sb.set_content_margin_all(16)
 	_tour_box.add_theme_stylebox_override("panel", sb)
 	_tour_layer.add_child(_tour_box)
+	_tour_box.gui_input.connect(func(ev: InputEvent):
+		# 안내 상자 안(버튼 말고)을 눌러도 다음으로 넘어가요
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_tour_next_page())
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	_tour_box.add_child(row)
