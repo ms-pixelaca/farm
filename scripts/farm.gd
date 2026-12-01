@@ -1481,6 +1481,45 @@ func _draw_player() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if player.is_spraying():
 		_draw_water_jet()
+	if GameState.fishing.phase != "":
+		_draw_fishing_rod()
+
+
+func _draw_fishing_rod() -> void:
+	## 낚시 중: 해달 앞발의 낚싯대와 연못에 뜬 찌 (입질이면 쏙 잠겨요)
+	var side := -1.0 if player.flip else 1.0
+	var paw: Vector2 = player.position + Vector2(24 * side, -62 - player.hop)
+	var tip: Vector2 = paw + Vector2(70 * side, -78)
+	draw_line(paw, tip, Color("#6a4028"), 5.0, true)
+	draw_line(paw, paw + (tip - paw) * 0.3, Color("#3a2418"), 7.0, true)
+	var ph: String = GameState.fishing.phase
+	if ph in ["ready", "got", "miss"]:
+		draw_line(tip, tip + Vector2(0, 40), Color(1, 1, 1, 0.8), 2.0, true)  # 줄만 늘어져 있어요
+		return
+	var b: Vector2 = Iso.tile_center(GameState.fishing.tile) + Vector2(0, -6)
+	var sink := 0.0
+	if ph == "bite":
+		sink = 9.0 + sin(_time * 40.0) * 2.0
+	elif ph == "reel":
+		b += Vector2(sin(_time * 9.0) * 14.0, 0)
+		sink = 6.0
+	else:
+		b.y += sin(_time * 4.0) * 2.0
+	var mid := (tip + b) * 0.5 + Vector2(0, 30)
+	var pts := PackedVector2Array()
+	for i in 13:
+		var k := i / 12.0
+		pts.append(tip.lerp(mid, k).lerp(mid.lerp(b, k), k))
+	draw_polyline(pts, Color(1, 1, 1, 0.85), 2.0, true)
+	draw_set_transform(b + Vector2(0, 4), 0.0, Vector2(1.0, 0.45))
+	var ring := fmod(_time * 1.5, 1.0)
+	draw_arc(Vector2.ZERO, 10.0 + ring * 22.0, 0, TAU, 28, Color(1, 1, 1, 0.8 * (1.0 - ring)), 2.5, true)
+	draw_set_transform(Vector2.ZERO)
+	if sink < 8.0:
+		draw_circle(b + Vector2(0, sink), 7.0, Color.WHITE)
+		draw_circle(b + Vector2(0, sink - 4), 6.0, Color("#e8483c"))
+	else:
+		draw_circle(b + Vector2(0, 3), 4.0, Color("#e8483c"))
 
 
 func _draw_water_jet() -> void:

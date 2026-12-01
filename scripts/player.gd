@@ -339,6 +339,8 @@ func _process(delta: float) -> void:
 			_act(facing_tile(), "")
 
 	position = Iso.to_screen(grid_pos)
+	# 낚시 중에는 화면을 조금 내려서 아래 낚시 창 위로 해달과 연못이 보이게 해요
+	camera.offset.y = lerpf(camera.offset.y, 150.0 if GameState.fishing.phase != "" else 0.0, minf(1.0, delta * 6.0))
 	_update_anim(delta, dir)
 	farm.cursor_tile = _target if _has_target else facing_tile()
 
@@ -382,6 +384,9 @@ func _act(tile: Vector2i, action: String) -> void:
 		water_target = Iso.tile_center(tile)
 	elif action.begins_with("plant:") or action == "fertilize":
 		act_anim = "plant_front"  # 쪼그려 앉아 씨나 비료를 뿌려요
+	if t != null and t.ground == "water":
+		flip = Iso.to_screen(Vector2(tile) + Vector2(0.5, 0.5)).x < position.x  # 연못 쪽을 보고 낚싯대를 던져요
+		looks_back = Iso.to_screen(Vector2(tile) + Vector2(0.5, 0.5)).y < position.y - 10.0
 	var harvesting: bool = t != null and t.ground == "soil" and (action == "" or action == "harvest") and GameState.is_ready(t)
 	if harvesting:
 		act_anim = "plant_front"  # 쪼그려 앉아 작물을 잡고 "영차!" 뽑아요

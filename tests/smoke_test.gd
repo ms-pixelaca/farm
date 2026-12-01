@@ -763,6 +763,8 @@ func _ready() -> void:
 	gs.feed_animals("coop")
 	check(not gs.tips_done.get("coop", false) or gs.current_tip().id != "coop", "닭 먹이를 주면 닭장 안내 끝")
 	gs.tip_mark("coop")
+	check(gs.current_tip().id == "fishing" and gs.tip_target() == gs.pond_tile(), "Lv3 낚싯대 안내가 연못을 가리킴")
+	gs.tip_mark("fishing")
 	gs.save_game()
 	gs.load_game()
 	check(gs.tips_done.get("coop", false) and gs.current_tip().get("id", "") != "coop", "안내 진행이 저장됨")
@@ -1105,6 +1107,50 @@ func _ready() -> void:
 	for n in Array(DirAccess.get_files_at("user://")):
 		if n.contains(".broken_"):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + n))
+	# ----- 연못 낚시 (2026-12-01) -----
+	gs.reset_game()
+	gs.tutorial_over = true
+	gs.test_weather = "sunny"
+	gs.total_seconds = 100.0  # 1년 봄, 낮
+	var pond: Vector2i = gs.pond_tile()
+	check(gs.tiles[pond].ground == "water" and gs.is_blocked(pond), "연못은 물 칸이고 걸어 들어갈 수 없음")
+	gs.level = 2
+	gs.act_on_tile(pond)
+	check(gs.fishing.phase == "", "Lv2 에는 낚시를 못 함")
+	gs.level = 3
+	gs.act_on_tile(pond)
+	check(gs.fishing.phase == "ready" and gs.fishing.tile == pond, "Lv3 부터 연못을 누르면 낚시 시작")
+	var now: Array = gs.fish_now()
+	check("crucian" in now and "minnow" in now and not "smelt" in now and not "catfish" in now, "봄 낮: 붕어·피라미는 있고 빙어(겨울)·메기(밤)는 없음")
+	gs.total_seconds = 600.0  # 밤
+	check("catfish" in gs.fish_now() and not "minnow" in gs.fish_now(), "밤에는 메기가 나오고 피라미(낮)는 없음")
+	gs.test_weather = "rain"
+	var w_rain: float = gs.fish_weight("loach")
+	gs.test_weather = "sunny"
+	check(w_rain > gs.fish_weight("loach") * 3.0, "비 오는 날 미꾸라지가 훨씬 잘 물어요")
+	var rolled := {}
+	for i in 200:
+		rolled[gs.fish_roll(i / 200.0)] = true
+	check(rolled.has("crucian") and rolled.has("catfish") and not rolled.has("minnow") and not rolled.has("smelt"), "고르는 물고기는 지금 사는 것 중에서만")
+	gs.energy = 10
+	var got: String = gs.fish_cast()
+	check(got != "" and gs.energy == 10 - GameData.FISH_COST, "던지면 에너지 -%d" % GameData.FISH_COST)
+	gs.energy = 2
+	check(gs.fish_cast() == "", "에너지가 모자라면 못 던짐")
+	var r: Dictionary = gs.fish_catch("catfish", 50)
+	check(r.first and gs.inventory.get("catfish", 0) == 1 and gs.book_has("fish", "catfish") and int(gs.book_entry("fish", "catfish").g) == 50, "낚으면 가방, 도감(가장 큰 크기)")
+	r = gs.fish_catch("catfish", 62)
+	check(r.record and not r.first and int(gs.book_entry("fish", "catfish").g) == 62, "더 크면 최고 기록")
+	gs.fish_catch("shell_bond", 0)
+	check(gs.inventory.get("shell_bond", 0) == 0 and gs.book_has("fish", "shell_bond"), "꽝(조개 투자 증서)은 도감에만")
+	check("catfish" in gs.market_items(), "낚은 물고기는 공판장 시세에 나와요")
+	var coins0: int = gs.coins
+	gs.sell("catfish", 1)
+	check(gs.coins > coins0 and gs.inventory.get("catfish", 0) == 1, "물고기를 팔 수 있음")
+	check(GameData.RECIPES.catfish_stew.needs.has("catfish") and GameState.book_ids("fish").size() == GameData.FISH_ORDER.size(), "물고기 요리와 도감 물고기 탭")
+	for id in GameData.FISH_ORDER:
+		check(ResourceLoader.exists("res://assets/art/item_%s.png" % id), "%s 그림" % id)
+	gs.stop_fishing()
 	gs.reset_game()
 	gs.save_game()
 

@@ -236,6 +236,8 @@ static func level_unlocks(lv: int) -> Array:
 	for id in CROP_ORDER:
 		if CROPS[id].unlock_level == lv:
 			out.append("%s 씨앗" % CROPS[id].name)
+	if lv == FISH_LEVEL:
+		out.append("연못 낚시 (거북 할아버지의 낚싯대)")
 	for kind in BUILDINGS:
 		if BUILDING_INFO[kind].level == lv:
 			out.append("상점에서 %s 짓기 (%d 코인)" % [BUILDING_NAMES[kind], BUILDING_INFO[kind].price])
@@ -298,6 +300,11 @@ const RECIPES := {
 	"strawberry_cake": {"name": "딸기 케이크", "skill": "bake", "needs": {"strawberry": 2, "egg": 2, "milk": 1}, "seconds": 300.0, "energy": 140, "xp": 28, "unlock_level": 7, "color": "#fff0f0"},
 	"watermelon_punch": {"name": "수박 화채", "skill": "mix", "needs": {"watermelon": 1, "milk": 1}, "seconds": 60.0, "energy": 80, "xp": 14, "unlock_level": 8, "color": "#ff8080"},
 	"kimchi": {"name": "김치", "skill": "mix", "needs": {"cabbage": 2, "turnip": 1}, "seconds": 240.0, "energy": 110, "xp": 22, "unlock_level": 9, "color": "#e85a30"},
+	# 물고기 요리 (연못 낚시, 2026-12-01) [임시]
+	"grilled_fish": {"name": "붕어구이", "skill": "grill", "needs": {"crucian": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 3, "color": "#d8a060"},
+	"catfish_stew": {"name": "메기 매운탕", "skill": "boil", "needs": {"catfish": 1, "potato": 1, "turnip": 1}, "seconds": 120.0, "energy": 85, "xp": 16, "unlock_level": 3, "color": "#e0603a"},
+	"grilled_eel": {"name": "장어구이", "skill": "grill", "needs": {"eel": 1}, "seconds": 0.0, "energy": 110, "xp": 22, "unlock_level": 3, "color": "#8a4a20"},
+	"smelt_fry": {"name": "빙어 볶음", "skill": "fry", "needs": {"smelt": 2}, "seconds": 0.0, "energy": 50, "xp": 10, "unlock_level": 11, "color": "#e8d8a0"},
 	# 숨은 레시피: 마음대로 요리에서 우연히 찾으면 목록에 생겨요
 	"baked_potato": {"name": "통감자구이", "skill": "grill", "needs": {"potato": 1}, "seconds": 0.0, "energy": 14, "xp": 3, "unlock_level": 2, "color": "#e0a860", "secret": true},
 	"steamed_egg": {"name": "달걀찜", "skill": "steam", "needs": {"egg": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 3, "color": "#ffe8a0", "secret": true},
@@ -321,6 +328,7 @@ const RECIPE_ORDER := ["roast_turnip", "turnip_skewer", "turnip_soup", "steamed_
 		"grilled_corn", "corn_soup", "strawberry_milk", "strawberry_cake", "watermelon_punch", "kimchi", "ginseng_porridge",
 		"tomato_soup", "veggie_stir_fry", "roast_sweet_potato", "spicy_stir_fry", "fried_rice", "yogurt", "gochujang",
 		"blueberry_jam", "melon_bingsu", "roasted_seeds", "grape_ade", "peach_pie",
+		"grilled_fish", "catfish_stew", "grilled_eel", "smelt_fry",
 		"baked_potato", "steamed_egg", "steamed_pumpkin"]
 
 # ---------- 요리 기술 ----------
@@ -470,8 +478,58 @@ static func bname(g: String) -> String:
 	return n + (" " + g.get_slice("#", 1) if g.contains("#") else "")
 
 
-const PRODUCTS := {"egg": {"name": "달걀", "sell": 15}, "milk": {"name": "우유", "sell": 35}}
-const PRODUCT_ORDER := ["egg", "milk"]
+# 물고기도 달걀·우유처럼 가방에 들어가고 공판장에서 팔고 요리에 써요. 그래서 PRODUCTS 에 같이 있어요 (자세한 건 FISH)
+const PRODUCTS := {"egg": {"name": "달걀", "sell": 15}, "milk": {"name": "우유", "sell": 35},
+	"crucian": {"name": "붕어", "sell": 12}, "minnow": {"name": "피라미", "sell": 8}, "snail": {"name": "다슬기", "sell": 10},
+	"loach": {"name": "미꾸라지", "sell": 18}, "crayfish": {"name": "가재", "sell": 25}, "smelt": {"name": "빙어", "sell": 15},
+	"carp": {"name": "잉어", "sell": 35}, "catfish": {"name": "메기", "sell": 40}, "trout": {"name": "송어", "sell": 45},
+	"mandarin": {"name": "쏘가리", "sell": 90}, "eel": {"name": "뱀장어", "sell": 120}, "golden_carp": {"name": "황금 잉어", "sell": 500}}
+const PRODUCT_ORDER := ["egg", "milk", "crucian", "minnow", "snail", "loach", "crayfish", "smelt", "carp", "catfish", "trout", "mandarin", "eel", "golden_carp"]
+
+
+# ---------- 연못 낚시 (2026-12-01 사용자 요청) [숫자는 임시] ----------
+# 연못을 누르면 해달이 연못가에서 낚싯대를 던져요. 찌가 쏙 잠기면 톡, 움직이는 바늘이 초록 칸에 오면 톡.
+# 한 번 던질 때 에너지 FISH_COST (놓쳐도 들어가요). 어떤 물고기가 무는지는 계절, 낮/밤, 비에 따라 달라요.
+# seasons: 나오는 계절. time: "day" 낮(게임 12분 주기의 처음 8분), "night" 노을~새벽(나머지 4분), "any" 언제나
+# w: 무는 비율, rain: 비 오는 날 w 에 곱하는 수, size: 크기 cm [작은, 큰], diff: 0 쉬움 ~ 1 어려움 (초록 칸이 좁고 바늘이 빨라요)
+const FISH_LEVEL := 3          # 거북 할아버지가 낚싯대를 줘요
+const FISH_COST := 4           # 던질 때마다 에너지 (심기·물 주기·수확과 같아요)
+const FISH := {
+	"crucian": {"seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 30, "size": [10, 28], "diff": 0.1, "xp": 2,
+		"desc": "연못 어디에나 사는 붕어. 처음 낚시하는 해달도 잘 낚아요."},
+	"minnow": {"seasons": ["spring", "summer"], "time": "day", "w": 25, "size": [6, 13], "diff": 0.2, "xp": 1,
+		"desc": "햇살 아래 반짝반짝 떼 지어 다니는 작은 물고기."},
+	"snail": {"seasons": ["spring", "summer", "autumn"], "time": "any", "w": 12, "rain": 1.5, "size": [2, 4], "diff": 0.0, "xp": 1,
+		"desc": "돌에 붙어 사는 다슬기. 바다의 고둥 친척이라 해달이 반가워해요."},
+	"loach": {"seasons": ["spring", "summer", "autumn"], "time": "any", "w": 5, "rain": 5.0, "size": [8, 18], "diff": 0.35, "xp": 3,
+		"desc": "비 오는 날 신이 나서 올라오는 미꾸라지. 미끌미끌!"},
+	"crayfish": {"seasons": ["spring", "summer"], "time": "night", "w": 20, "size": [5, 12], "diff": 0.3, "xp": 3,
+		"desc": "밤에 돌 밑에서 기어 나오는 가재. 집게 조심!"},
+	"smelt": {"seasons": ["winter"], "time": "any", "w": 35, "size": [8, 15], "diff": 0.2, "xp": 2,
+		"desc": "추운 겨울에만 잡히는 투명한 빙어."},
+	"carp": {"seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 12, "size": [30, 80], "diff": 0.45, "xp": 5,
+		"desc": "힘이 센 잉어. 연못의 터줏대감이에요."},
+	"catfish": {"seasons": ["spring", "summer", "autumn"], "time": "night", "w": 18, "rain": 1.5, "size": [30, 75], "diff": 0.5, "xp": 6,
+		"desc": "수염이 멋진 메기. 어두워지면 먹이를 찾아 나와요."},
+	"trout": {"seasons": ["autumn", "winter"], "time": "any", "w": 15, "size": [25, 55], "diff": 0.45, "xp": 6,
+		"desc": "차가운 물을 좋아하는 송어. 날씨가 쌀쌀해지면 나와요."},
+	"mandarin": {"seasons": ["summer", "autumn"], "time": "day", "w": 7, "size": [20, 50], "diff": 0.7, "xp": 12,
+		"desc": "얼룩무늬가 멋진 쏘가리. 날쌔서 잡기 어려워요."},
+	"eel": {"seasons": ["summer", "autumn"], "time": "night", "w": 6, "rain": 2.0, "size": [40, 90], "diff": 0.75, "xp": 15,
+		"desc": "여름밤에 나오는 뱀장어. 기운이 펄펄 나는 보양식 재료!"},
+	"golden_carp": {"seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 1.2, "size": [50, 100], "diff": 0.9, "xp": 40,
+		"desc": "연못의 전설, 황금 잉어. 낚으면 행운이 온대요!"},
+	# 꽝: 가방에는 안 들어가고 도감에만 남아요. 해달이 바다에서 날린 그 투자...
+	"shell_bond": {"seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 3, "size": [0, 0], "diff": 0.0, "xp": 1, "junk": true,
+		"name": "조개 투자 증서",
+		"desc": "해순이가 권한 '황금 조개 펀드' 증서. 왜 연못에서 나오는 거지... 휴지 조각이 됐어요."},
+}
+const FISH_ORDER := ["crucian", "minnow", "snail", "loach", "crayfish", "smelt", "carp", "catfish", "trout", "mandarin", "eel", "golden_carp", "shell_bond"]
+const FISH_TIME_NAMES := {"day": "낮", "night": "밤", "any": "언제나"}
+const FISH_WAIT := [1.4, 4.0]       # 찌를 던지고 물 때까지 기다리는 초 (아무렇게나 이 사이)
+const FISH_BITE_WINDOW := [1.1, 0.6]  # 찌가 잠긴 뒤 눌러야 하는 초 (쉬운 물고기, 어려운 물고기)
+const FISH_ZONE := [0.38, 0.13]     # 초록 칸 넓이 (막대 전체가 1)
+const FISH_SPEED := [0.7, 1.7]      # 바늘이 막대를 한 번 오가는 빠르기 (초당 번)
 
 # ---------- 동물 하나하나 (이름, 성별, 성격, 품종) ----------
 # 새로 데려온 동물은 "닭1", "닭2"처럼 이름이 붙고, 창에서 이름을 바꿀 수 있어요.
@@ -755,6 +813,7 @@ const FEATURE_TIPS := [
 	{"id": "fertilizer", "level": 2, "target": "", "text": "이제 상점에서 비료를 살 수 있네. 작물을 거둘수록 흙의 영양분이 줄어드니, 밭을 누르고 '비료 주기'를 해 보게."},
 	{"id": "build_coop", "level": 3, "target": "shop", "build": "coop", "text": "이제 상점에서 '닭장'을 지을 수 있다네. 닭을 키우면 달걀을 얻지."},
 	{"id": "coop", "level": 3, "target": "coop", "text": "닭장을 지었구먼! 닭장을 눌러 닭을 데려오고 모이를 주면 달걀을 낳지."},
+	{"id": "fishing", "level": 3, "target": "pond", "text": "해달이, 이거 받게. 내가 젊을 때 쓰던 낚싯대일세. 집 옆 연못을 누르면 낚시를 할 수 있다네. 찌가 쏙 잠기면 톡! 계절과 밤낮, 비에 따라 낚이는 물고기가 다르지."},
 	{"id": "expand", "level": 4, "target": "gate", "text": "동쪽 숲길이 열렸다네. 길 너머 새 땅을 치우면 밭을 더 넓게 쓸 수 있지."},
 	{"id": "build_barn", "level": 5, "target": "shop", "build": "barn", "text": "이제 상점에서 '축사'를 지을 수 있다네. 젖소를 키우면 우유를 얻지."},
 	{"id": "barn", "level": 5, "target": "barn", "text": "축사를 지었구먼! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
@@ -774,6 +833,8 @@ static func item_name(id: String) -> String:
 		return CROPS[id].name
 	if PRODUCTS.has(id):
 		return PRODUCTS[id].name
+	if FISH.has(id) and FISH[id].has("name"):
+		return FISH[id].name
 	if RECIPES.has(id):
 		return RECIPES[id].name
 	if DECOS.has(id):
@@ -783,12 +844,13 @@ static func item_name(id: String) -> String:
 
 # ---------- 도감 (2026-12-01 사용자 요청) ----------
 # 탭마다 처음 거두거나 만들거나 만나면 한 칸씩 채워져요. 1/3, 2/3, 전부 모으면 보물 상자 [임시 보상]
-const BOOK_TABS := ["crop", "dish", "animal", "npc"]
-const BOOK_TAB_NAMES := {"crop": "작물", "dish": "요리", "animal": "동물", "npc": "이웃"}
+const BOOK_TABS := ["crop", "dish", "animal", "fish", "npc"]
+const BOOK_TAB_NAMES := {"crop": "작물", "dish": "요리", "animal": "동물", "fish": "물고기", "npc": "이웃"}
 const BOOK_REWARDS := {
 	"crop": [{"coins": 150, "fertilizer": 2}, {"coins": 500, "fertilizer": 4}, {"coins": 1500, "fertilizer": 8}],
 	"dish": [{"coins": 150, "fertilizer": 2}, {"coins": 500, "fertilizer": 4}, {"coins": 1500, "fertilizer": 8}],
 	"animal": [{"coins": 200, "fertilizer": 2}, {"coins": 600, "fertilizer": 4}, {"coins": 2000, "fertilizer": 8}],
+	"fish": [{"coins": 150, "fertilizer": 2}, {"coins": 500, "fertilizer": 4}, {"coins": 1500, "fertilizer": 8}],
 	"npc": [{"coins": 100, "fertilizer": 1}, {"coins": 300, "fertilizer": 2}, {"coins": 800, "fertilizer": 5}],
 }
 
@@ -885,6 +947,7 @@ const DAILY_QUESTS := [
 	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 16, "xp": 3, "level": 1, "building": "kitchen"},
 	{"id": "plant", "text": "씨앗 %d개 심기", "counts": [5, 10, 15], "coins": 6, "xp": 1, "level": 1},
 	{"id": "request", "text": "거북 할아버지 부탁 %d번 들어주기", "counts": [1, 1, 2], "coins": 50, "xp": 8, "level": 2},
+	{"id": "fish", "text": "물고기 %d마리 낚기", "counts": [2, 3, 4], "coins": 12, "xp": 2, "level": 3},
 	{"id": "egg", "text": "달걀 %d개 줍기", "counts": [2, 4, 6], "coins": 12, "xp": 2, "level": 3, "building": "coop", "animal": "chicken"},
 	{"id": "milk", "text": "우유 %d개 짜기", "counts": [1, 2, 3], "coins": 24, "xp": 4, "level": 5, "building": "barn", "animal": "cow"},
 ]

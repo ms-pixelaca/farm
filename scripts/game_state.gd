@@ -541,6 +541,9 @@ func act_on_tile(p: Vector2i) -> void:
 	if GameData.bkind(t.ground) in ["market", "coop", "barn", "lab"]:
 		open_place.emit(GameData.bkind(t.ground))
 		return
+	if t.ground == "water":
+		start_fishing(p)
+		return
 	if t.ground == "locked":
 		message.emit("구름 너머 새 땅은 이야기 '%s' 를 시작하면 열려요 (Lv.%d 부터)" % [GameData.STORY[expand_chapter()].title, EXPAND_LEVEL])
 		return
@@ -564,6 +567,116 @@ func act_on_tile(p: Vector2i) -> void:
 	else:
 		# 빈 밭은 선택지(씨 뿌리기, 밭 갈기...), 자라는 작물은 상태 창을 열어요
 		open_tile_menu.emit(p)
+
+
+# ---------------- 연못 낚시 ----------------
+# 연못을 누르면 해달이 연못가로 걸어가 낚시 창(hud 의 fishing.gd)을 열어요.
+# 던질 때 에너지를 내고, 무는 물고기는 그때 정해요 (계절, 낮/밤, 비). 낚으면 가방, 도감, 경험치.
+
+var fishing := {"tile": Vector2i(-1, -1), "phase": "", "t": 0.0}  # 낚시 중인 연못 칸과 단계 ("" 안 함, ready, wait, bite, reel, got, miss). 농장 그림이 찌를 그려요 (저장 안 함)
+
+
+func fishing_open() -> bool:
+	return level >= GameData.FISH_LEVEL
+
+
+func start_fishing(p: Vector2i) -> void:
+	if not fishing_open():
+		Sfx.play("nope")
+		message.emit("Lv.%d 이 되면 거북 할아버지가 낚싯대를 줘요" % GameData.FISH_LEVEL)
+		return
+	fishing = {"tile": p, "phase": "ready", "t": 0.0}
+	open_place.emit("fish")
+
+
+func stop_fishing() -> void:
+	fishing = {"tile": Vector2i(-1, -1), "phase": "", "t": 0.0}
+
+
+func fish_time() -> String:
+	## 지금이 물고기에게 낮인지 밤인지 (노을부터 새벽까지 밤)
+	return "night" if fposmod(total_seconds, 720.0) >= 480.0 else "day"
+
+
+func fish_ok_now(id: String) -> bool:
+	var f: Dictionary = GameData.FISH[id]
+	if not current_season() in f.seasons:
+		return false
+	return f.time == "any" or f.time == fish_time()
+
+
+func fish_weight(id: String) -> float:
+	if not fish_ok_now(id):
+		return 0.0
+	var f: Dictionary = GameData.FISH[id]
+	var w := float(f.w)
+	if f.has("rain"):
+		w *= float(f.rain) if current_weather() == "rain" else 1.0
+	return w
+
+
+func fish_now() -> Array:
+	## 지금 연못에서 낚일 수 있는 것 (꽝은 빼고)
+	var out := []
+	for id in GameData.FISH_ORDER:
+		if not GameData.FISH[id].get("junk", false) and fish_weight(id) > 0.0:
+			out.append(id)
+	return out
+
+
+func fish_roll(r: float) -> String:
+	## r (0~1) 로 무는 물고기를 골라요
+	var total := 0.0
+	for id in GameData.FISH_ORDER:
+		total += fish_weight(id)
+	var x := r * total
+	for id in GameData.FISH_ORDER:
+		x -= fish_weight(id)
+		if x < 0.0 and fish_weight(id) > 0.0:
+			return id
+	return "crucian"
+
+
+func fish_cast() -> String:
+	## 찌를 던져요: 에너지를 내고 무는 물고기를 정해요. 에너지가 없으면 ""
+	if not try_spend(GameData.FISH_COST):
+		return ""
+	tip_mark("fishing")
+	Sfx.play("water", -4.0)
+	return fish_roll(randf())
+
+
+func fish_size(id: String, skill: float) -> int:
+	## 크기 cm. skill 0~1: 초록 칸 한가운데에 맞힐수록 큰 놈이 잡혀요
+	var sz: Array = GameData.FISH[id].size
+	var k := clampf(randf() * 0.6 + skill * 0.4, 0.0, 1.0)
+	return int(round(lerpf(float(sz[0]), float(sz[1]), k)))
+
+
+func fish_catch(id: String, size_cm: int) -> Dictionary:
+	## 낚았어요. {"first": 처음인지, "record": 가장 큰 기록인지}
+	var f: Dictionary = GameData.FISH[id]
+	var e := book_entry("fish", id)
+	var first := e.is_empty()
+	var record := not first and size_cm > int(e.get("g", 0))
+	book_add("fish", id, 1, size_cm)
+	if not f.get("junk", false):
+		inventory[id] = inventory.get(id, 0) + 1
+		item_gained.emit(fishing.tile, id, 1)
+	add_xp(int(f.xp))
+	quest_event("fish")
+	if first and not f.get("junk", false):
+		note_recent("fish", id)
+	Sfx.play("coin" if f.get("junk", false) else "harvest")
+	save_game()
+	return {"first": first, "record": record}
+
+
+func pond_tile() -> Vector2i:
+	for p in POND_TILES:
+		if tiles.has(p) and tiles[p].ground == "water":
+			return p
+	return POND_TILES[0]
 
 
 func needs_menu(p: Vector2i) -> bool:
@@ -937,6 +1050,9 @@ func market_items() -> Array:
 	for a in GameData.ANIMALS.values():
 		if level >= a.unlock_level and not out.has(a.product):
 			out.append(a.product)
+	for id in GameData.FISH_ORDER:  # 물고기는 한 번이라도 낚았거나 가방에 있으면
+		if GameData.PRODUCTS.has(id) and (book_has("fish", id) or inventory.get(id, 0) > 0):
+			out.append(id)
 	return out
 
 
@@ -1275,6 +1391,8 @@ func goal_help(goal: String) -> Dictionary:
 			if not has_building("lab"):
 				return _help_build("lab", "연구를 하려면 연구소가 있어야지.")
 			return {"id": "help_research", "target": "lab", "text": "화살표가 가리키는 연구소를 눌러 부엉이 박사에게 연구를 맡기게."}
+		"fish":
+			return {"id": "help_fish", "target": "pond", "text": "집 옆 연못을 눌러 낚싯대를 던지게. 찌가 쏙 잠기면 톡, 바늘이 초록 칸에 오면 또 톡! 밤에만 나오는 녀석도 있다네."}
 		"request":
 			return {"id": "help_request", "target": "", "text": "나한테 말을 걸면 부탁을 알려 주지. 나는 늘 농장 어딘가를 걷고 있다네."}
 		"upgrade", "upgrade_all":
@@ -1344,6 +1462,8 @@ func tip_target() -> Vector2i:
 			return building_tile(tip.target)
 		"gate":
 			return GATE_TILES[0]
+		"pond":
+			return pond_tile()
 	return Vector2i(-1, -1)
 
 
@@ -4041,6 +4161,8 @@ func book_ids(tab: String) -> Array:
 			for b in GameData.OX_BREED_ORDER:
 				ids.append("ox:" + b)
 			return ids
+		"fish":
+			return GameData.FISH_ORDER.duplicate()
 		"npc":
 			return NpcData.NPC_ORDER.duplicate()
 	return []

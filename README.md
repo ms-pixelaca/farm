@@ -131,3 +131,11 @@ tests/               자동 점검 (tests/smoke_test.tscn 실행)
   `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER`, `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`
 - 만들기: `godot --headless --path . --export-release "Android" build/haedal-farm.apk`
 - 휴대폰: 두 손가락으로 벌리거나 오므리면 확대/축소돼요 (PC 는 마우스 휠).
+
+## 연못 낚시 (2026-12-01)
+
+- Lv3 에 거북 할아버지가 낚싯대를 줘요. 집 옆 연못을 누르면 해달이 연못가로 가서 낚시 창이 열려요.
+- '던지기'(에너지 4) → 찌가 쏙 잠기면 화면을 톡 → 바늘이 초록 칸에 오면 톡. 가운데에 맞힐수록 큰 놈. 쉬운 물고기는 기회 2번.
+- 물고기 12종 + 꽝(조개 투자 증서). 계절, 낮/밤(노을~새벽이 밤), 비에 따라 달라요. 숫자는 game_data.gd 의 FISH.
+- 낚은 물고기는 가방, 공판장(시세 변동), 요리(붕어구이, 메기 매운탕, 장어구이, 빙어 볶음), 도감 '물고기' 탭(가장 큰 크기 cm).
+- 그림은 임시(tools/make_art_fish.py). 스크린샷: tests/shot_fish.tscn

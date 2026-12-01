@@ -214,6 +214,7 @@ var _tour_kind := ""         # "open" 첫 안내, "replay" 설정에서 다시 �
 var _tour_vars := {}         # 상황 안내 글에 넣을 말 ({fields}, {building}, {weather})
 var _built_wait := 0.0       # 건물을 지은 뒤 조금 있다가 꾸미기 안내
 var _tour_rest := 0.0        # 상황 안내가 끝난 뒤 다음 안내까지 쉬는 시간 (줄줄이 나오지 않게)
+var _fishing: Control        # 연못 낚시 창 (scripts/fishing.gd)
 var _book_layer: Control     # 도감 창
 var _book_tab := "crop"
 var _book_sel := ""           # 도감에서 고른 칸
@@ -505,6 +506,10 @@ func _ready() -> void:
 	_build_lab_window(root)
 	_build_raccoon_window(root)
 	_build_talk_window(root)
+	_fishing = Control.new()
+	_fishing.set_script(load("res://scripts/fishing.gd"))
+	root.add_child(_fishing)
+	_fishing.setup(self)
 	_build_guide(root)
 	GameState.open_place.connect(func(kind):
 		_close_tile_menu()
@@ -528,6 +533,8 @@ func _ready() -> void:
 			open_npc(kind)
 		elif kind == "lab":
 			_open_lab()
+		elif kind == "fish":
+			_fishing.open()
 		else:
 			_open_market())
 	_build_place_bar(root)
@@ -1866,7 +1873,7 @@ func _maybe_show_story() -> void:
 		return  # 안내를 막 마쳤으면 할아버지 마지막 인사를 먼저 읽게 해요
 	if _intro.visible or _title.visible or _tour_layer.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
 			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible \
-			or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible or GameState.edit_mode or GameState.placing_field \
+			or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible or _fishing.visible or GameState.edit_mode or GameState.placing_field \
 			or GameState.placing_deco != "" or GameState.placing_building != "" or _result_layer.visible or _lab_layer.visible:
 		return
 	show_story()
@@ -3234,7 +3241,7 @@ func _update_stick() -> void:
 	var vp := _root.size
 	_stick.visible = not (_intro.visible or _title.visible or _levelup.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible \
 			or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible or _market_layer.visible \
-			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible)
+			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible or _fishing.visible)
 	_stick.locked = _tour_layer.visible  # 안내 중엔 조이스틱을 눌러도 안내가 넘어가게
 	var bottom := vp.y - 10.0
 	# 엄지가 닿기 편하게 왼쪽 끝이 아니라 화면 가로 1/4 쯤에 둬요
@@ -3335,7 +3342,7 @@ func _set_guide_who(who: String) -> void:
 
 func _update_guide(delta: float) -> void:
 	var busy := GameState.edit_mode or GameState.placing_field or GameState.placing_deco != "" or _intro.visible or _title.visible or _levelup.visible or _tour_layer.visible or _story.visible or _result_layer.visible or _lab_layer.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
-			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible
+			or _market_layer.visible or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible or _fishing.visible
 	var step := GameState.tutorial_step()
 	# 심기·물 주기 같은 도구를 쓰거나 건물을 놓는 중에는 다른 안내를 미뤄 둬요 (다 하고 나면 떠요)
 	var tool_busy := GameState.brush != "" or GameState.placing_building != ""
@@ -6519,7 +6526,7 @@ func _open_book() -> void:
 func _book_icon(tab: String, id: String, icon: TextureRect) -> void:
 	icon.modulate = Color.WHITE
 	match tab:
-		"crop", "dish":
+		"crop", "dish", "fish":
 			icon.texture = load("res://assets/art/item_%s.png" % id)
 		"animal":
 			_set_animal_icon(icon, id.get_slice(":", 0), id.get_slice(":", 1))
@@ -6539,6 +6546,8 @@ func _book_name(tab: String, id: String) -> String:
 			if kind == "ox":
 				return GameData.OX_BREEDS[breed].name
 			return GameData.ANIMAL_BREEDS[kind][breed].name
+		"fish":
+			return GameData.item_name(id)
 		"npc":
 			return NpcData.NPCS[id].name
 	return id
@@ -6549,6 +6558,8 @@ func _book_rare(tab: String, id: String) -> bool:
 		return int(GameData.ANIMAL_BREEDS[id.get_slice(":", 0)][id.get_slice(":", 1)].rare) > 0
 	if tab == "dish":
 		return GameData.RECIPES[id].get("secret", false)
+	if tab == "fish":
+		return float(GameData.FISH[id].diff) >= 0.7
 	return false
 
 
@@ -6581,6 +6592,8 @@ func _fill_book() -> void:
 		_book_foot.text = "엉뚱한 자유 요리 %d가지를 맛봤어요" % GameState.book_free.size() if not GameState.book_free.is_empty() else "부엌의 '마음대로 요리'에서 숨은 레시피를 찾아봐요"
 	elif tab == "animal":
 		_book_foot.text = "좋은 품종과 희귀종은 교배로 만나요"
+	elif tab == "fish":
+		_book_foot.text = "연못을 누르면 낚시해요. 계절, 밤낮, 비에 따라 다른 물고기가 물어요" if GameState.fishing_open() else "Lv.%d 이 되면 연못에서 낚시를 할 수 있어요" % GameData.FISH_LEVEL
 	else:
 		_book_foot.text = ""
 	_book_foot.visible = _book_foot.text != ""
@@ -6748,6 +6761,29 @@ func _fill_book_detail() -> void:
 						_book_line("Lv.%d 부터 상점에서 데려와요" % int(b.level), 19, gray)
 					else:
 						_book_line("교배하면 가끔 한 단계 좋은 품종이 태어나요 (Lv.%d 부터)" % int(b.level), 19, gray)
+		"fish":
+			var f: Dictionary = GameData.FISH[id]
+			var seasons := []
+			for se in f.seasons:
+				seasons.append(GameData.SEASON_NAMES[se])
+			var when := "사계절" if seasons.size() >= 4 else ", ".join(seasons)
+			when += " · " + GameData.FISH_TIME_NAMES[f.time]
+			if float(f.get("rain", 1.0)) >= 2.0:
+				when += " · 비 오는 날 많이"
+			if known:
+				_book_line(str(f.desc), 18)
+				if f.get("junk", false):
+					_book_line("%d번 건졌어요" % int(e.n))
+				else:
+					_book_line("%s" % when)
+					_book_line("지금까지 %d마리 낚았어요" % int(e.n))
+					_book_line("가장 큰 것: %dcm" % int(e.g), 19, Color("#d08a00"))
+			else:
+				_book_line("아직 낚지 못했어요", 19, gray)
+				if f.get("junk", false):
+					_book_line("물고기가 아닌 무언가가 가끔 걸린대요...", 19, gray)
+				else:
+					_book_line(when, 19, gray)
 		"npc":
 			var n: Dictionary = NpcData.NPCS[id]
 			if known:
