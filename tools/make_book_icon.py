@@ -1,4 +1,4 @@
-"""도감 버튼 임시 그림 (icon_book.png, 192x192). 진짜 그림이 오면 바꿔요."""
+"""(옛 임시 그림) 도감 버튼. 지금은 사용자 그림 art_src/codex/batch24/icon_book.png 를 씀. 다시 돌리면 덮어써요."""
 from PIL import Image, ImageDraw
 
 S = 4  # 크게 그리고 줄여서 매끈하게
