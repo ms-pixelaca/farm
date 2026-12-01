@@ -1,7 +1,7 @@
 extends Node
 ## 효과음과 배경 음악 (자동 로드: Sfx). Sfx.play("harvest") 처럼 써요.
 ## 효과음은 assets/sfx/<이름>.wav, 음악은 assets/music/bgm_<이름>.ogg 예요.
-## 음악 고르는 순서: 장면 곡(bgm_prologue/kitchen/market/festival) > 밤(bgm_night) > 비(bgm_rain) > 농장 곡(bgm_farm) > 계절(bgm_<계절>, 옛 임시곡).
+## 음악 고르는 순서: 장면 곡(bgm_prologue/kitchen/festival) > 밤(bgm_night) > 비(bgm_rain) > 농장 곡(bgm_farm) > 계절(bgm_<계절>, 옛 임시곡).
 ## 파일이 없는 곡은 건너뛰어요. 그래서 새 곡은 같은 이름으로 assets/music 에 넣기만 하면 돼요.
 ## 켜고 끄기, 크기는 user://settings.cfg 에 따로 저장해요 (새 게임을 해도 그대로).
 
