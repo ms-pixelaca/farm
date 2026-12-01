@@ -2405,6 +2405,9 @@ func can_research(id: String) -> String:
 		return "상점에서 연구소를 먼저 지어요 (Lv.%d)" % GameData.BUILDING_INFO.lab.level
 	if level < int(r.level):
 		return "Lv.%d 부터 연구할 수 있어요" % r.level
+	var miss := research_missing(id)
+	if miss != "":
+		return "먼저 '%s'를 배워야 해요" % research_info(miss).name
 	if research_now.id != "":
 		return "지금은 %s 를 연구하고 있어요" % research_info(research_now.id).name
 	if coins < research_cost(id):
@@ -2443,11 +2446,24 @@ func _finish_research() -> void:
 	tile_event.emit(building_tile("lab"), "harvest", research_info(id).name)
 
 
+func research_missing(id: String) -> String:
+	## 갈래 나무에서 아직 안 배운 앞 연구 ("" = 다 배움)
+	for need in GameData.RESEARCH_NEEDS.get(id, []):
+		if not researched(need):
+			return need
+	return ""
+
+
+func research_open(id: String) -> bool:
+	## 레벨도 되고 앞 연구도 다 배워서 지금 연구할 수 있는 자리인지 (코인, 다른 연구 중인지는 안 봐요)
+	return not researched(id) and level >= int(research_info(id).get("level", 99)) and research_missing(id) == ""
+
+
 func research_ready_count() -> int:
 	## 지금 레벨에서 연구할 수 있는데 아직 안 한 연구 수 (연구소 위 느낌표)
 	var n := 0
 	for r in GameData.RESEARCH:
-		if level >= int(r.level) and not researched(r.id) and research_now.id != r.id:
+		if research_open(r.id) and research_now.id != r.id:
 			n += 1
 	return n
 
