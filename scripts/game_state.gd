@@ -616,7 +616,7 @@ func do_action(p: Vector2i, action: String) -> void:
 func harvest(p: Vector2i) -> void:
 	var t: Dictionary = tiles[p]
 	var crop: Dictionary = GameData.CROPS[t.crop]
-	if not try_spend(0 if researched("big_basket") else GameData.HARVEST_COST):
+	if not try_spend(harvest_cost()):
 		return
 	var cid: String = t.crop
 	var before: int = inventory.get(cid, 0)
@@ -3998,3 +3998,8 @@ func research_name(id: String) -> String:
 		if r.id == id:
 			return str(r.name)
 	return id
+
+
+func harvest_cost() -> int:
+	## 수확 에너지: 큰 수확 바구니 연구 뒤엔 절반
+	return GameData.HARVEST_COST / 2 if researched("big_basket") else GameData.HARVEST_COST
