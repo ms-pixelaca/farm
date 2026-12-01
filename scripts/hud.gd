@@ -162,6 +162,7 @@ var _title_otter: TextureRect
 var _title_buttons: VBoxContainer
 var _title_confirm: Control  # 새 게임 확인 상자
 var _title_on_start := false
+var _title_logo_scale := 1.0  # 배경 그림이 있으면 로고를 조금 작게 (그림 속 인물을 가리지 않게)
 var _settings_story_btns: Array = []  # 설정의 '다시 보기' 버튼들 (타이틀에서는 숨겨요)
 var _intro: Control
 var _intro_text: Label
@@ -1428,6 +1429,14 @@ func _build_title(root: Control) -> void:
 	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 14)
 	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
+	if has_bg:
+		# 배경 그림: 위 가운데 하늘에 로고, 버튼은 가운데에서 조금 왼쪽 흙길 위 (오른쪽 해달이와 할아버지를 가리지 않게)
+		_title_logo_scale = 0.78
+		_title_logo.offset_top = 18
+		_title_buttons.anchor_left = 0.4
+		_title_buttons.anchor_right = 0.4
+		_title_buttons.offset_bottom = -40
+		_title_buttons.offset_top = -40
 	_build_title_confirm()
 	_title.visible = false
 	if _title_on_start:
@@ -1530,10 +1539,10 @@ func show_title() -> void:
 	_title.modulate.a = 1.0
 	_title.visible = true
 	# 로고는 통 튀어나오고, 버튼은 아래에서 차례로 올라와요
-	_title_logo.scale = Vector2(0.6, 0.6)
+	_title_logo.scale = Vector2.ONE * _title_logo_scale * 0.6
 	_title_logo.modulate.a = 0.0
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(_title_logo, "scale", Vector2.ONE, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_title_logo, "scale", Vector2.ONE * _title_logo_scale, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_title_logo, "modulate:a", 1.0, 0.4)
 	var i := 0
 	for b in _title_buttons.get_children():
@@ -1547,7 +1556,7 @@ func _update_title() -> void:
 	if not _title.visible:
 		return
 	var t := Time.get_ticks_msec() * 0.001
-	_title_logo.position.y = 40 + sin(t * 1.6) * 6.0
+	_title_logo.position.y = (18.0 if _title_logo_scale < 1.0 else 40.0) + sin(t * 1.6) * 6.0
 	if _title_otter.visible:
 		(_title_otter.texture as AtlasTexture).region.position.x = 320 * (int(t * 6.0) % 4)
 
