@@ -12,23 +12,20 @@ func _ready() -> void:
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	var hud = main.get_node("HUD")
-	# 처음 켠 사람: '시작하기'만
-	gs.intro_seen = false
 	hud.show_title()
-	await _wait(1.5)
-	await _shot("title_first")
-	# 이어할 농장이 있는 사람: 이어하기 / 새 게임 / 설정
-	gs.intro_seen = true
-	hud.show_title()
-	await _wait(1.5)
-	await _shot("title_continue")
-	hud._title_confirm.visible = true
-	await _wait(0.3)
-	await _shot("title_confirm")
-	hud._title_confirm.visible = false
+	await _wait(2.7)
+	await _shot("title_tap")
+	# 터치하면 이어서 게임으로, 새 게임은 설정 안에
+	hud._title_start(false)
+	await _wait(1.0)
 	hud._open_settings()
 	await _wait(0.3)
-	await _shot("title_settings")
+	await _shot("settings_new_game")
+	hud._settings_layer.visible = false
+	hud._title_confirm.visible = true
+	hud._title_confirm.move_to_front()
+	await _wait(0.3)
+	await _shot("new_game_confirm")
 	get_tree().quit()
 
 

@@ -159,8 +159,9 @@ var _levelup_news: VBoxContainer  # 새로 열린 작물 / 연구 / 요리
 var _title: Control          # 타이틀 화면 (게임을 켜면 맨 먼저)
 var _title_logo: Control
 var _title_otter: TextureRect
-var _title_buttons: VBoxContainer
-var _title_confirm: Control  # 새 게임 확인 상자
+var _title_tap: Label         # '화면을 터치해서 게임 시작' (깜빡깜빡)
+var _title_shown_at := 0     # 타이틀이 열린 시각 (열리자마자 실수로 눌리지 않게)
+var _title_confirm: Control  # 새 게임 확인 상자 (설정의 '새 게임'에서 열려요)
 var _title_on_start := false
 var _title_logo_scale := 1.0  # 배경 그림이 있으면 로고를 조금 작게 (그림 속 인물을 가리지 않게)
 var _settings_story_btns: Array = []  # 설정의 '다시 보기' 버튼들 (타이틀에서는 숨겨요)
@@ -1410,15 +1411,22 @@ func _build_title(root: Control) -> void:
 	_title_otter.offset_right = -30
 	_title_otter.offset_bottom = -30
 
-	# ----- 버튼 -----
-	_title_buttons = VBoxContainer.new()
-	_title_buttons.add_theme_constant_override("separation", 14)
-	_title.add_child(_title_buttons)
-	_title_buttons.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE)
-	_title_buttons.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_title_buttons.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_title_buttons.offset_bottom = -54
-	_title_buttons.offset_top = -54
+	# ----- 터치해서 시작 -----
+	_title_tap = Label.new()
+	_title_tap.text = "화면을 터치해서 게임 시작"
+	_title_tap.add_theme_font_size_override("font_size", 36)
+	_title_tap.add_theme_constant_override("outline_size", 12)
+	_title_tap.add_theme_color_override("font_outline_color", Color("#6b3d22"))
+	_title_tap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_tap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title.add_child(_title_tap)
+	_title_tap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_title_tap.offset_top = -110
+	_title_tap.offset_bottom = -50
+	_title.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT \
+				and Time.get_ticks_msec() - _title_shown_at > 700:
+			_title_start(not GameState.intro_seen))
 
 	var ver := Label.new()
 	ver.text = "해달 농장 %s" % ProjectSettings.get_setting("application/config/version", "")
@@ -1430,44 +1438,20 @@ func _build_title(root: Control) -> void:
 	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 	if has_bg:
-		# 배경 그림: 위 가운데 하늘에 로고, 버튼은 가운데에서 조금 왼쪽 흙길 위 (오른쪽 해달이와 할아버지를 가리지 않게)
+		# 배경 그림: 위 가운데 하늘에 로고
 		_title_logo_scale = 0.78
 		_title_logo.offset_top = 18
-		_title_buttons.anchor_left = 0.4
-		_title_buttons.anchor_right = 0.4
-		_title_buttons.offset_bottom = -40
-		_title_buttons.offset_top = -40
-	_build_title_confirm()
+		_title_tap.anchor_right = 0.8  # 글씨는 흙길 위 (오른쪽 해달이와 할아버지를 가리지 않게)
+	_build_title_confirm(root)
 	_title.visible = false
 	if _title_on_start:
 		show_title()
 
 
-func _title_button(text: String, color: String, dark: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(340, 74)
-	b.add_theme_font_size_override("font_size", 32)
-	b.add_theme_constant_override("outline_size", 8)
-	var st := _round_style(Color(color), Color.WHITE, 5, 37)
-	st.shadow_color = Color(Color(dark), 0.9)
-	st.shadow_offset = Vector2(0, 6)
-	st.shadow_size = 1
-	var st2 := _round_style(Color(dark), Color.WHITE, 5, 37)
-	b.add_theme_stylebox_override("normal", st)
-	b.add_theme_stylebox_override("hover", st)
-	b.add_theme_stylebox_override("pressed", st2)
-	b.add_theme_color_override("font_outline_color", Color(dark).darkened(0.35))
-	b.pivot_offset = Vector2(170, 37)
-	b.pressed.connect(func(): Sfx.play("click"))
-	return b
-
-
-func _build_title_confirm() -> void:
-	## 새 게임 확인: 지금 농장이 지워지니까 한 번 더 물어봐요
+func _build_title_confirm(root: Control) -> void:
+	## 새 게임 확인 (설정의 '새 게임'): 지금 농장이 지워지니까 한 번 더 물어봐요
 	_title_confirm = Control.new()
-	_title.add_child(_title_confirm)
+	root.add_child(_title_confirm)
 	_title_confirm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.4)
@@ -1500,7 +1484,8 @@ func _build_title_confirm() -> void:
 	yes.pressed.connect(func():
 		_title_confirm.visible = false
 		GameState.reset_game()
-		_title_start(true))
+		Sfx.play("chime", -4.0)
+		show_intro())
 	row.add_child(yes)
 	var no := _shop_button("그만두기")
 	no.custom_minimum_size.x = 180
@@ -1514,41 +1499,16 @@ func _build_title_confirm() -> void:
 
 
 func show_title() -> void:
-	## 타이틀 화면 열기. 이어할 농장이 있으면 '이어하기'가 맨 위에 커다랗게
-	for c in _title_buttons.get_children():
-		_title_buttons.remove_child(c)
-		c.queue_free()
-	var has_farm := GameState.intro_seen
-	if has_farm:
-		var cont := _title_button("이어하기", "#7cc650", "#4f9a2e")
-		cont.pressed.connect(func(): _title_start(false))
-		_title_buttons.add_child(cont)
-	var newg := _title_button("새 게임" if has_farm else "시작하기", "#ffb547" if has_farm else "#7cc650", "#d9862a" if has_farm else "#4f9a2e")
-	newg.pressed.connect(func():
-		if GameState.intro_seen:
-			_title_confirm.visible = true
-		else:
-			_title_start(true))
-	_title_buttons.add_child(newg)
-	var sett := _title_button("설정", "#6cb8e8", "#3f8cc0")
-	sett.custom_minimum_size = Vector2(340, 62)
-	sett.add_theme_font_size_override("font_size", 26)
-	sett.pressed.connect(_open_settings)
-	_title_buttons.add_child(sett)
-	_title_confirm.visible = false
+	## 타이틀 화면 열기: 로고와 '화면을 터치해서 게임 시작'. 누르면 이어서 (처음이면 프롤로그부터)
 	_title.modulate.a = 1.0
 	_title.visible = true
-	# 로고는 통 튀어나오고, 버튼은 아래에서 차례로 올라와요
+	_title_shown_at = Time.get_ticks_msec()
+	# 로고는 통 튀어나와요
 	_title_logo.scale = Vector2.ONE * _title_logo_scale * 0.6
 	_title_logo.modulate.a = 0.0
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(_title_logo, "scale", Vector2.ONE * _title_logo_scale, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_title_logo, "modulate:a", 1.0, 0.4)
-	var i := 0
-	for b in _title_buttons.get_children():
-		b.modulate.a = 0.0
-		tw.tween_property(b, "modulate:a", 1.0, 0.35).set_delay(0.45 + i * 0.12)
-		i += 1
 
 
 func _update_title() -> void:
@@ -1557,6 +1517,9 @@ func _update_title() -> void:
 		return
 	var t := Time.get_ticks_msec() * 0.001
 	_title_logo.position.y = (18.0 if _title_logo_scale < 1.0 else 40.0) + sin(t * 1.6) * 6.0
+	# 시작 글씨는 천천히 깜빡깜빡 (열리고 잠깐 뒤부터)
+	var since := (Time.get_ticks_msec() - _title_shown_at) * 0.001
+	_title_tap.modulate.a = 0.0 if since < 0.6 else 0.65 + 0.35 * cos((since - 0.6) * 3.0)
 	if _title_otter.visible:
 		(_title_otter.texture as AtlasTexture).region.position.x = 320 * (int(t * 6.0) % 4)
 
@@ -2493,7 +2456,15 @@ func _build_settings_window(root: Control) -> void:
 		_settings_layer.visible = false
 		start_tour(true))
 	box.add_child(tour)
-	_settings_story_btns = [replay, tour]
+	var newg := _shop_button("새 게임 (처음부터)")
+	newg.add_theme_stylebox_override("normal", _round_style(Color("#ff8a5c"), Color.WHITE, 3, 26))
+	newg.add_theme_stylebox_override("hover", _round_style(Color("#ff8a5c"), Color.WHITE, 3, 26))
+	newg.pressed.connect(func():
+		_settings_layer.visible = false
+		_title_confirm.visible = true
+		_title_confirm.move_to_front())
+	box.add_child(newg)
+	_settings_story_btns = [replay, tour, newg]
 	var ver := _ink_label("해달 농장 %s" % ProjectSettings.get_setting("application/config/version", ""), 18)
 	ver.add_theme_color_override("font_color", Color("#a08a70"))
 	box.add_child(ver)
