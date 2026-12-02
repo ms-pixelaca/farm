@@ -671,7 +671,7 @@ func _process(delta: float) -> void:
 		_place_build.disabled = not ok
 		_place_title.text = "%s 짓는 중" % GameData.bname(GameState.placing_building)
 		_place_label.text = "끌어서 자리를 골라요 (%d 코인)" % GameData.BUILDING_INFO[GameData.bkind(GameState.placing_building)].price \
-				if ok else "여기엔 못 지어요. 빈 풀밭으로 끌어 주세요"
+				if ok else (GameState.building_block_reason(GameState.placing_at) if GameState.building_block_reason(GameState.placing_at) != "" else "여기엔 못 지어요. 빈 풀밭 2x2칸으로 끌어 주세요")
 	elif GameState.brush != "":
 		_place_title.text = "%s 중" % GameState.brush_name(GameState.brush)
 		_place_label.text = "다른 밭을 누르거나 쭉 끌어요"

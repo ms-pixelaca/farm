@@ -3383,6 +3383,35 @@ func _add_building(kind: String, near: Vector2i, announce := true) -> void:
 		message.emit("%s 이(가) 생겼어요!" % GameData.bname(kind))
 
 
+func building_block_reason(p: Vector2i, kind := "") -> String:
+	## 여기에 못 짓는 까닭 (지을 수 있으면 ""). 건물 짓기 막대에 보여 줘요
+	var why := ""
+	for q in building_cells(p):
+		var t = tiles.get(q)
+		if t == null or t.ground in ["forest", "locked", "water", "sea", "deep_sea", "sand"]:
+			return "여기엔 땅이 모자라요. 풀밭 2x2칸으로 끌어 주세요"
+		if q in keep_clear_tiles():
+			return "집 앞 자리는 비워 둬요"
+		if t.ground == kind and kind != "":
+			continue
+		if t.ground == "path":
+			why = "흙길 위에는 못 지어요. 길을 걷거나 옆으로 옮겨요"
+		elif t.ground == "soil":
+			why = "밭 위에는 못 지어요"
+		elif GameData.is_bld(t.ground) or t.ground == "house":
+			why = "다른 건물과 겹쳐요"
+		elif t.obstacle != "":
+			why = "잡초, 돌, 장식을 먼저 치워요" if not is_deco(t) else "장식을 먼저 옮겨요"
+	if why != "":
+		return why
+	for dy in range(-1, 3):
+		for dx in range(-1, 3):
+			var t2 = tiles.get(p + Vector2i(dx, dy))
+			if t2 != null and GameData.is_bld(t2.ground) and t2.ground != kind:
+				return "다른 건물과 한 칸 띄워야 해요 (사이로 다닐 길)"
+	return ""
+
+
 func can_place_building(p: Vector2i, kind := "") -> bool:
 	## p 를 맨 위 칸으로 2x2칸이 모두 빈 풀밭이면 놓을 수 있어요 (kind 를 주면 그 건물이 있던 칸도 빈 걸로 봐요)
 	## 건물끼리 붙지 않게, 둘레 한 줄에 다른 건물이 있어도 안 돼요 (사이로 지나갈 길)
