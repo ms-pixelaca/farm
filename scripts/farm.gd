@@ -44,7 +44,7 @@ func _ready() -> void:
 				var path := "res://assets/art/%s_%s%s.png" % [kind, br, pose]
 				if br != "basic" and ResourceLoader.exists(path):
 					_tex[kind + "_" + br + pose] = load(path)
-	for opt in ["tractor", "otter_cheer_front"]:  # 아직 그림이 없으면 임시 그림으로 그려요
+	for opt in ["tractor", "otter_cheer_front", "otter_swim"]:  # 아직 그림이 없으면 임시 그림으로 그려요
 		if ResourceLoader.exists("res://assets/art/%s.png" % opt):
 			_tex[opt] = load("res://assets/art/%s.png" % opt)
 	for ob in GameData.OX_BREEDS:
@@ -1577,6 +1577,9 @@ func _draw_tractor_placeholder(pos: Vector2, face_left: bool, alpha: float) -> v
 
 
 func _draw_player() -> void:
+	if player.swimming():
+		_draw_player_swim()
+		return
 	# 해달 시트: 프레임 320x320(2배) -> 화면에 160x160, 발 위치 (80,148)
 	# 아직 그림이 없는 동작(요리)은 서 있는 그림으로 대신해요
 	var tex: Texture2D = _tex.get("otter_" + player.anim, _tex.otter_idle_front)
@@ -1593,6 +1596,54 @@ func _draw_player() -> void:
 		_draw_water_jet()
 	if GameState.fishing.phase != "":
 		_draw_fishing_rod()
+
+
+func _draw_player_swim() -> void:
+	## 물속: 해달답게 배영으로 동동, 배 위에 조개 하나 (2026-12-02 사용자)
+	## 그림(otter_swim, 320x320 프레임)이 오면 그걸 쓰고, 그 전엔 서 있는 그림을 눕혀서 그려요 [임시]
+	var pos: Vector2 = player.position
+	var bob := sin(_time * 2.6) * 3.0
+	var moving: bool = player.anim.begins_with("walk")
+	var side := -1.0 if player.flip else 1.0
+	var wcol: Color = WATER_COLORS["sea" if GameState.tiles.get(Iso.tile_of(player.grid_pos), {}).get("ground", "") == "sea" else "water"][0]
+	# 몸 둘레 물결
+	draw_set_transform(pos + Vector2(0, 6), 0.0, Vector2(1.0, 0.4))
+	for i in 2:
+		var ring := fmod(_time * 0.7 + i * 0.5, 1.0)
+		draw_arc(Vector2.ZERO, 46.0 + ring * 30.0, 0, TAU, 32, Color(1, 1, 1, 0.55 * (1.0 - ring)), 3.0, true)
+	draw_set_transform(Vector2.ZERO)
+	if _tex.has("otter_swim"):
+		var st: Texture2D = _tex.otter_swim
+		var frames := int(st.get_width() / 320)
+		var fr := int(_time * 4.0) % maxi(1, frames)
+		draw_set_transform(pos + Vector2(0, bob), 0.0, Vector2(side, 1))
+		draw_texture_rect_region(st, Rect2(Vector2(-80, -110), Vector2(160, 160)), Rect2(fr * 320, 0, 320, 320))
+		draw_set_transform(Vector2.ZERO)
+	else:
+		# 서 있는 그림을 옆으로 눕혀요: 머리는 가는 쪽, 배는 하늘로
+		var tex: Texture2D = _tex.otter_idle_front
+		var rot := -PI * 0.5 * side + sin(_time * 1.8) * 0.06
+		draw_set_transform(pos + Vector2(0, -6 + bob), rot, Vector2(0.9, 0.9))
+		draw_texture_rect_region(tex, Rect2(Vector2(-80, -100), Vector2(160, 160)), Rect2(0, 0, 320, 320))
+		draw_set_transform(Vector2.ZERO)
+		# 물에 잠긴 아래쪽: 반투명 물 덮개
+		_ellipse(pos + Vector2(0, 14 + bob * 0.5), 78, 18, Color(wcol, 0.75))
+		# 배 위의 조개 (부채꼴 조개껍데기)
+		var cp := pos + Vector2(4 * side, -14 + bob)
+		var shell := PackedVector2Array([cp + Vector2(0, 8)])
+		for i in 9:
+			var a := PI + PI * i / 8.0
+			shell.append(cp + Vector2(cos(a) * 15.0, sin(a) * 12.0))
+		draw_colored_polygon(shell, Color("#f6d2b8"))
+		for i in 5:
+			var a2 := PI + PI * (i + 0.5) / 5.0
+			draw_line(cp + Vector2(0, 6), cp + Vector2(cos(a2) * 13.0, sin(a2) * 10.0), Color("#d89a80"), 2.0, true)
+		draw_polyline(shell, Color("#b87860"), 2.0, true)
+	# 헤엄칠 때 발장구 물보라
+	if moving:
+		for i in 3:
+			var k := fmod(_time * 3.0 + i / 3.0, 1.0)
+			draw_circle(pos + Vector2(-side * (54 + k * 18), 2 - k * 10 + i * 3), 5.0 * (1.0 - k), Color(1, 1, 1, 0.8))
 
 
 func _draw_fishing_rod() -> void:

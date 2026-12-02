@@ -35,17 +35,17 @@ const BEACH_ROWS := [17, 18, 19]
 const SEA_ROW := 20         # 얕은 바다: 낚시할 수 있어요
 const STREAM_X := 1         # 연못에서 바다로 흐르는 개울 (서쪽 끝 한 줄)
 const STREAM_FROM := 10
-# 집 뒤 계곡 (2026-12-02 사용자: 연못이 덩그러니 있어 이상하니 집 뒤편으로 쭉 이어서 계곡/폭포).
-# 개울이 연못에서 집 옆(서쪽)을 따라 뒤편 숲까지 올라가고, 숲 테두리에서 폭포가 떨어져요
-const BACK_STREAM_FROM := 1   # 연못 위쪽 개울: STREAM_X 줄의 1~9 칸
-const BACK_ROW := 1            # 집 바로 뒤 줄: 개울이 동쪽으로 꺾어 폭포까지 (집에 가려지지 않게)
-const WATERFALL_TILE := Vector2i(6, 0)
+# 집 뒤 계곡 (2026-12-02 사용자): 연못(2x2 웅덩이)은 없애고, 뒤편 숲의 폭포에서 바다까지 개울이 일자로 쭉 흘러요
+const BACK_STREAM_FROM := 1   # 개울: STREAM_X 줄의 1칸부터 바다까지
+const WATERFALL_TILE := Vector2i(1, 0)
+# 예전에 물이던 칸 (옛 저장에서 풀밭/숲으로 되돌려요): 2x2 연못, 잠깐 있던 집 뒤 꺾인 개울과 폭포 자리
+const OLD_WET_TILES := [Vector2i(2, 9), Vector2i(3, 9), Vector2i(2, 10), Vector2i(3, 10),
+		Vector2i(2, 1), Vector2i(3, 1), Vector2i(4, 1), Vector2i(5, 1), Vector2i(6, 1), Vector2i(6, 0)]
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
 const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
 const KITCHEN_TILE := Vector2i(3, 6)   # 집 앞 야외 부엌(화덕)
 const MARKET_TILE := Vector2i(7, 11)   # 공판장 추천 자리 (2x2칸: 7~8, 11~12). 예전 (4,10) 은 연못을 가렸어요 (2026-12-02)
-const POND_TILES := [Vector2i(2, 9), Vector2i(3, 9), Vector2i(2, 10), Vector2i(3, 10)]  # 집 아래 연못 (2x2, 개울로 바다에 이어져요)
 const TURTLE_HOME := Vector2i(5, 12)   # 거북 할아버지가 처음 서 있는 곳 (여기서 돌아다녀요)
 
 var total_seconds := 0.0   # 세상 시계(초): 기준 시각(GameData.WORLD_EPOCH_UNIX)부터 흐른 현실 시간. 모든 플레이어가 같아요
@@ -501,6 +501,12 @@ func get_tile(p: Vector2i):
 	return tiles.get(p)
 
 
+func can_swim(p: Vector2i) -> bool:
+	## 해달은 개울과 얕은 바다에서 헤엄칠 수 있어요 (2026-12-02 사용자). 깊은 바다는 아직 못 가요
+	var t = tiles.get(p)
+	return t != null and t.ground in ["water", "sea"] and t.obstacle == ""
+
+
 func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
@@ -691,18 +697,9 @@ func fish_catch(id: String, size_cm: int) -> Dictionary:
 	return {"first": first, "record": record}
 
 
-func fish_bonus(id: String) -> void:
-	## 노란 줄에 딱 맞혔을 때 한 마리 더 (도감 수는 그대로)
-	inventory[id] = inventory.get(id, 0) + 1
-	item_gained.emit(fishing.tile, id, 1)
-	save_game()
-
-
 func pond_tile() -> Vector2i:
-	for p in POND_TILES:
-		if tiles.has(p) and tiles[p].ground == "water":
-			return p
-	return POND_TILES[0]
+	## 민물 낚시 안내가 가리키는 개울 칸 (예전 연못 자리 옆)
+	return Vector2i(STREAM_X, 9)
 
 
 func sea_tile() -> Vector2i:
@@ -3106,7 +3103,7 @@ func new_game() -> void:
 				ground = "soil"
 			elif (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10):
 				ground = "grass"  # 예전엔 집 문에서 밭까지 길. 이제 새 게임은 길 없이 시작 (사용자 요청 2026-11-30). 장애물 없는 풀밭
-			elif p in POND_TILES or (x == STREAM_X and y >= BACK_STREAM_FROM) or (y == BACK_ROW and x <= WATERFALL_TILE.x):
+			elif x == STREAM_X and y >= BACK_STREAM_FROM:
 				ground = "water"
 			var obstacle := ""
 			var was_path := (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10)
@@ -3182,10 +3179,11 @@ func _shape_waterside() -> void:
 				tiles[p] = _new_tile(coast_ground(p), "")
 			elif y == LAND_H - 1 and t.ground == "forest":
 				t.ground = coast_ground(p)  # 예전 아래쪽 숲 테두리 -> 모래사장
-	var wet: Array = POND_TILES.duplicate()
-	wet.append(WATERFALL_TILE)
-	for x in range(STREAM_X, WATERFALL_TILE.x + 1):
-		wet.append(Vector2i(x, BACK_ROW))
+	for p in OLD_WET_TILES:
+		var t0 = tiles.get(p)
+		if t0 != null and t0.ground == "water":
+			t0.ground = "forest" if p.y == 0 else "grass"
+	var wet: Array = [WATERFALL_TILE]
 	for y in range(BACK_STREAM_FROM, LAND_H - 1):
 		wet.append(Vector2i(STREAM_X, y))
 	for p in wet:

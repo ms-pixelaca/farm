@@ -198,7 +198,7 @@ func _plan_path() -> void:
 	_path.clear()
 	var start := Iso.tile_of(grid_pos)
 	var goals := _goal_cells()
-	if goals.has(start):
+	if goals.has(start) and not GameState.can_swim(start):
 		return
 	var prev := {start: start}
 	var frontier: Array[Vector2i] = [start]
@@ -208,10 +208,10 @@ func _plan_path() -> void:
 		for c in frontier:
 			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var n: Vector2i = c + d
-				if prev.has(n) or GameState.is_blocked(n):
+				if prev.has(n) or not _passable(n):
 					continue
 				prev[n] = c
-				if goals.has(n):
+				if goals.has(n) and not GameState.can_swim(n):  # 일은 물 밖에서 해요 (낚시도 물가에서)
 					found = n
 					break
 				next.append(n)
@@ -292,7 +292,7 @@ func _process(delta: float) -> void:
 			if to_goal.length() <= reach:
 				to_goal = a + Vector2(1, 1) - grid_pos  # 건물 쪽을 봐요
 				reach = 99.0
-		if to_goal.length() <= reach:
+		if to_goal.length() <= reach and not (swimming() and not _path.is_empty()):
 			_face(to_goal)
 			_has_target = false
 			_path.clear()
@@ -345,15 +345,27 @@ func _process(delta: float) -> void:
 	farm.cursor_tile = _target if _has_target else facing_tile()
 
 
+func _passable(p: Vector2i) -> bool:
+	## 걸을 수 있는 땅이나 헤엄칠 수 있는 물
+	return not GameState.is_blocked(p) or GameState.can_swim(p)
+
+
+func swimming() -> bool:
+	## 물에 들어가 있으면 배영으로 동동 (배에 조개를 올려요)
+	return GameState.can_swim(Iso.tile_of(grid_pos))
+
+
 func _move(step: Vector2) -> void:
 	# x, y 를 따로 움직여서 벽에 비스듬히 부딪혀도 미끄러지듯 지나가요
 	# 지금 선 칸이 막힌 칸이면(그 자리에 건물을 지었을 때 등) 빠져나올 수 있게 어디로든 움직여요
-	var inside := GameState.is_blocked(Iso.tile_of(grid_pos))
+	if swimming():
+		step *= 0.7  # 헤엄은 조금 느긋하게
+	var inside := not _passable(Iso.tile_of(grid_pos))
 	var nx := grid_pos + Vector2(step.x, 0)
-	if inside or not GameState.is_blocked(Iso.tile_of(nx)):
+	if inside or _passable(Iso.tile_of(nx)):
 		grid_pos = nx
 	var ny := grid_pos + Vector2(0, step.y)
-	if inside or not GameState.is_blocked(Iso.tile_of(ny)):
+	if inside or _passable(Iso.tile_of(ny)):
 		grid_pos = ny
 
 
