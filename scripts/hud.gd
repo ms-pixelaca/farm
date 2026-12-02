@@ -5453,7 +5453,10 @@ func _show_menu_mode(mode: String) -> void:
 		"tree":
 			var busy: bool = GameState.tree_pushing()
 			items = [["round_tree", "치우기 · 에너지 %d" % GameState.TREE_PUSH_COST, busy or GameState.energy < GameState.TREE_PUSH_COST, "push_tree"]]
-			_menu_caption("큰 나무: 거북 할아버지가 트랙터로 밀어 줘요", Vector2(0, -258))
+			if not busy and GameState.energy < GameState.TREE_PUSH_COST:
+				_menu_caption("에너지가 %d 있어야 해요 (지금 %d)" % [GameState.TREE_PUSH_COST, GameState.energy], Vector2(0, -258))
+			else:
+				_menu_caption("큰 나무: 거북 할아버지가 트랙터로 밀어 줘요", Vector2(0, -258))
 	var n := items.size()
 	_menu_scale = 1.0
 	_menu_rows = 1

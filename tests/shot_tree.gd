@@ -32,6 +32,11 @@ func _ready() -> void:
 	await _shot("0_gate")
 	gs.open_tile_menu.emit(Vector2i(17, 12))
 	await _wait(0.4)
+	await _shot("1_menu_low")
+	main.get_node("HUD")._close_tile_menu()
+	gs.energy = 120
+	gs.open_tile_menu.emit(Vector2i(17, 12))
+	await _wait(0.4)
 	await _shot("1_menu")
 	main.get_node("HUD")._close_tile_menu()
 	player.go_and_act(Vector2i(17, 12), "push_tree")
