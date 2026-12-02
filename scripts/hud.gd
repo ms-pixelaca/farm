@@ -124,6 +124,10 @@ var _menu_mode := ""       # "field", "seeds", "crop"
 var _status := {}          # 상태 창 글자와 막대
 var _seed_pick := ""       # 씨앗 고르기에서 누른 작물 (정보 카드가 떠요)
 var _seed_card: Control
+var _seed_tab := "now"      # 씨앗 막대 탭: "now"(지금 심기), "spring", "summer", "autumn", "winter"
+var _seed_panel: Control
+var _seed_scroll: ScrollContainer
+var _seed_scroll_x := -1    # 다시 그릴 때 옆으로 넘긴 자리를 지켜요
 var _levelup: Control
 var _levels_layer: Control   # 레벨 해금표 창
 var _home_layer: Control     # 닭장/축사 창
@@ -5419,6 +5423,8 @@ func _show_menu_mode(mode: String) -> void:
 		c.queue_free()
 	_status = {}
 	_seed_card = null
+	_seed_panel = null
+	_seed_scroll = null
 	if mode != "seeds":
 		_seed_pick = ""
 	GameState.seed_preview = _seed_pick
@@ -5436,25 +5442,11 @@ func _show_menu_mode(mode: String) -> void:
 			var info := "갈아 둔 밭" if t.tilled else "흙이 굳었어요. 먼저 갈아요"
 			_menu_caption("%s · 영양분 %d%%" % [info, t.nutrient], Vector2(0, -258))
 		"seeds":
-			var shown_locked := false
-			for id in GameData.CROP_ORDER:
-				var c: Dictionary = GameData.CROPS[id]
-				if GameState.level < c.unlock_level:
-					if shown_locked:
-						continue  # 잠긴 씨앗은 다음 것 하나만 보여 줘요
-					shown_locked = true
-				var fits: bool = GameState.in_season(id)
-				var ok: bool = GameState.level >= c.unlock_level and fits
-				var label: String = "%s · 에너지 %d" % [c.name, c.plant_cost]
-				if not fits:
-					label = "%s · %s" % [c.name, GameData.crop_months_text(id)]  # 제철이 아니면 심는 달을 보여 줘요
-				if GameState.level < c.unlock_level:
-					label = "Lv.%d 해금" % c.unlock_level
-				items.append(["item_" + id, label, not ok, "plant:" + id, id == _seed_pick])
-			items.append(["icon_back", "뒤로", false, "back"])
+			# 씨앗은 칸 위 동그라미 대신 화면 아래 막대에 (지금 심기 / 봄 / 여름 / 가을 / 겨울 탭)
+			_build_seed_panel()
 			if _seed_pick != "":
 				_build_seed_card(_seed_pick)
-
+			return
 		"crop":
 			_build_status_panel(t)
 			return
@@ -5564,6 +5556,8 @@ func _on_menu_pick(action: String, dimmed: bool) -> void:
 		if dimmed:
 			GameState.plant(_menu_tile, "turnip")  # 안 되는 이유를 알려 줘요 (갈지 않은 밭)
 			return
+		_seed_tab = "now"
+		_seed_scroll_x = 0
 		_show_menu_mode("seeds")
 		return
 	if action == "back":
@@ -5577,6 +5571,8 @@ func _on_menu_pick(action: String, dimmed: bool) -> void:
 			return
 		if sid != _seed_pick:
 			_seed_pick = sid
+			if _seed_scroll:
+				_seed_scroll_x = _seed_scroll.scroll_horizontal
 			_show_menu_mode("seeds")
 			return
 		if dimmed:
@@ -5591,6 +5587,216 @@ func _on_menu_pick(action: String, dimmed: bool) -> void:
 		if action.begins_with("plant:") or action in ["water", "till", "fertilize"]:
 			GameState.brush = action  # 이어서 다른 밭을 누르거나 쭉 끌면 같은 일을 해요
 
+
+
+# ---------- 씨앗 고르기 막대 (화면 아래) ----------
+# 작물이 20개까지 늘어서 칸 위에 동그라미로 펼치면 화면을 다 가렸어요 (사용자 2026-12-02).
+# 이제 화면 아래 막대에 '지금 심기' 탭이 먼저 열리고, 봄/여름/가을/겨울 탭으로 다른 계절 작물을 미리 봐요.
+
+const SEED_TABS := [["now", "지금 심기"], ["spring", "봄"], ["summer", "여름"], ["autumn", "가을"], ["winter", "겨울"]]
+
+
+func _seed_tab_ids(tab: String) -> Array:
+	## 탭에 보일 작물: 해금된 것 + 다음에 열릴 것 하나 (흐리게)
+	var out := []
+	var all_year := []
+	var next_locked := ""
+	for id in GameData.CROP_ORDER:
+		var c: Dictionary = GameData.CROPS[id]
+		var ms: Array = GameData.crop_months(id)
+		var fits: bool
+		if tab == "now":
+			fits = GameState.in_season(id)
+		else:
+			fits = false
+			for m in GameData.SEASON_MONTHS[tab]:
+				if m in ms:
+					fits = true
+		if not fits:
+			continue
+		if GameState.level < c.unlock_level:
+			if next_locked == "":
+				next_locked = id
+			continue
+		# 계절 탭에서는 그 계절 작물을 앞에, 사계절 작물은 뒤에 둬요
+		if tab != "now" and ms.size() >= 12:
+			all_year.append(id)
+		else:
+			out.append(id)
+	out.append_array(all_year)
+	if next_locked != "":
+		out.append(next_locked)
+	return out
+
+
+func _build_seed_panel() -> void:
+	var panel := PanelContainer.new()
+	var sb := _round_style(Color(1.0, 0.97, 0.89, 0.97), Color("#7a4c30"), 4, 22)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 8
+	sb.shadow_color = Color(0, 0, 0, 0.25)
+	sb.shadow_size = 8
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_menu_anchor.add_child(panel)
+	_seed_panel = panel
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	panel.add_child(box)
+
+	# 위 줄: 탭 + 뒤로
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	box.add_child(top)
+	var cur_season: String = GameState.date_info().season
+	for t in SEED_TABS:
+		var tid: String = t[0]
+		var text: String = t[1]
+		if tid == cur_season:
+			text += " (지금)"
+		var tb := _shop_button(text)
+		tb.custom_minimum_size = Vector2(118 if tid == "now" else 84, 46)
+		tb.add_theme_font_size_override("font_size", 19)
+		var st := _round_style(Color("#7cc650") if tid == _seed_tab else Color("#c8b89a"), Color.WHITE, 3, 23)
+		tb.add_theme_stylebox_override("normal", st)
+		tb.add_theme_stylebox_override("hover", st)
+		tb.pressed.connect(func():
+			if _seed_tab != tid:
+				_seed_tab = tid
+				_seed_scroll_x = 0
+				_show_menu_mode("seeds"))
+		top.add_child(tb)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(gap)
+	var hint := _ink_label("", 16)
+	hint.modulate.a = 0.75
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if _seed_tab != "now":
+		hint.text = "%s에 심을 수 있는 작물" % GameData.SEASON_NAMES[_seed_tab]
+	top.add_child(hint)
+	var back := _shop_button("뒤로")
+	back.icon = load("res://assets/art/icon_back.png")
+	back.expand_icon = true
+	back.add_theme_constant_override("icon_max_width", 28)
+	back.custom_minimum_size = Vector2(104, 46)
+	back.add_theme_font_size_override("font_size", 19)
+	var bst := _round_style(Color("#e8964a"), Color.WHITE, 3, 23)
+	back.add_theme_stylebox_override("normal", bst)
+	back.add_theme_stylebox_override("hover", bst)
+	back.pressed.connect(_on_menu_pick.bind("back", false))
+	top.add_child(back)
+
+	# 아래 줄: 씨앗들 (많으면 옆으로 넘겨요)
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y = 136
+	box.add_child(scroll)
+	_seed_scroll = scroll
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	scroll.add_child(row)
+	var ids := _seed_tab_ids(_seed_tab)
+	for id in ids:
+		row.add_child(_seed_slot(id))
+	if ids.is_empty():
+		row.add_child(_ink_label("이 계절에 심을 수 있는 작물이 아직 없어요", 20))
+
+
+func _seed_slot(id: String) -> Control:
+	## 씨앗 하나: 동그라미 그림 + 이름 + (에너지 / 심는 달 / 해금 레벨)
+	var c: Dictionary = GameData.CROPS[id]
+	var locked: bool = GameState.level < c.unlock_level
+	var fits: bool = GameState.in_season(id)
+	var ok := not locked and fits
+	var picked := id == _seed_pick
+	var slot := VBoxContainer.new()
+	slot.add_theme_constant_override("separation", 0)
+	slot.custom_minimum_size.x = 90
+	slot.mouse_filter = Control.MOUSE_FILTER_PASS
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(90, 82)
+	holder.mouse_filter = Control.MOUSE_FILTER_PASS
+	slot.add_child(holder)
+	var b := Button.new()
+	b.icon = load("res://assets/art/item_%s.png" % id)
+	b.expand_icon = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_filter = Control.MOUSE_FILTER_PASS  # 끌면 막대가 옆으로 넘어가요
+	var bs := 78.0
+	b.size = Vector2(bs, bs)
+	b.position = Vector2((90 - bs) * 0.5, 2)
+	b.add_theme_constant_override("icon_max_width", 58)
+	var st := _round_style(Color(1, 1, 1, 0.95), Color("#7a4c30"), 4, 39)
+	if picked:
+		st = _round_style(Color(0.93, 1, 0.88, 1), Color("#3a9a2a"), 6, 39)
+		st.shadow_color = Color(0.2, 0.6, 0.1, 0.35)
+		st.shadow_size = 8
+	st.set_content_margin_all(7)
+	for k in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(k, st)
+	if not ok:
+		b.modulate = Color(1, 1, 1, 0.45)
+	b.pressed.connect(_on_menu_pick.bind("plant:" + id, not ok))
+	b.add_to_group("seed_slot")
+	holder.add_child(b)
+	if c.get("long", false) and not locked:
+		# 오래 자라는 작물: 달 뱃지 + 시간
+		var badge := Label.new()
+		badge.text = "%d시간" % int(round(c.grow_seconds / 3600.0))
+		badge.add_theme_font_size_override("font_size", 14)
+		badge.add_theme_color_override("font_color", Color.WHITE)
+		badge.add_theme_constant_override("outline_size", 0)
+		var bsb := _round_style(Color("#5a5fb8"), Color.WHITE, 2, 10)
+		bsb.content_margin_left = 6
+		bsb.content_margin_right = 6
+		badge.add_theme_stylebox_override("normal", bsb)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.position = Vector2(50, -2)
+		holder.add_child(badge)
+	var nm: String = "Lv.%d 해금" % c.unlock_level if locked else c.name
+	var name_l := _ink_label(nm, 18 if nm.length() <= 5 else 15)
+	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.add_child(name_l)
+	var sub := ""
+	if locked:
+		sub = c.name
+	elif fits:
+		sub = "에너지 %d" % c.plant_cost
+	else:
+		sub = GameData.crop_months_text(id)
+	var sub_l := _ink_label(sub, 15 if sub.length() <= 7 else 13)
+	sub_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_l.modulate = Color(0.2, 0.55, 0.15) if ok else Color(1, 1, 1, 0.65)
+	sub_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.add_child(sub_l)
+	if not ok:
+		name_l.modulate.a = 0.6
+	return slot
+
+
+func _place_seed_panel(vp: Vector2) -> void:
+	## 막대는 화면 아래 (오른쪽 버튼 줄은 비워요). 씨앗 카드는 막대 위 오른쪽에
+	var p: Control = _seed_panel
+	var a := _menu_anchor.position
+	var left := 8.0
+	var right := vp.x - 148.0
+	p.custom_minimum_size.x = right - left
+	p.reset_size()
+	p.position = Vector2(left, vp.y - p.size.y - 8) - a
+	if _seed_scroll_x > 0 and _seed_scroll and _seed_scroll.get_h_scroll_bar().max_value > 0:
+		_seed_scroll.scroll_horizontal = _seed_scroll_x
+		_seed_scroll_x = -1
+	if _seed_card != null:
+		var card: Control = _seed_card
+		card.reset_size()
+		var gp := Vector2(right - card.size.x, vp.y - p.size.y - 16 - card.size.y)
+		gp.y = maxf(8.0, gp.y)
+		card.position = gp - a
 
 
 # ---------- 씨앗 정보 카드 ----------
@@ -5665,29 +5871,6 @@ func _seed_line(box: Control, icon: String, text: String, sub: String) -> void:
 		l.modulate.a = 0.7
 		col.add_child(l)
 
-
-func _place_seed_card(vp: Vector2) -> void:
-	## 카드는 씨앗 동그라미들 옆 (오른쪽, 안 되면 왼쪽, 안 되면 위)에 둬요. 화면 밖으로는 안 나가요
-	var card: Control = _seed_card
-	card.reset_size()
-	var sz := card.size
-	var a := _menu_anchor.position
-	var half := 0.0
-	for ch in _menu_anchor.get_children():
-		if ch is Button:
-			half = maxf(half, absf(ch.position.x + ch.size.x * 0.5) + ch.size.x * 0.5)
-	var y := -170.0 - sz.y * 0.5
-	var cands := [Vector2(half + 16, y), Vector2(-half - 16 - sz.x, y), Vector2(-sz.x * 0.5, -230.0 - sz.y)]
-	var pick: Vector2 = cands[0]
-	for cpos in cands:
-		var g: Vector2 = a + cpos
-		if g.x >= 8 and g.y >= 8 and g.x + sz.x <= vp.x - 8 and g.y + sz.y <= vp.y - 8:
-			pick = cpos
-			break
-	var gp: Vector2 = a + pick
-	gp.x = clampf(gp.x, 8, vp.x - sz.x - 8)
-	gp.y = clampf(gp.y, 8, vp.y - sz.y - 8)
-	card.position = gp - a
 
 func _build_status_panel(t: Dictionary) -> void:
 	## 자라는 작물의 상태 창: 온도, 물, 영양분을 아이콘 + 알맞은 범위 막대로 + 물 주기, 비료 주기 버튼
@@ -5940,10 +6123,6 @@ func _update_tile_menu() -> void:
 	var vp := _root.size
 	var top := 300.0
 	var right := 8.0
-	if _menu_mode == "seeds":
-		# 씨앗은 여러 줄이라 위가 잘리지 않게, 오른쪽 버튼 줄도 가리지 않게
-		top = 12.0 + (162.0 + 46.0 + (_menu_rows - 1) * (150.0 if _menu_rows > 2 or _menu_scale < 1.0 else 128.0)) * _menu_scale
-		right = 148.0
 	var hw := maxf(_menu_half_w, 120.0)
 	_menu_anchor.position = Vector2(clampf(screen.x, hw + 8.0, maxf(hw + 8.0, vp.x - hw - right)), clampf(screen.y, top, maxf(top, vp.y - 40)))
 	if _menu_mode == "crop" and _status.has("panel"):
@@ -5957,8 +6136,8 @@ func _update_tile_menu() -> void:
 			var gx := clampf(_menu_anchor.position.x + pp.x, 8, vp.x - p.size.x - 8)
 			var gy := clampf(_menu_anchor.position.y + pp.y, 8, vp.y - p.size.y - 8)
 			p.position = Vector2(gx, gy) - _menu_anchor.position
-	elif _menu_mode == "seeds" and _seed_card != null:
-		_place_seed_card(vp)
+	elif _menu_mode == "seeds" and _seed_panel != null:
+		_place_seed_panel(vp)
 	elif _menu_mode == "field":
 		var t: Dictionary = GameState.get_tile(_menu_tile)
 		if t.ground != "soil" or t.crop != "":
@@ -5971,6 +6150,8 @@ func _close_tile_menu() -> void:
 	_status = {}
 	_seed_pick = ""
 	_seed_card = null
+	_seed_panel = null
+	_seed_scroll = null
 	GameState.seed_preview = ""
 	for c in _menu_anchor.get_children():
 		c.queue_free()

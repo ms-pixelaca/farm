@@ -50,21 +50,25 @@ func _ready() -> void:
 	soil.sort_custom(func(a, b): return Iso.tile_center(a).x < Iso.tile_center(b).x)
 	for q in [soil[0], soil[soil.size() / 2], soil[soil.size() - 1]]:
 		hud._menu_tile = q
+		hud._seed_tab = "now"
 		hud._show_menu_mode("seeds")
 		await _wait(0.15)
-		var inside := true
-		var cnt := 0
 		var vis: Rect2 = Rect2(Vector2.ZERO, hud._root.size)
-		for ch in hud._menu_anchor.get_children():
-			if ch is Button and not ch.is_queued_for_deletion():
-				cnt += 1
-				var r := Rect2(hud._menu_anchor.position + ch.position, ch.size)
-				if not vis.encloses(r):
-					inside = false
+		var p: Control = hud._seed_panel
+		var inside: bool = p != null and vis.encloses(Rect2(hud._menu_anchor.position + p.position, p.size))
+		# 탭을 다 돌면 Lv20 작물 20개가 모두 나와요
+		var seen := {}
+		for tab in ["now", "spring", "summer", "autumn", "winter"]:
+			hud._seed_tab = tab
+			hud._show_menu_mode("seeds")
+			await _wait(0.05)
+			for b in get_tree().get_nodes_in_group("seed_slot"):
+				if not b.is_queued_for_deletion():
+					seen[str(b.get_signal_connection_list("pressed")[0].callable.get_bound_arguments()[0])] = true
 		if OS.get_environment("SHOT_DIR") != "" and q == soil[soil.size() - 1]:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(OS.get_environment("SHOT_DIR") + "/seed_menu_big_text.png")
-		check(cnt >= 19 and inside, "Lv20 씨앗 %d개가 모두 화면 안 (밭 %s)" % [cnt, q])
+		check(seen.size() >= 20 and inside, "Lv20 씨앗 %d개가 탭에 다 있고 막대가 화면 안 (밭 %s)" % [seen.size(), q])
 		hud._close_tile_menu()
 	gs.level = 1
 	hud.set_ui_size(size_was)
