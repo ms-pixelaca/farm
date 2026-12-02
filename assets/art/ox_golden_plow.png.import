@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/ox_golden_plow.png-4f89d2884146d0b9d5787040e2
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1

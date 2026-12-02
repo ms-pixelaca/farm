@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/cow_choco_walk.png-80a7662a8d99ab08bdda97f983
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1

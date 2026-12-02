@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/item_crab.png-b03690f616d9f7323f929f17520b7e6
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
