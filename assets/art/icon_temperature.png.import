@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/icon_temperature.png-094f4e8a196544db7de43d73
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.4
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

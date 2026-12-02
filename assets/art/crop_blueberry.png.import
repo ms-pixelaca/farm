@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/crop_blueberry.png-920ad911d69e075c45775c6d15
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.4
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/chicken_silky_walk.png-fb4107ac4191a9399d9166
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.4
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

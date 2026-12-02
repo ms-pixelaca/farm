@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/item_grilled_corn.png-5e3b5d8344fad1b0e27f64b
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.4
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
