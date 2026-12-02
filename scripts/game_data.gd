@@ -853,7 +853,6 @@ const FEATURE_TIPS := [
 	{"id": "sprinkler", "level": 8, "target": "lab", "text": "연구소에서 '스프링클러'를 연구하면 밭 사이에 놓아 둘레 밭에 물을 알아서 줄 수 있다네."},
 	{"id": "regular", "level": 5, "target": "market", "text": "이제 공판장 단골일세. 작물을 팔면 값을 20% 더 쳐 준다네."},
 	{"id": "long_crops", "level": 10, "target": "", "text": "와사비 씨앗이 생겼구먼! 와사비는 다 자라는 데 6시간이나 걸린다네. 대신 값이 아주 좋지. 잠자러 가기 전이나 오래 자리를 비울 때 심어 두게. 나중엔 아스파라거스와 인삼도 열린다네."},
-	{"id": "rotation", "level": 2, "target": "", "text": "감자 씨앗이 생겼구먼! 하나 알려 주지. 거둔 밭에 아까와 다른 작물을 심으면 '돌려짓기'라서 흙이 영양분을 덜 쓰고 가끔 하나 더 열린다네. 같은 걸 또 심으면 '연작'이라 흙이 금방 지치지."},
 	{"id": "giant", "level": 3, "target": "", "text": "재미난 얘기 하나 해 주지. 같은 작물을 네모나게 네 칸(2x2) 심고 상 등급으로 잘 키우면, 가끔 넷이 합쳐져 '거대 작물'이 된다네! 축제 품평회에 내면 금상감이지."},
 	{"id": "big_crops", "level": 6, "target": "", "text": "이제부터 열리는 작물은 20~30분이 걸린다네. 심고 물을 준 뒤 다른 일을 하다 오게. 물은 30분 동안 마르지 않지."},
 ]
@@ -1020,11 +1019,11 @@ const STORY := [
 		"reward": {"coins": 100, "fertilizer": 2}, "scene": [
 		["otter", "투자자 시절 버릇이 남았나 봐요. 수입, 지출... 장부를 쓰고 있어요."],
 		["turtle", "좋은 버릇일세. 공판장에 내다 팔면서 장부를 채워 보게."]]},
-	{"level": 3, "title": "돌려짓기", "goal": "rotate", "need": 4, "goal_text": "거둔 밭에 다른 작물 바꿔 심기 %d번",
+	{"level": 3, "title": "감자 밭", "goal": "harvest_potato", "need": 10, "goal_text": "감자 %d개 수확하기",
 		"reward": {"coins": 120, "fertilizer": 2}, "scene": [
-		["turtle", "해달이, 같은 밭에 순무만 줄곧 심으면 흙이 지친다네. 순무 거둔 자리엔 감자를, 감자 거둔 자리엔 순무를 심어 보게."],
-		["otter:surprised", "분산 투자 같은 거네요! 한 종목에 몰빵하면 안 된다는..."],
-		["turtle:happy", "허허, 그 말은 잘 모르겠지만 흙은 확실히 좋아한다네. 영양분을 덜 쓰고, 가끔 하나 더 열리지."]]},
+		["turtle", "순무만 키우기엔 밭이 아깝지. 감자도 심어 보게. 감자는 든든해서 요리에도 두루 쓰인다네."],
+		["otter:surprised", "포트폴리오 다변화네요! ...아, 이젠 그런 말 안 쓰기로 했는데."],
+		["turtle:happy", "허허, 그 말은 잘 모르겠지만 감자는 확실히 맛있다네."]]},
 	{"level": 4, "title": "숲 너머", "opens": "east", "goal": "clear", "need": 10, "goal_text": "잡초, 돌, 그루터기 %d개 치우기",
 		"reward": {"coins": 150}, "scene": [
 		["otter:happy", "동쪽 숲길이 열렸어요! 땅이 넓어지니 마음도 넓어지는 것 같아요."],
@@ -1206,16 +1205,11 @@ const FESTIVAL_TIERS := [
 const FESTIVAL_DECO := {"spring": "deco_cherry", "summer": "deco_parasol", "autumn": "deco_lantern", "winter": "deco_snowman"}
 
 # ---------- 농사 깊이 (2026-12-02 사용자: 농사 비중이 낮은 느낌) [숫자는 임시] ----------
-# 돌려짓기: 거둔 밭에 다른 작물을 심으면 영양분을 덜 쓰고 가끔 하나 더. 같은 작물을 또 심으면(연작) 영양분을 더 써요
-const ROTATION_LEVEL := 2               # 감자가 열리는 레벨부터
-const ROTATE_NUTRIENT := 0.5            # 돌려짓기: 영양분 반만
-const ROTATE_BONUS := 0.3               # 돌려짓기: 거둘 때 하나 더 나올 확률
-const MONO_NUTRIENT := [1.5, 2.0]       # 연작 1번째, 2번째부터: 영양분 몇 배
 # 거대 작물: 같은 작물 2x2 네 칸이 모두 상 등급으로 다 자라면 가끔 하나로 합쳐져요
 const GIANT_LEVEL := 3
 const GIANT_CHANCE := 0.3
 const GIANT_YIELD := 10                 # 거대 작물 하나에서 나오는 작물 (상 등급). 네 칸 따로면 4개
-const GIANT_XP := 6                     # 경험치 몇 배
+const GIANT_XP := 4                     # 경험치 몇 배 (네 칸 합친 값, 2026-12-03 사용자)
 # 작물 품평회 (계절 축제 때): 낸 작물의 등급으로 상을 받아요. 축제마다 한 번씩, 더 높은 상을 받으면 그 상만큼 더
 const CONTEST_RANKS := ["동상", "은상", "금상"]   # 중 등급, 상 등급, 거대 작물
 const CONTEST_PRIZES := [

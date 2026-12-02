@@ -5868,20 +5868,6 @@ func _seed_slot(id: String) -> Control:
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.position = Vector2(50, -2)
 		holder.add_child(badge)
-	var mt = GameState.get_tile(_menu_tile)
-	if not locked and mt != null and GameState.level >= GameData.ROTATION_LEVEL and str(mt.get("last", "")) == id:
-		# 지난번에 이 밭에서 거둔 작물: 또 심으면 연작 (2026-12-02 돌려짓기)
-		var mono := Label.new()
-		mono.text = "연작"
-		mono.add_theme_font_size_override("font_size", 14)
-		mono.add_theme_color_override("font_color", Color.WHITE)
-		var msb := _round_style(Color("#d0702a"), Color.WHITE, 2, 10)
-		msb.content_margin_left = 6
-		msb.content_margin_right = 6
-		mono.add_theme_stylebox_override("normal", msb)
-		mono.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mono.position = Vector2(0, -2)
-		holder.add_child(mono)
 	var nm: String = "Lv.%d 해금" % c.unlock_level if locked else c.name
 	var name_l := _ink_label(nm, 18 if nm.length() <= 5 else 15)
 	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -6050,12 +6036,6 @@ func _build_status_panel(t: Dictionary) -> void:
 	_status.water.gauge.set_meta("hi", wt[1] / 100.0)
 	_status.food.gauge.set_meta("lo", GameData.NUTRIENT_GOOD / 100.0)
 	_status.food.gauge.set_meta("hi", 1.0)
-	var rot_txt := GameState.rotation_text(t)
-	if rot_txt != "":
-		var rl := _ink_label(rot_txt, 17)
-		rl.add_theme_color_override("font_color", Color("#3a8a2a") if t.get("rot", "") == "rot" else Color("#c0602a"))
-		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(rl)
 	_status["tip"] = _ink_label("", 15)
 	_status.tip.modulate.a = 0.7
 	_status.tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

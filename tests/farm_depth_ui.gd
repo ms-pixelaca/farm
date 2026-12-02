@@ -1,5 +1,5 @@
 extends Node
-## 농사 깊이 화면 점검 (2026-12-02): 거대 작물 그리기, 돌려짓기 상태 창, 연작 뱃지, 품평회 창, 닭장 2개 창
+## 농사 깊이 화면 점검 (2026-12-02): 거대 작물 그리기, 품평회 창, 닭장 2개 창
 ## xvfb-run -a godot --rendering-driver opengl3 --path . res://tests/farm_depth_ui.tscn (SHOT_DIR 를 주면 화면을 찍어요)
 
 const GameData = preload("res://scripts/game_data.gd")
@@ -70,30 +70,6 @@ func _ready() -> void:
 	gs.make_giant(gq)
 	await _wait(0.3)
 	await _shot("giant")
-	# 돌려짓기 상태 창 (자라는 감자, 지난번 순무)
-	var rt: Dictionary = gs.tiles[gq + Vector2i(3, 0)] if gs.tiles.has(gq + Vector2i(3, 0)) else gs.tiles[gq]
-	var rp: Vector2i = gq + Vector2i(3, 0)
-	if not gs.tiles.has(rp) or gs.tiles[rp].ground != "grass":
-		rp = gq + Vector2i(0, 3)
-	rt = gs.tiles[rp]
-	rt.ground = "soil"
-	rt.tilled = true
-	rt.last = "turnip"
-	gs.plant(rp, "potato")
-	check(rt.rot == "rot", "돌려짓기로 심음")
-	hud._menu_tile = rp
-	hud._show_menu_mode("crop")
-	await _wait(0.2)
-	check(hud._status.has("panel"), "작물 상태 창이 열림")
-	await _shot("rotation_status")
-	# 빈 밭 씨앗 막대: 지난번 감자면 감자에 '연작'
-	rt.crop = ""
-	rt.last = "potato"
-	hud._seed_tab = "now"
-	hud._show_menu_mode("seeds")
-	await _wait(0.2)
-	check(hud._seed_panel != null, "씨앗 막대")
-	hud._show_menu_mode("none")
 	# 품평회
 	var today: int = gs.day_index()
 	for dd in range(today, today + 400):

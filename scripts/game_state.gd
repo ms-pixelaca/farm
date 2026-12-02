@@ -798,10 +798,6 @@ func harvest(p: Vector2i) -> void:
 	if researched("lucky_harvest") and randf() < 0.25:
 		inventory[cid] += 1
 		message.emit("풍년! %s 하나 더" % crop.name)
-	if t.get("rot", "") == "rot" and randf() < GameData.ROTATE_BONUS:
-		inventory[cid] += 1
-		grades[cid][grade] += 1
-		message.emit("돌려짓기 덕에 %s 하나 더!" % crop.name)
 	message.emit("%s 수확! %s 등급 (+%d 경험치)" % [crop.name, GameData.GRADE_NAMES[grade], crop.xp])
 	last_harvest_grade = grade
 	t.crop = ""
@@ -809,7 +805,7 @@ func harvest(p: Vector2i) -> void:
 	t.grown = 0.0
 	t.good = 0.0
 	t.tilled = false  # 수확하면 흙이 굳어서 다시 갈아야 해요
-	t.nutrient = max(0, t.nutrient - nutrient_use(t, cid))
+	t.nutrient = max(0, t.nutrient - crop.nutrient_use)
 	_after_harvest(t, cid)
 	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
 	item_gained.emit(p, cid, inventory[cid] - before)
@@ -821,37 +817,11 @@ func harvest(p: Vector2i) -> void:
 	add_xp(int(round(crop.xp * 1.1)) if hearts("squirrel") >= 6 else crop.xp)  # 다람쥐 꼬마 하트 6: 조수
 
 
-func nutrient_use(t: Dictionary, cid: String) -> int:
-	## 거둘 때 흙에서 빠지는 영양분 (돌려짓기는 반, 연작은 더)
-	var use: float = GameData.CROPS[cid].nutrient_use
-	match str(t.get("rot", "")):
-		"rot":
-			use *= GameData.ROTATE_NUTRIENT
-		"mono":
-			use *= GameData.MONO_NUTRIENT[mini(int(t.get("streak", 0)), 2) - 1] if int(t.get("streak", 0)) >= 1 else GameData.MONO_NUTRIENT[0]
-	return int(round(use))
-
-
 func _after_harvest(t: Dictionary, cid: String) -> void:
-	## 돌려짓기 기록: 마지막에 거둔 작물과 연달아 거둔 횟수
-	t.streak = int(t.get("streak", 0)) + 1 if str(t.get("last", "")) == cid else 1
+	## 거둔 뒤: 거대 작물 표시를 지워요 (last/streak/rot 칸은 저장 모양 때문에 남겨 둬요. 돌려짓기는 2026-12-03 사용자가 뺌)
 	t.last = cid
-	t.rot = ""
 	t.giant = 0
 	t.gchk = false
-
-
-func rotation_text(t: Dictionary) -> String:
-	## 작물 상태 창에 보여 줄 돌려짓기 한 줄 ("" 이면 안 보여요)
-	match str(t.get("rot", "")):
-		"rot":
-			return "돌려짓기: 영양분을 덜 쓰고, 가끔 하나 더 열려요"
-		"mono":
-			return "연작 (%s 다음 또 %s): 거둘 때 영양분을 %s배 써요" % [GameData.CROPS[t.last].name, GameData.CROPS[t.crop].name,
-					str(GameData.MONO_NUTRIENT[mini(int(t.get("streak", 1)), 2) - 1])]
-	if t.crop == "" and str(t.get("last", "")) != "" and level >= GameData.ROTATION_LEVEL:
-		return "지난번에 %s 거둔 밭이에요. 다른 작물을 심으면 돌려짓기!" % josa(GameData.CROPS[t.last].name, "을를")
-	return ""
 
 
 # ---------------- 거대 작물 ----------------
@@ -927,7 +897,7 @@ func _harvest_giant(p: Vector2i) -> void:
 		tt.grown = 0.0
 		tt.good = 0.0
 		tt.tilled = false
-		tt.nutrient = max(0, tt.nutrient - nutrient_use(tt, cid))
+		tt.nutrient = max(0, tt.nutrient - int(crop.nutrient_use))
 		_after_harvest(tt, cid)
 	last_harvest_grade = 2
 	var xp: int = int(crop.xp) * GameData.GIANT_XP
@@ -1025,18 +995,8 @@ func plant(p: Vector2i, crop_id: String) -> void:
 		t.elapsed = 0.0
 		t.giant = 0
 		t.gchk = false
-		t.rot = ""
-		var label := "+1 XP"
-		if level >= GameData.ROTATION_LEVEL and str(t.get("last", "")) != "":
-			if t.last == crop_id:
-				t.rot = "mono"
-				label = "연작! 영양분 많이 씀"
-			else:
-				t.rot = "rot"
-				label = "돌려짓기! +1 XP"
-				quest_event("rotate")
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
-		tile_event.emit(p, "plant", label)
+		tile_event.emit(p, "plant", "+1 XP")
 		tutorial_mark("plant")
 		quest_event("plant")
 		add_xp(1)
@@ -1580,8 +1540,6 @@ func goal_help(goal: String) -> Dictionary:
 			if not has_building("lab"):
 				return _help_build("lab", "연구를 하려면 연구소가 있어야지.")
 			return {"id": "help_research", "target": "lab", "text": "화살표가 가리키는 연구소를 눌러 부엉이 박사에게 연구를 맡기게."}
-		"rotate":
-			return {"id": "help_rotate", "target": "", "text": "순무를 거둔 밭에는 감자를, 감자를 거둔 밭에는 순무를 심게. 지난번과 다른 작물을 심으면 '돌려짓기!'라고 뜬다네. 밭을 누르면 지난번에 뭘 거뒀는지 보여 주지."}
 		"fish":
 			return {"id": "help_fish", "target": "pond", "text": "연못이나 개울, 서쪽 바닷가의 얕은 바다를 눌러 낚싯대를 던지게. 찌가 쏙 잠기면 톡, 바늘이 초록 칸에 오면 또 톡! 밤에만 나오는 녀석도 있다네."}
 		"request":
@@ -4209,7 +4167,7 @@ func collect_animals(home: String, bld := "") -> int:
 
 func _new_tile(ground: String, obstacle: String) -> Dictionary:
 	# last/streak: 이 밭에서 마지막에 거둔 작물과 연달아 거둔 횟수 (돌려짓기)
-	# rot: 심을 때 정해져요 "rot" 돌려짓기, "mono" 연작, "" 처음. giant: 거대 작물 네 칸 중 몇째 (0 아님, 1~4). gchk: 거대 작물 확인 끝
+	# last/streak/rot: 예전 돌려짓기 칸 (지금은 안 써요, 저장 모양 유지). giant: 거대 작물 네 칸 중 몇째 (0 아님, 1~4). gchk: 거대 작물 확인 끝
 	return {"ground": ground, "obstacle": obstacle, "crop": "", "elapsed": 0.0,
 			"moisture": 0.0, "tilled": false, "nutrient": 100, "grown": 0.0, "good": 0.0,
 			"last": "", "streak": 0, "rot": "", "giant": 0, "gchk": false}

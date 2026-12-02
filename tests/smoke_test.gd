@@ -1231,23 +1231,6 @@ func _ready() -> void:
 		tg.ground = "soil"
 		tg.tilled = true
 		tg.nutrient = 100
-	var rt: Dictionary = gs.tiles[gq]
-	rt.last = "turnip"
-	gs.plant(gq, "potato")
-	check(rt.rot == "rot", "순무 거둔 밭에 감자: 돌려짓기")
-	rt.elapsed = GameData.CROPS.potato.grow_seconds
-	gs.harvest(gq)
-	check(rt.nutrient == 100 - int(round(GameData.CROPS.potato.nutrient_use * 0.5)) and rt.last == "potato" and rt.streak == 1, "돌려짓기는 영양분 반만")
-	rt.tilled = true
-	rt.nutrient = 100
-	gs.plant(gq, "potato")
-	check(rt.rot == "mono" and gs.rotation_text(rt).contains("연작"), "감자 다음 또 감자: 연작")
-	rt.elapsed = GameData.CROPS.potato.grow_seconds
-	gs.harvest(gq)
-	check(rt.nutrient == 100 - int(round(GameData.CROPS.potato.nutrient_use * 1.5)) and rt.streak == 2, "연작은 영양분 1.5배")
-	gs.save_game()
-	gs.load_game()
-	check(gs.tiles[gq].last == "potato" and int(gs.tiles[gq].streak) == 2, "돌려짓기 기록이 저장됨")
 	# 거대 작물
 	for o in gs.GIANT_OFFS:
 		var tg: Dictionary = gs.tiles[gq + o]
@@ -1266,8 +1249,10 @@ func _ready() -> void:
 	gs._roll_giants(0.0)
 	check(int(gs.tiles[gq].giant) == 1 and int(gs.tiles[gq + Vector2i(1, 1)].giant) == 4 and gs.giant_anchor(gq + Vector2i(1, 1)) == gq, "거대 순무가 됨")
 	var tn0: int = gs.inventory.get("turnip", 0)
+	var xp_g0: int = gs.xp
 	gs.harvest(gq + Vector2i(1, 0))
 	check(gs.inventory.get("turnip", 0) == tn0 + GameData.GIANT_YIELD and gs.grade_counts("turnip")[2] >= GameData.GIANT_YIELD and int(gs.giants.get("turnip", 0)) == 1, "거대 순무 수확: 상 등급 10개 + 거대 순무")
+	check(gs.xp == xp_g0 + GameData.CROPS.turnip.xp * 4, "거대 작물 경험치는 네 칸 합친 값")
 	check(gs.GIANT_OFFS.all(func(o): return gs.tiles[gq + o].crop == "" and int(gs.tiles[gq + o].giant) == 0), "네 칸이 모두 비워짐")
 	# 품평회: 축제 달로 시간 맞추기
 	var fest_day := -1
