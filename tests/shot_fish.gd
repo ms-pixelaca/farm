@@ -28,6 +28,13 @@ func _ready() -> void:
 	gs.book_add("fish", "carp", 1, 64, true)
 	gs.book_add("fish", "shell_bond", 1, 0, true)
 	gs.energy = 80
+	# 연못이 잘 보이게 공판장을 다른 풀밭으로 옮겨요 (기본 자리는 연못을 가려요)
+	for p in [Vector2i(11, 11), Vector2i(12, 12), Vector2i(10, 13), Vector2i(13, 10)]:
+		for q in gs.building_cells(p):
+			if gs.tiles.has(q) and gs.tiles[q].ground == "grass":
+				gs.tiles[q].obstacle = ""
+		if gs.move_building("market", p):
+			break
 	gs.save_game()
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(main)

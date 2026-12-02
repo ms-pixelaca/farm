@@ -33,7 +33,7 @@ func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
 			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
-			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle", "chef_idle", "chef_talk", "beaver_idle", "squirrel_idle", "beaver_talk", "squirrel_talk"]:
+			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "otter_fish_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle", "chef_idle", "chef_talk", "beaver_idle", "squirrel_idle", "beaver_talk", "squirrel_talk"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
 	for id in GameData.all_decos():
 		_tex[id] = load("res://assets/art/%s.png" % id)
@@ -1488,10 +1488,17 @@ func _draw_player() -> void:
 func _draw_fishing_rod() -> void:
 	## 낚시 중: 해달 앞발의 낚싯대와 연못에 뜬 찌 (입질이면 쏙 잠겨요)
 	var side := -1.0 if player.flip else 1.0
-	var paw: Vector2 = player.position + Vector2(24 * side, -62 - player.hop)
-	var tip: Vector2 = paw + Vector2(70 * side, -78)
-	draw_line(paw, tip, Color("#6a4028"), 5.0, true)
-	draw_line(paw, paw + (tip - paw) * 0.3, Color("#3a2418"), 7.0, true)
+	var tip: Vector2
+	if player.anim == "fish_front":
+		# 그림 속 낚싯대 끝 (프레임마다 조금씩 달라요)
+		var tips := [Vector2(60, -90), Vector2(62, -86), Vector2(64, -88), Vector2(76, -110)]
+		var o: Vector2 = tips[player.anim_frame % 4]
+		tip = player.position + Vector2(o.x * side, o.y - player.hop)
+	else:
+		var paw: Vector2 = player.position + Vector2(24 * side, -62 - player.hop)
+		tip = paw + Vector2(70 * side, -78)
+		draw_line(paw, tip, Color("#6a4028"), 5.0, true)
+		draw_line(paw, paw + (tip - paw) * 0.3, Color("#3a2418"), 7.0, true)
 	var ph: String = GameState.fishing.phase
 	if ph in ["ready", "got", "miss"]:
 		draw_line(tip, tip + Vector2(0, 40), Color(1, 1, 1, 0.8), 2.0, true)  # 줄만 늘어져 있어요

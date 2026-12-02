@@ -16,7 +16,7 @@ var hop := 0.0                        # 걸을 때 콩콩 뛰는 높이
 var anim := "idle_front"              # 지금 동작 (assets/art/otter_<anim>.png)
 var anim_frame := 0
 
-const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 5.0, "plant_front": 8.0, "cook_front": 8.0, "cheer_front": 8.0}
+const ANIM_FPS := {"idle_front": 4.0, "idle_back": 4.0, "walk_front": 10.0, "walk_side": 10.0, "walk_back": 10.0, "hoe_front": 12.0, "water_front": 5.0, "plant_front": 8.0, "cook_front": 8.0, "cheer_front": 8.0, "fish_front": 1.0}
 const ACTION_FRAMES := {"hoe_front": 5, "water_front": 6, "plant_front": 4}
 const COOK_TIME := 2.4                # 화덕 앞에서 뚝딱뚝딱 만드는 시간
 var cooking_recipe := ""              # 만드는 중인 요리 ("" = 안 만드는 중)
@@ -491,6 +491,9 @@ func _update_anim(delta: float, dir: Vector2) -> void:
 			next = "walk_side"
 		else:
 			next = "walk_front"
+	elif GameState.fishing.phase != "" and _fish_anim_ok():
+		next = "fish_front"  # 낚싯대를 든 해달 (프레임은 아래에서 단계에 맞춰 골라요)
+		looks_back = false
 	elif cheering():
 		# 거북 할아버지가 트랙터로 나무를 미는 동안 옆에서 폴짝폴짝 응원해요 (그림이 없으면 서 있는 그림으로)
 		_face(Vector2(GameState.tree_push.tile) + Vector2(0.5, 0.5) - grid_pos)
@@ -505,3 +508,32 @@ func _update_anim(delta: float, dir: Vector2) -> void:
 	_anim_time += delta
 	var fps: float = ANIM_FPS[anim] * (2.5 if anim == "idle_back" and dir != Vector2.ZERO else 1.0)
 	anim_frame = int(_anim_time * fps)
+	if anim == "fish_front":
+		anim_frame = fish_frame()
+
+
+var _fish_phase := ""
+var _fish_phase_t := 0.0
+
+
+func _fish_anim_ok() -> bool:
+	return farm != null and farm._tex.has("otter_fish_front")
+
+
+func fish_frame() -> int:
+	## 낚시 그림 4컷: 0 기다림, 1 꾸벅꾸벅 (오래 기다리면), 2 입질에 깜짝, 3 힘껏 당기기
+	var ph: String = GameState.fishing.phase
+	if ph != _fish_phase:
+		_fish_phase = ph
+		_fish_phase_t = 0.0
+	_fish_phase_t += get_process_delta_time()
+	match ph:
+		"wait":
+			return 1 if fmod(_fish_phase_t, 3.0) > 1.8 else 0
+		"bite":
+			return 2
+		"reel":
+			return 3
+		"got":
+			return 0
+	return 0
