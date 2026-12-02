@@ -6432,6 +6432,8 @@ func _build_book_window(root: Control) -> void:
 		b.add_theme_font_size_override("font_size", 22)
 		b.pressed.connect(func():
 			Sfx.play("click")
+			if tab == _book_tab:
+				return  # 이미 보고 있는 탭: 고른 칸 그대로 (2026-12-01 플레이 테스트)
 			_book_tab = tab
 			_book_sel = ""
 			_fill_book())
@@ -6584,6 +6586,11 @@ func _fill_book() -> void:
 			if GameState.book_entry(tab, id).get("new", false):
 				_book_sel = id
 				break
+		if _book_sel == "":
+			for id in ids:
+				if GameState.book_has(tab, id):
+					_book_sel = id
+					break
 		if _book_sel == "":
 			_book_sel = ids[0]
 	for id in ids:

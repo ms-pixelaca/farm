@@ -23,6 +23,7 @@ var tries := 1               # 남은 기회 (쉬운 물고기는 한 번 더)
 var result := {}             # 낚은 결과 {"id", "size", "first", "record"}
 var miss_text := ""
 var _shake := 0.0
+var _ready_sig := ""          # 목록을 만든 때의 계절·밤낮·날씨 (바뀌면 다시 만들어요)
 
 var _panel: Panel
 var _draw_box: Control       # 찌와 막대를 그리는 곳
@@ -207,6 +208,8 @@ func _process(delta: float) -> void:
 		return
 	t += delta
 	_shake = maxf(0.0, _shake - delta)
+	if phase == "ready" and _now_sig() != _ready_sig:
+		_refresh()  # 창을 연 채 밤낮, 계절, 날씨가 바뀌면 안내와 물고기 목록도 바꿔요
 	match phase:
 		"wait":
 			if t >= wait_for:
@@ -249,6 +252,7 @@ func _refresh() -> void:
 	_title.add_theme_color_override("font_color", INK)
 	match phase:
 		"ready":
+			_ready_sig = _now_sig()
 			_title.text = "연못 낚시"
 			var when := "%s · %s%s" % [GameData.SEASON_NAMES[GameState.current_season()], "밤" if GameState.fish_time() == "night" else "낮",
 					" · 비" if GameState.current_weather() == "rain" else ""]
@@ -288,6 +292,10 @@ func _refresh() -> void:
 			_hint.text = miss_text
 	if phase != "got":
 		_hint.size.x = PANEL_W - 52
+
+
+func _now_sig() -> String:
+	return "%s|%s|%s" % [GameState.current_season(), GameState.fish_time(), GameState.current_weather()]
 
 
 func _fish_slot(id: String) -> Control:

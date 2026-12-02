@@ -34,7 +34,7 @@ func _ready() -> void:
 	var hud = main.get_node("HUD")
 	var player = main.get_node("Player")
 	await _wait(1.0)
-	gs.total_seconds -= fposmod(gs.total_seconds, 720.0) - 200.0  # 낮
+	gs.time_offset += fposmod(200.0 - fposmod(gs.total_seconds, 720.0), 720.0)  # 낮
 	# 할아버지 낚싯대 안내 (연못에 화살표)
 	await _wait(0.6)
 	await _shot("fish_tip")
@@ -47,6 +47,14 @@ func _ready() -> void:
 			break
 	await _wait(0.4)
 	await _shot("fish_ready")
+	# 창을 연 채 밤이 되면 안내와 목록이 바뀌어야 해요 (2026-12-01 플레이 테스트)
+	var h0: String = hud._fishing._hint.text
+	var to_night: float = fposmod(600.0 - fposmod(gs.total_seconds, 720.0), 720.0)
+	gs.time_offset += to_night
+	await _wait(0.3)
+	print("RESULT night refresh ", "OK" if hud._fishing._hint.text != h0 and hud._fishing._hint.text.contains("밤") else "FAIL", " | ", hud._fishing._hint.text)
+	gs.time_offset -= to_night
+	await _wait(0.3)
 	var f = hud._fishing
 	f._cast()
 	f.wait_for = 99.0
@@ -70,7 +78,7 @@ func _ready() -> void:
 	await _wait(0.3)
 	await _shot("fish_miss")
 	f.close()
-	gs.total_seconds += 400.0  # 밤
+	gs.time_offset += 400.0  # 밤
 	gs.act_on_tile(gs.pond_tile())
 	await _wait(0.5)
 	await _shot("fish_night_ready")

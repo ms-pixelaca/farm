@@ -69,7 +69,8 @@ func _ready() -> void:
 	gs.inventory["field"] = gs.inventory.get("field", 0)
 	c0 = gs.coins
 	check(gs.buy_extra_field() and c0 - gs.coins == 7500, "두 번째는 7500 코인")
-	# 오래 자라는 작물 부탁
+	# 오래 자라는 작물 부탁 (보양죽 재료 호박은 4~11월 작물이라, 진짜 날짜에 따라 결과가 달라지지 않게 5월로 맞춰요)
+	gs.total_seconds = 60.0 * 60.0 + 30.0  # 1년 5월 1일
 	gs.inventory["ginseng"] = 0
 	gs.inventory["ginseng_porridge"] = 0
 	var idx := 0
