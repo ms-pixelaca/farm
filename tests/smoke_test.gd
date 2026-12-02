@@ -1151,6 +1151,31 @@ func _ready() -> void:
 	for id in GameData.FISH_ORDER:
 		check(ResourceLoader.exists("res://assets/art/item_%s.png" % id), "%s 그림" % id)
 	gs.stop_fishing()
+	# ----- 서쪽 바닷가 (2026-12-02) -----
+	check(gs.tiles[Vector2i(6, gs.SEA_ROW)].ground == "sea" and gs.tiles[Vector2i(6, 18)].ground == "sand" and gs.tiles[Vector2i(6, gs.SEA_ROW + 1)].ground == "deep_sea", "모래사장, 얕은 바다, 깊은 바다")
+	check(not gs.is_blocked(Vector2i(6, 18)) and gs.is_blocked(Vector2i(6, gs.SEA_ROW)), "모래사장은 걸을 수 있고 바다는 못 들어감")
+	check(gs.tiles[Vector2i(gs.STREAM_X, 14)].ground == "water" and gs.tiles[Vector2i(3, 10)].ground == "water", "연못 2x2와 바다로 가는 개울")
+	gs.total_seconds = 100.0
+	gs.test_weather = "sunny"
+	gs.act_on_tile(Vector2i(6, gs.SEA_ROW))
+	check(gs.fishing.phase == "ready" and gs.fishing.where == "sea", "얕은 바다를 누르면 바다 낚시")
+	var sea_now: Array = gs.fish_now()
+	check("goby" in sea_now and "clam" in sea_now and not "crucian" in sea_now, "바다에선 바다 물고기만 (봄 낮: 망둥어, 바지락)")
+	gs.stop_fishing()
+	gs.act_on_tile(Vector2i(6, gs.SEA_ROW + 1))
+	check(gs.fishing.phase == "", "깊은 바다는 아직 못 나감")
+	check(GameData.FISH.eel.where.has("sea") and GameData.FISH.eel.where.has("fresh"), "뱀장어는 양쪽에 살아요")
+	# 옛 저장: 바닷가 줄이 없던 지도에 붙여 줘요
+	var old_tiles: Dictionary = gs.tiles.duplicate()
+	for q in old_tiles:
+		if q.y >= gs.LAND_H:
+			gs.tiles.erase(q)
+		elif q.y == gs.LAND_H - 1 and q.x > 0 and q.x < gs.MAP_W - 1:
+			gs.tiles[q].ground = "forest"
+	gs._shape_waterside()
+	check(gs.tiles.size() == gs.MAP_W * gs.MAP_H and gs.tiles[Vector2i(6, gs.LAND_H - 1)].ground == "sand", "옛 저장에도 바닷가가 생겨요")
+	for id in GameData.FISH_ORDER:
+		check(ResourceLoader.exists("res://assets/art/item_%s.png" % id), "%s 그림" % id)
 	gs.reset_game()
 	gs.save_game()
 

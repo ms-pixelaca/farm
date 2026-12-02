@@ -6600,7 +6600,7 @@ func _fill_book() -> void:
 	elif tab == "animal":
 		_book_foot.text = "좋은 품종과 희귀종은 교배로 만나요"
 	elif tab == "fish":
-		_book_foot.text = "연못을 누르면 낚시해요. 계절, 밤낮, 비에 따라 다른 물고기가 물어요" if GameState.fishing_open() else "Lv.%d 이 되면 연못에서 낚시를 할 수 있어요" % GameData.FISH_LEVEL
+		_book_foot.text = "연못·개울은 민물고기, 서쪽 바닷가는 바다 물고기. 계절, 밤낮, 비에 따라 달라요" if GameState.fishing_open() else "Lv.%d 이 되면 연못에서 낚시를 할 수 있어요" % GameData.FISH_LEVEL
 	else:
 		_book_foot.text = ""
 	_book_foot.visible = _book_foot.text != ""
@@ -6773,7 +6773,10 @@ func _fill_book_detail() -> void:
 			var seasons := []
 			for se in f.seasons:
 				seasons.append(GameData.SEASON_NAMES[se])
-			var when := "사계절" if seasons.size() >= 4 else ", ".join(seasons)
+			var places := []
+			for w in f.get("where", ["fresh"]):
+				places.append(GameData.FISH_WHERE_NAMES[w])
+			var when := " · ".join(places) + " · " + ("사계절" if seasons.size() >= 4 else ", ".join(seasons))
 			when += " · " + GameData.FISH_TIME_NAMES[f.time]
 			if float(f.get("rain", 1.0)) >= 2.0:
 				when += " · 비 오는 날 많이"

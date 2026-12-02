@@ -89,8 +89,8 @@ func _make_outer_decor() -> void:
 	for y in range(-OUTER, GameState.MAP_H + OUTER):
 		for x in range(-OUTER, GameState.MAP_W + OUTER):
 			var p := Vector2i(x, y)
-			if GameState.tiles.has(p):
-				continue
+			if GameState.tiles.has(p) or y >= GameState.SEA_ROW:
+				continue  # 바다 쪽 바깥은 나무 없이 바다
 			var dist := maxi(maxi(-x, x - GameState.MAP_W + 1), maxi(-y, y - GameState.MAP_H + 1))
 			var r := rng.randf()
 			var tree_chance := 0.75 if dist <= 2 else 0.4
@@ -511,6 +511,8 @@ func _draw() -> void:
 				continue
 			if GameState.tiles.has(p):
 				_draw_ground(p)
+			elif y >= GameState.SEA_ROW:
+				_draw_water_face(p, "deep_sea", true)  # 지도 밖으로 이어지는 바다
 			else:
 				_draw_grass(_tex.tile_grass, p)
 
@@ -888,13 +890,69 @@ func _draw_ground(p: Vector2i) -> void:
 				tex = _tex.tile_soil_wet if t.moisture >= 15.0 else _tex.tile_soil
 		"path":
 			tex = _tex.tile_path
-		"water":
-			tex = _tex.tile_water
+		"water", "sea", "deep_sea":
+			# 이웃 물칸과 이어지게 코드로 그려요 (예전 tile_water 는 칸마다 풀 테두리가 있어 웅덩이처럼 보였어요)
+			if t.ground == "water":
+				_draw_grass(_tex.tile_grass, p)
+			else:
+				_draw_tile_tex(_tex.tile_path, p, SAND_TINT)
+			_draw_water_face(p, t.ground, false)
+			return
+		"sand":
+			_draw_tile_tex(_tex.tile_path, p, SAND_TINT)
+			var c := Iso.tile_center(p)
+			var k := (p.x * 7 + p.y * 11) % 5
+			if k == 0:  # 조개껍데기 몇 개
+				draw_circle(c + Vector2(-14, 4), 4.0, Color("#fff4f0"))
+				draw_circle(c + Vector2(-14, 4), 2.0, Color("#f0b0a0"))
+			elif k == 2:
+				draw_circle(c + Vector2(18, -6), 3.5, Color("#ffffff"))
+			return
 		_:
 			tex = _tex.tile_grass if (p.x * 7 + p.y * 13) % 3 else _tex.tile_grass2
 			_draw_grass(tex, p)
 			return
 	_draw_tile_tex(tex, p)
+
+
+const SAND_TINT := Color(1.3, 1.22, 0.95)
+const WATER_COLORS := {"water": [Color("#4fb6e6"), Color("#8fd8f6")], "sea": [Color("#38a8d8"), Color("#7fd0f0")], "deep_sea": [Color("#2a7fc0"), Color("#4fa0d8")]}
+
+
+func _is_wet(p: Vector2i) -> bool:
+	if not GameState.tiles.has(p):
+		return p.y >= GameState.SEA_ROW
+	return GameState.tiles[p].ground in ["water", "sea", "deep_sea"]
+
+
+func _draw_water_face(p: Vector2i, kind: String, outer: bool) -> void:
+	## 물 윗면: 둑(땅과 닿은 쪽)만 조금 안으로 들이고, 이웃 물칸과는 이어 그려요. 물결이 반짝반짝
+	var c := Iso.tile_center(p)
+	var corners := [c + Vector2(0, -32), c + Vector2(64, 0), c + Vector2(0, 32), c + Vector2(-64, 0)]  # 위, 오른쪽, 아래, 왼쪽
+	var inner := []
+	for q in corners:
+		inner.append(c + (q - c) * 0.8)
+	var col: Array = WATER_COLORS[kind]
+	if outer:
+		draw_colored_polygon(PackedVector2Array(corners), col[0])
+	else:
+		draw_colored_polygon(PackedVector2Array(inner), col[0])
+		# 변마다 이웃이 물이면 그 변까지 채워요: 위-오른쪽 변 = y-1, 오른쪽-아래 = x+1, 아래-왼쪽 = y+1, 왼쪽-위 = x-1
+		var nb := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+		for i in 4:
+			if _is_wet(p + nb[i]):
+				var j := (i + 1) % 4
+				draw_colored_polygon(PackedVector2Array([corners[i], corners[j], inner[j], inner[i]]), col[0])
+	# 반짝이는 물결
+	var ph := _time * 1.6 + (p.x * 1.7 + p.y * 2.3)
+	var off := Vector2(sin(ph) * 10.0, cos(ph * 0.8) * 4.0)
+	draw_line(c + off + Vector2(-18, -4), c + off + Vector2(4, -4), Color(col[1], 0.8), 3.0, true)
+	draw_line(c - off + Vector2(6, 8), c - off + Vector2(22, 8), Color(col[1], 0.6), 3.0, true)
+	if kind == "sea" and not outer:
+		# 모래사장 쪽 하얀 파도
+		var wv := 0.5 + 0.5 * sin(_time * 2.0 + p.x * 0.9)
+		if not _is_wet(p + Vector2i(0, -1)):
+			draw_line(corners[0].lerp(corners[1], 0.05) + Vector2(0, 4 + wv * 4), corners[1].lerp(corners[0], 0.05) + Vector2(-6, 4 + wv * 4), Color(1, 1, 1, 0.85), 4.0, true)
 
 
 func _draw_grass(tex: Texture2D, p: Vector2i) -> void:

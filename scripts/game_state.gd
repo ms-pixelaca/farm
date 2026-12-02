@@ -29,13 +29,18 @@ const GATE_TILES := [Vector2i(17, 8), Vector2i(17, 9), Vector2i(17, 7), Vector2i
 const TREE_PUSH_COST := 10    # 숲길 옆 큰 나무를 거북 할아버지가 트랙터로 밀어 주는 데 드는 에너지 [임시] (바위 5보다 많이)
 const TREE_PUSH_XP := 8
 const TREE_PUSH_TIME := 3.6   # 트랙터 장면 길이 (초)
-const MAP_H := 18
+const MAP_H := 23           # 0~17 은 땅, 17~19 서쪽 모래사장, 20 얕은 바다, 21~ 깊은 바다 (2026-12-02 사용자: 서쪽엔 바다)
+const LAND_H := 18          # 예전 지도 세로 칸 수 (바닷가를 붙이기 전). 17 줄은 예전엔 숲 테두리였고 이제 모래사장
+const BEACH_ROWS := [17, 18, 19]
+const SEA_ROW := 20         # 얕은 바다: 낚시할 수 있어요
+const STREAM_X := 1         # 연못에서 바다로 흐르는 개울 (서쪽 끝 한 줄)
+const STREAM_FROM := 10
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
 const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
 const KITCHEN_TILE := Vector2i(3, 6)   # 집 앞 야외 부엌(화덕)
-const MARKET_TILE := Vector2i(4, 10)   # 길 끝 공판장 (2x2칸: 4~5, 10~11)
-const POND_TILES := [Vector2i(2, 9), Vector2i(3, 9), Vector2i(2, 10)]  # 집 아래 작은 연못
+const MARKET_TILE := Vector2i(7, 11)   # 공판장 추천 자리 (2x2칸: 7~8, 11~12). 예전 (4,10) 은 연못을 가렸어요 (2026-12-02)
+const POND_TILES := [Vector2i(2, 9), Vector2i(3, 9), Vector2i(2, 10), Vector2i(3, 10)]  # 집 아래 연못 (2x2, 개울로 바다에 이어져요)
 const TURTLE_HOME := Vector2i(5, 12)   # 거북 할아버지가 처음 서 있는 곳 (여기서 돌아다녀요)
 
 var total_seconds := 0.0   # 세상 시계(초): 기준 시각(GameData.WORLD_EPOCH_UNIX)부터 흐른 현실 시간. 모든 플레이어가 같아요
@@ -493,7 +498,7 @@ func is_blocked(p: Vector2i) -> bool:
 	var t = tiles.get(p)
 	if t == null:
 		return true
-	return t.ground in ["forest", "water", "house", "locked"] or GameData.is_bld(t.ground) or t.obstacle != ""
+	return t.ground in ["forest", "water", "sea", "deep_sea", "house", "locked"] or GameData.is_bld(t.ground) or t.obstacle != ""
 
 
 func npc_can_stand(p: Vector2i, strict: bool) -> bool:
@@ -541,8 +546,11 @@ func act_on_tile(p: Vector2i) -> void:
 	if GameData.bkind(t.ground) in ["market", "coop", "barn", "lab"]:
 		open_place.emit(GameData.bkind(t.ground))
 		return
-	if t.ground == "water":
+	if t.ground in ["water", "sea"]:
 		start_fishing(p)
+		return
+	if t.ground == "deep_sea":
+		message.emit("깊은 바다일세. 배가 생기면 언젠가 나가 볼 수 있을 걸세. 지금은 얕은 바닷가에서 낚시해 보게")
 		return
 	if t.ground == "locked":
 		message.emit("구름 너머 새 땅은 이야기 '%s' 를 시작하면 열려요 (Lv.%d 부터)" % [GameData.STORY[expand_chapter()].title, EXPAND_LEVEL])
@@ -573,7 +581,7 @@ func act_on_tile(p: Vector2i) -> void:
 # 연못을 누르면 해달이 연못가로 걸어가 낚시 창(hud 의 fishing.gd)을 열어요.
 # 던질 때 에너지를 내고, 무는 물고기는 그때 정해요 (계절, 낮/밤, 비). 낚으면 가방, 도감, 경험치.
 
-var fishing := {"tile": Vector2i(-1, -1), "phase": "", "t": 0.0}  # 낚시 중인 연못 칸과 단계 ("" 안 함, ready, wait, bite, reel, got, miss). 농장 그림이 찌를 그려요 (저장 안 함)
+var fishing := {"tile": Vector2i(-1, -1), "phase": "", "t": 0.0, "where": "fresh"}  # 낚시 중인 연못 칸과 단계 ("" 안 함, ready, wait, bite, reel, got, miss). 농장 그림이 찌를 그려요 (저장 안 함)
 
 
 func fishing_open() -> bool:
@@ -585,12 +593,12 @@ func start_fishing(p: Vector2i) -> void:
 		Sfx.play("nope")
 		message.emit("Lv.%d 이 되면 거북 할아버지가 낚싯대를 줘요" % GameData.FISH_LEVEL)
 		return
-	fishing = {"tile": p, "phase": "ready", "t": 0.0}
+	fishing = {"tile": p, "phase": "ready", "t": 0.0, "where": "sea" if tiles[p].ground == "sea" else "fresh"}
 	open_place.emit("fish")
 
 
 func stop_fishing() -> void:
-	fishing = {"tile": Vector2i(-1, -1), "phase": "", "t": 0.0}
+	fishing = {"tile": Vector2i(-1, -1), "phase": "", "t": 0.0, "where": "fresh"}
 
 
 func fish_time() -> String:
@@ -600,6 +608,8 @@ func fish_time() -> String:
 
 func fish_ok_now(id: String) -> bool:
 	var f: Dictionary = GameData.FISH[id]
+	if not str(fishing.get("where", "fresh")) in f.get("where", ["fresh"]):
+		return false  # 개울·연못은 민물고기, 바다는 바다 물고기
 	if not current_season() in f.seasons:
 		return false
 	return f.time == "any" or f.time == fish_time()
@@ -612,6 +622,8 @@ func fish_weight(id: String) -> float:
 	var w := float(f.w)
 	if f.has("rain"):
 		w *= float(f.rain) if current_weather() == "rain" else 1.0
+	if f.get("junk", false) and fishing.get("where", "fresh") == "sea":
+		w *= 2.0  # 증서는 바다에서 더 자주 떠밀려 와요
 	return w
 
 
@@ -677,6 +689,11 @@ func pond_tile() -> Vector2i:
 		if tiles.has(p) and tiles[p].ground == "water":
 			return p
 	return POND_TILES[0]
+
+
+func sea_tile() -> Vector2i:
+	## 모래사장 가운데 앞 얕은 바다 (안내 화살표, 테스트)
+	return Vector2i(6, SEA_ROW)
 
 
 func needs_menu(p: Vector2i) -> bool:
@@ -1392,7 +1409,7 @@ func goal_help(goal: String) -> Dictionary:
 				return _help_build("lab", "연구를 하려면 연구소가 있어야지.")
 			return {"id": "help_research", "target": "lab", "text": "화살표가 가리키는 연구소를 눌러 부엉이 박사에게 연구를 맡기게."}
 		"fish":
-			return {"id": "help_fish", "target": "pond", "text": "집 옆 연못을 눌러 낚싯대를 던지게. 찌가 쏙 잠기면 톡, 바늘이 초록 칸에 오면 또 톡! 밤에만 나오는 녀석도 있다네."}
+			return {"id": "help_fish", "target": "pond", "text": "연못이나 개울, 서쪽 바닷가의 얕은 바다를 눌러 낚싯대를 던지게. 찌가 쏙 잠기면 톡, 바늘이 초록 칸에 오면 또 톡! 밤에만 나오는 녀석도 있다네."}
 		"request":
 			return {"id": "help_request", "target": "", "text": "나한테 말을 걸면 부탁을 알려 주지. 나는 늘 농장 어딘가를 걷고 있다네."}
 		"upgrade", "upgrade_all":
@@ -1464,6 +1481,8 @@ func tip_target() -> Vector2i:
 			return GATE_TILES[0]
 		"pond":
 			return pond_tile()
+		"sea":
+			return sea_tile()
 	return Vector2i(-1, -1)
 
 
@@ -2829,7 +2848,7 @@ var tree_push := {"tile": Vector2i(-1, -1), "t": 0.0}  # 지금 밀고 있는 �
 func tree_pushable(p: Vector2i) -> bool:
 	## 서쪽 농장과 동쪽 새 땅 사이 숲줄의 큰 나무: 동쪽 땅이 열린 뒤에 치울 수 있어요 (맨 위아래 테두리는 빼고)
 	var t = tiles.get(p)
-	return t != null and t.ground == "forest" and p.x == FARM_W - 1 and p.y >= 1 and p.y <= MAP_H - 2 and expansion_open()
+	return t != null and t.ground == "forest" and p.x == FARM_W - 1 and p.y >= 1 and p.y <= LAND_H - 2 and expansion_open()
 
 
 func tree_pushing() -> bool:
@@ -3040,7 +3059,10 @@ func new_game() -> void:
 		for x in MAP_W:
 			var p := Vector2i(x, y)
 			var ground := "grass"
-			if x == 0 or y == 0 or x == MAP_W - 1 or y == MAP_H - 1 or x == FARM_W - 1:
+			if y >= LAND_H - 1:
+				tiles[p] = _new_tile(coast_ground(p), "")  # 서쪽 바닷가 (모래사장, 바다)
+				continue
+			if x == 0 or y == 0 or x == MAP_W - 1 or y == LAND_H - 1 or x == FARM_W - 1:
 				ground = "forest"  # 테두리와 확장 땅 사이는 숲 (지나갈 수 없음)
 			elif x >= FARM_W:
 				ground = "locked"  # 확장 땅: 레벨이 오르면 열려요
@@ -3050,7 +3072,7 @@ func new_game() -> void:
 				ground = "soil"
 			elif (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10):
 				ground = "grass"  # 예전엔 집 문에서 밭까지 길. 이제 새 게임은 길 없이 시작 (사용자 요청 2026-11-30). 장애물 없는 풀밭
-			elif p in POND_TILES:
+			elif p in POND_TILES or (x == STREAM_X and y >= STREAM_FROM):
 				ground = "water"
 			var obstacle := ""
 			var was_path := (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10)
@@ -3073,10 +3095,7 @@ func new_game() -> void:
 
 func _place_buildings() -> void:
 	## 야외 부엌과 공판장 자리. 이미 있으면(옮겨 둔 자리) 그대로 둬요. 옛 저장 파일에도 넣어 줘요
-	for p in POND_TILES:  # 옛 저장에도 연못을 파 줘요 (빈 풀밭일 때만)
-		var t = tiles.get(p)
-		if t != null and t.ground == "grass" and t.obstacle == "":
-			t.ground = "water"
+	_shape_waterside()
 	_bpos = {}
 	_fix_building_sizes()
 	if build_by_shop:
@@ -3104,6 +3123,39 @@ func _place_buildings() -> void:
 			else:
 				_add_building(pair[1], at, false)
 	_unlock_buildings()
+
+
+func coast_ground(p: Vector2i) -> String:
+	## 바닷가 줄(17줄부터)의 땅: 모래사장, 개울 끝, 얕은 바다, 깊은 바다
+	if p.y >= SEA_ROW + 1:
+		return "deep_sea"
+	if p.y == SEA_ROW:
+		return "sea"
+	if p.x == STREAM_X:
+		return "water"  # 개울이 모래사장을 지나 바다로
+	if p.x == 0 or p.x >= FARM_W - 1:
+		return "forest"
+	return "sand"
+
+
+func _shape_waterside() -> void:
+	## 연못(2x2), 바다로 흐르는 개울, 서쪽 바닷가. 옛 저장에도 넣어 줘요: 빈 풀밭(잡초 등 포함)만 바꾸고 밭·건물·장식은 그대로 둬요
+	for y in range(LAND_H - 1, MAP_H):
+		for x in MAP_W:
+			var p := Vector2i(x, y)
+			var t = tiles.get(p)
+			if t == null:
+				tiles[p] = _new_tile(coast_ground(p), "")
+			elif y == LAND_H - 1 and t.ground == "forest":
+				t.ground = coast_ground(p)  # 예전 아래쪽 숲 테두리 -> 모래사장
+	var wet: Array = POND_TILES.duplicate()
+	for y in range(STREAM_FROM, LAND_H - 1):
+		wet.append(Vector2i(STREAM_X, y))
+	for p in wet:
+		var t = tiles.get(p)
+		if t != null and t.ground in ["grass", "forest"] and not is_deco(t):
+			t.ground = "water"
+			t.obstacle = ""
 
 
 func _fix_building_sizes() -> void:

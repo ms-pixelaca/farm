@@ -253,10 +253,11 @@ func _refresh() -> void:
 	match phase:
 		"ready":
 			_ready_sig = _now_sig()
-			_title.text = "연못 낚시"
+			var sea: bool = GameState.fishing.get("where", "fresh") == "sea"
+			_title.text = "바다 낚시" if sea else "개울 낚시"
 			var when := "%s · %s%s" % [GameData.SEASON_NAMES[GameState.current_season()], "밤" if GameState.fish_time() == "night" else "낮",
 					" · 비" if GameState.current_weather() == "rain" else ""]
-			_hint.text = "지금 연못에 사는 물고기 (%s). 계절, 밤낮, 비에 따라 달라져요" % when
+			_hint.text = "지금 %s 사는 물고기 (%s). 계절, 밤낮, 비에 따라 달라져요" % ["바다에" if sea else "개울과 연못에", when]
 			for id in GameState.fish_now():
 				_row.add_child(_fish_slot(id))
 		"wait":
@@ -295,7 +296,7 @@ func _refresh() -> void:
 
 
 func _now_sig() -> String:
-	return "%s|%s|%s" % [GameState.current_season(), GameState.fish_time(), GameState.current_weather()]
+	return "%s|%s|%s|%s" % [GameState.current_season(), GameState.fish_time(), GameState.current_weather(), GameState.fishing.get("where", "")]
 
 
 func _fish_slot(id: String) -> Control:

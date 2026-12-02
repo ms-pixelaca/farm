@@ -97,6 +97,32 @@ func _ready() -> void:
 	await _wait(0.4)
 	await _shot("fish_book")
 	hud._book_layer.visible = false
+	# 서쪽 바닷가: 걸어가서 바다 낚시
+	gs.time_offset += fposmod(200.0 - fposmod(gs.total_seconds, 720.0), 720.0)
+	player.go_and_act(gs.sea_tile())
+	for i in 120:
+		await _wait(0.1)
+		if hud._fishing.visible:
+			break
+	await _wait(0.6)
+	await _shot("sea_ready")
+	f._cast()
+	f.wait_for = 0.05
+	f.bite_window = 99.0
+	await _wait(0.3)
+	await _shot("sea_bite")
+	f.fish = "crab"
+	f._tap()
+	f._catch(0.7)
+	await _wait(0.6)
+	await _shot("sea_got")
+	f.close()
+	await _wait(0.5)
+	player._set_zoom(0.55)
+	player.grid_pos = Vector2(5.5, 14.5)
+	await _wait(1.0)
+	await _shot("coast_overview")
+	player._set_zoom(1.0)
 	Sfx.set_ui_size(2)
 	hud.set_ui_size(2)
 	gs.act_on_tile(gs.pond_tile())

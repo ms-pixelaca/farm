@@ -1,4 +1,4 @@
-"""연못 낚시 임시 그림 (2026-12-01). 실행: python3 tools/make_art_fish.py
+"""낚시 임시 그림. 실행: python3 tools/make_art_fish.py (바다 물고기만). 민물고기까지: ... all
 물고기 12종 + 꽝(조개 투자 증서) + 물고기 요리 4개를 256x256 카툰풍으로 그려요.
 진짜 그림이 오면 같은 이름(assets/art/item_<id>.png)으로 바꾸면 돼요. 프롬프트: codex-batch25-fishing.md
 """
@@ -218,7 +218,92 @@ def smelt_fry(d):
     ell(d, 70, 186, 8, 6, (110, 180, 70, 255), w=3 * S)
 
 
+def clam():
+    im, d = canvas()
+    ell(d, 128, 140, 80, 60, (226, 210, 180, 255))
+    for k in range(-3, 4):
+        d.line([p(128, 196), p(128 + k * 24, 86)], fill=(160, 130, 100, 255), width=5 * S)
+    d.arc([p(48, 80), p(208, 200)], 180, 360, fill=INK, width=LW)
+    save(im, "clam")
+
+
+def crab():
+    im, d = canvas()
+    red = (220, 110, 70, 255)
+    for sgn in (-1, 1):
+        for k in range(3):
+            d.line([p(128 + sgn * 40, 150 + k * 10), p(128 + sgn * 90, 170 + k * 18)], fill=INK, width=7 * S)
+        ell(d, 128 + sgn * 70, 86, 22, 16, red)
+        d.line([p(128 + sgn * 46, 120), p(128 + sgn * 62, 98)], fill=INK, width=8 * S)
+    ell(d, 128, 140, 64, 40, red)
+    for sgn in (-1, 1):
+        ell(d, 128 + sgn * 18, 108, 8, 8, (255, 255, 255, 255), w=3 * S)
+        ell(d, 128 + sgn * 18, 108, 4, 4, INK, outline=None, w=0)
+    save(im, "crab")
+
+
+def octopus():
+    im, d = canvas()
+    col = (210, 90, 120, 255)
+    for k in range(6):
+        x = 64 + k * 26
+        d.line([p(x, 150), p(x - 10 + (k % 2) * 20, 222)], fill=INK, width=20 * S)
+        d.line([p(x, 150), p(x - 10 + (k % 2) * 20, 222)], fill=col, width=12 * S)
+    ell(d, 128, 110, 66, 62, col)
+    ell(d, 108, 116, 9, 9, (255, 255, 255, 255), w=3 * S)
+    ell(d, 148, 116, 9, 9, (255, 255, 255, 255), w=3 * S)
+    ell(d, 108, 116, 4, 4, INK, outline=None, w=0)
+    ell(d, 148, 116, 4, 4, INK, outline=None, w=0)
+    save(im, "octopus")
+
+
+def flounder():
+    im, d = canvas()
+    poly(d, [(200, 128), (238, 96), (238, 160)], (160, 130, 90, 255))
+    ell(d, 120, 128, 90, 62, (180, 150, 100, 255))
+    for (x, y) in [(100, 110), (140, 150), (160, 104), (90, 150)]:
+        ell(d, x, y, 7, 7, (120, 90, 60, 255), outline=None, w=0)
+    for x in (58, 74):
+        ell(d, x, 106, 9, 9, (255, 255, 255, 255), w=3 * S)
+        ell(d, x, 106, 4, 4, INK, outline=None, w=0)
+    save(im, "flounder")
+
+
+def plate_mackerel(d):
+    cx, cy = 124, 140
+    poly(d, [(cx + 66, cy), (cx + 98, cy - 26), (cx + 92, cy + 26)], (80, 110, 140, 255))
+    ell(d, cx, cy, 74, 28, (100, 130, 160, 255))
+    d.chord([(cx - 60) * S, (cy - 2) * S, (cx + 60) * S, (cy + 26) * S], 0, 180, fill=(220, 200, 170, 255))
+    for k in range(4):
+        x = cx - 30 + k * 22
+        d.line([p(x, cy - 22), p(x - 10, cy + 20)], fill=(70, 50, 30, 255), width=7 * S)
+
+
+def crab_stew():
+    im, d = canvas()
+    d.rounded_rectangle([p(36, 112), p(220, 214)], radius=40 * S, fill=(90, 90, 100, 255), outline=INK, width=LW)
+    ell(d, 128, 112, 96, 34, (230, 110, 60, 255))
+    ell(d, 128, 106, 30, 18, (220, 90, 60, 255), w=4 * S)
+    for (x, y) in [(90, 112), (166, 110)]:
+        ell(d, x, y, 12, 8, (255, 230, 170, 255), w=3 * S)
+    save(im, "crab_stew")
+
+
 if __name__ == "__main__":
+    fish("goby", (170, 150, 110, 255), (225, 210, 170, 255), (140, 120, 80, 255), length=0.85, height=0.7, spots=(110, 90, 60, 255))
+    fish("mullet", (140, 160, 180, 255), (235, 240, 245, 255), (110, 130, 150, 255), length=1.0, height=0.8, stripes=(110, 130, 160, 140))
+    fish("mackerel", (60, 120, 170, 255), (235, 240, 245, 255), (40, 90, 140, 255), length=1.0, height=0.7, stripes=(30, 60, 100, 220))
+    fish("shad", (150, 180, 200, 255), (240, 245, 250, 255), (120, 150, 170, 255), length=0.9, height=0.75, spots=(60, 80, 100, 255))
+    fish("red_seabream", (240, 110, 110, 255), (255, 210, 200, 255), (220, 80, 90, 255), length=1.0, height=1.0, shine=True)
+    clam()
+    crab()
+    octopus()
+    flounder()
+    plate(plate_mackerel, "grilled_mackerel")
+    crab_stew()
+    if __import__("sys").argv[1:] != ["all"]:  # 민물고기는 진짜 그림(25차)이 들어왔어요. 다시 그리려면 all
+        raise SystemExit
+
     fish("crucian", (150, 140, 90, 255), (220, 210, 160, 255), (120, 110, 70, 255))
     fish("minnow", (150, 190, 220, 255), (240, 245, 250, 255), (230, 120, 110, 255), length=0.8, height=0.75, stripes=(90, 140, 200, 200))
     fish("loach", (170, 140, 90, 255), (220, 200, 150, 255), (140, 110, 70, 255), length=1.0, height=0.55, spots=(110, 80, 50, 255), whiskers=True)

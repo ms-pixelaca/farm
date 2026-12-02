@@ -304,6 +304,8 @@ const RECIPES := {
 	"grilled_fish": {"name": "붕어구이", "skill": "grill", "needs": {"crucian": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 3, "color": "#d8a060"},
 	"catfish_stew": {"name": "메기 매운탕", "skill": "boil", "needs": {"catfish": 1, "potato": 1, "turnip": 1}, "seconds": 120.0, "energy": 85, "xp": 16, "unlock_level": 3, "color": "#e0603a"},
 	"grilled_eel": {"name": "장어구이", "skill": "grill", "needs": {"eel": 1}, "seconds": 0.0, "energy": 110, "xp": 22, "unlock_level": 3, "color": "#8a4a20"},
+	"grilled_mackerel": {"name": "고등어구이", "skill": "grill", "needs": {"mackerel": 1}, "seconds": 0.0, "energy": 40, "xp": 7, "unlock_level": 3, "color": "#7090b0"},
+	"crab_stew": {"name": "꽃게탕", "skill": "boil", "needs": {"crab": 1, "potato": 1, "turnip": 1}, "seconds": 120.0, "energy": 90, "xp": 16, "unlock_level": 3, "color": "#e86a40"},
 	"smelt_fry": {"name": "빙어 볶음", "skill": "fry", "needs": {"smelt": 2}, "seconds": 0.0, "energy": 50, "xp": 10, "unlock_level": 11, "color": "#e8d8a0"},
 	# 숨은 레시피: 마음대로 요리에서 우연히 찾으면 목록에 생겨요
 	"baked_potato": {"name": "통감자구이", "skill": "grill", "needs": {"potato": 1}, "seconds": 0.0, "energy": 14, "xp": 3, "unlock_level": 2, "color": "#e0a860", "secret": true},
@@ -328,7 +330,7 @@ const RECIPE_ORDER := ["roast_turnip", "turnip_skewer", "turnip_soup", "steamed_
 		"grilled_corn", "corn_soup", "strawberry_milk", "strawberry_cake", "watermelon_punch", "kimchi", "ginseng_porridge",
 		"tomato_soup", "veggie_stir_fry", "roast_sweet_potato", "spicy_stir_fry", "fried_rice", "yogurt", "gochujang",
 		"blueberry_jam", "melon_bingsu", "roasted_seeds", "grape_ade", "peach_pie",
-		"grilled_fish", "catfish_stew", "grilled_eel", "smelt_fry",
+		"grilled_fish", "catfish_stew", "grilled_eel", "smelt_fry", "grilled_mackerel", "crab_stew",
 		"baked_potato", "steamed_egg", "steamed_pumpkin"]
 
 # ---------- 요리 기술 ----------
@@ -483,14 +485,19 @@ const PRODUCTS := {"egg": {"name": "달걀", "sell": 15}, "milk": {"name": "우�
 	"crucian": {"name": "붕어", "sell": 12}, "minnow": {"name": "피라미", "sell": 8}, "snail": {"name": "다슬기", "sell": 10},
 	"loach": {"name": "미꾸라지", "sell": 18}, "crayfish": {"name": "가재", "sell": 25}, "smelt": {"name": "빙어", "sell": 15},
 	"carp": {"name": "잉어", "sell": 35}, "catfish": {"name": "메기", "sell": 40}, "trout": {"name": "송어", "sell": 45},
-	"mandarin": {"name": "쏘가리", "sell": 90}, "eel": {"name": "뱀장어", "sell": 120}, "golden_carp": {"name": "황금 잉어", "sell": 500}}
-const PRODUCT_ORDER := ["egg", "milk", "crucian", "minnow", "snail", "loach", "crayfish", "smelt", "carp", "catfish", "trout", "mandarin", "eel", "golden_carp"]
+	"mandarin": {"name": "쏘가리", "sell": 90}, "eel": {"name": "뱀장어", "sell": 120}, "golden_carp": {"name": "황금 잉어", "sell": 500},
+	"goby": {"name": "망둥어", "sell": 10}, "clam": {"name": "바지락", "sell": 12}, "mullet": {"name": "숭어", "sell": 30},
+	"crab": {"name": "꽃게", "sell": 40}, "flounder": {"name": "도다리", "sell": 55}, "mackerel": {"name": "고등어", "sell": 35},
+	"shad": {"name": "전어", "sell": 45}, "octopus": {"name": "문어", "sell": 110}, "red_seabream": {"name": "참돔", "sell": 450}}
+const PRODUCT_ORDER := ["egg", "milk", "crucian", "minnow", "snail", "loach", "crayfish", "smelt", "carp", "catfish", "trout", "mandarin", "eel", "golden_carp",
+	"goby", "clam", "mullet", "crab", "flounder", "mackerel", "shad", "octopus", "red_seabream"]
 
 
 # ---------- 연못 낚시 (2026-12-01 사용자 요청) [숫자는 임시] ----------
 # 연못을 누르면 해달이 연못가에서 낚싯대를 던져요. 찌가 쏙 잠기면 톡, 움직이는 바늘이 초록 칸에 오면 톡.
 # 한 번 던질 때 에너지 FISH_COST (놓쳐도 들어가요). 어떤 물고기가 무는지는 계절, 낮/밤, 비에 따라 달라요.
 # seasons: 나오는 계절. time: "day" 낮(게임 12분 주기의 처음 8분), "night" 노을~새벽(나머지 4분), "any" 언제나
+# where: 사는 곳 "fresh" 개울·연못, "sea" 서쪽 얕은 바다 (2026-12-02 사용자: 바닷가 낚시). 없으면 fresh
 # w: 무는 비율, rain: 비 오는 날 w 에 곱하는 수, size: 크기 cm [작은, 큰], diff: 0 쉬움 ~ 1 어려움 (초록 칸이 좁고 바늘이 빨라요)
 const FISH_LEVEL := 3          # 거북 할아버지가 낚싯대를 줘요
 const FISH_COST := 4           # 던질 때마다 에너지 (심기·물 주기·수확과 같아요)
@@ -515,16 +522,37 @@ const FISH := {
 		"desc": "차가운 물을 좋아하는 송어. 날씨가 쌀쌀해지면 나와요."},
 	"mandarin": {"seasons": ["summer", "autumn"], "time": "day", "w": 7, "size": [20, 50], "diff": 0.7, "xp": 12,
 		"desc": "얼룩무늬가 멋진 쏘가리. 날쌔서 잡기 어려워요."},
-	"eel": {"seasons": ["summer", "autumn"], "time": "night", "w": 6, "rain": 2.0, "size": [40, 90], "diff": 0.75, "xp": 15,
+	"eel": {"where": ["fresh", "sea"], "seasons": ["summer", "autumn"], "time": "night", "w": 6, "rain": 2.0, "size": [40, 90], "diff": 0.75, "xp": 15,
 		"desc": "여름밤에 나오는 뱀장어. 기운이 펄펄 나는 보양식 재료!"},
 	"golden_carp": {"seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 1.2, "size": [50, 100], "diff": 0.9, "xp": 40,
 		"desc": "연못의 전설, 황금 잉어. 낚으면 행운이 온대요!"},
 	# 꽝: 가방에는 안 들어가고 도감에만 남아요. 해달이 바다에서 날린 그 투자...
-	"shell_bond": {"seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 3, "size": [0, 0], "diff": 0.0, "xp": 1, "junk": true,
+	# ----- 바다 물고기 (모래사장 앞 얕은 바다) -----
+	"goby": {"where": ["sea"], "seasons": ["spring", "summer", "autumn"], "time": "any", "w": 30, "size": [8, 20], "diff": 0.1, "xp": 2,
+		"desc": "갯벌을 폴짝폴짝 뛰어다니는 망둥어. 눈이 동그래요."},
+	"clam": {"where": ["sea"], "seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 22, "size": [3, 6], "diff": 0.0, "xp": 1,
+		"desc": "모래 속에 숨은 바지락. 해달이 바다에서 제일 좋아하던 간식!"},
+	"mullet": {"where": ["sea"], "seasons": ["spring", "summer", "autumn", "winter"], "time": "day", "w": 18, "size": [30, 70], "diff": 0.4, "xp": 5,
+		"desc": "물 위로 펄쩍 뛰어오르는 숭어. 힘이 아주 세요."},
+	"crab": {"where": ["sea"], "seasons": ["spring", "autumn"], "time": "any", "w": 14, "rain": 1.5, "size": [10, 22], "diff": 0.35, "xp": 4,
+		"desc": "봄과 가을에 살이 오르는 꽃게. 집게를 번쩍!"},
+	"flounder": {"where": ["sea"], "seasons": ["spring"], "time": "any", "w": 14, "size": [20, 40], "diff": 0.45, "xp": 6,
+		"desc": "봄 바다의 납작한 도다리. 두 눈이 한쪽에 모여 있어요."},
+	"mackerel": {"where": ["sea"], "seasons": ["summer", "autumn"], "time": "day", "w": 20, "size": [25, 45], "diff": 0.4, "xp": 5,
+		"desc": "등이 파랗게 반짝이는 고등어. 떼 지어 몰려와요."},
+	"shad": {"where": ["sea"], "seasons": ["autumn"], "time": "any", "w": 16, "size": [15, 30], "diff": 0.45, "xp": 6,
+		"desc": "가을 전어 굽는 냄새에 집 나간 해달도 돌아온대요."},
+	"octopus": {"where": ["sea"], "seasons": ["spring", "summer", "autumn", "winter"], "time": "night", "w": 9, "size": [30, 90], "diff": 0.7, "xp": 12,
+		"desc": "밤바다의 문어. 낚싯줄을 다리로 꼭 붙잡고 안 놔줘요."},
+	"red_seabream": {"where": ["sea"], "seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 1.2, "size": [40, 90], "diff": 0.9, "xp": 40,
+		"desc": "바다의 귀한 손님, 붉은 참돔. 바다 친구들이 부러워할 거예요!"},
+	"shell_bond": {"where": ["fresh", "sea"], "seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 3, "size": [0, 0], "diff": 0.0, "xp": 1, "junk": true,
 		"name": "조개 투자 증서",
 		"desc": "해순이가 권한 '황금 조개 펀드' 증서. 왜 연못에서 나오는 거지... 휴지 조각이 됐어요."},
 }
-const FISH_ORDER := ["crucian", "minnow", "snail", "loach", "crayfish", "smelt", "carp", "catfish", "trout", "mandarin", "eel", "golden_carp", "shell_bond"]
+const FISH_ORDER := ["crucian", "minnow", "snail", "loach", "crayfish", "smelt", "carp", "catfish", "trout", "mandarin", "eel", "golden_carp",
+	"goby", "clam", "mullet", "crab", "flounder", "mackerel", "shad", "octopus", "red_seabream", "shell_bond"]
+const FISH_WHERE_NAMES := {"fresh": "개울·연못", "sea": "바닷가"}
 const FISH_TIME_NAMES := {"day": "낮", "night": "밤", "any": "언제나"}
 const FISH_WAIT := [1.4, 4.0]       # 찌를 던지고 물 때까지 기다리는 초 (아무렇게나 이 사이)
 const FISH_BITE_WINDOW := [1.1, 0.6]  # 찌가 잠긴 뒤 눌러야 하는 초 (쉬운 물고기, 어려운 물고기)
@@ -813,7 +841,7 @@ const FEATURE_TIPS := [
 	{"id": "fertilizer", "level": 2, "target": "", "text": "이제 상점에서 비료를 살 수 있네. 작물을 거둘수록 흙의 영양분이 줄어드니, 밭을 누르고 '비료 주기'를 해 보게."},
 	{"id": "build_coop", "level": 3, "target": "shop", "build": "coop", "text": "이제 상점에서 '닭장'을 지을 수 있다네. 닭을 키우면 달걀을 얻지."},
 	{"id": "coop", "level": 3, "target": "coop", "text": "닭장을 지었구먼! 닭장을 눌러 닭을 데려오고 모이를 주면 달걀을 낳지."},
-	{"id": "fishing", "level": 3, "target": "pond", "text": "해달이, 이거 받게. 내가 젊을 때 쓰던 낚싯대일세. 집 옆 연못을 누르면 낚시를 할 수 있다네. 찌가 쏙 잠기면 톡! 계절과 밤낮, 비에 따라 낚이는 물고기가 다르지."},
+	{"id": "fishing", "level": 3, "target": "pond", "text": "해달이, 이거 받게. 내가 젊을 때 쓰던 낚싯대일세. 연못이나 개울을 누르면 민물고기를, 서쪽 바닷가의 얕은 바다를 누르면 바다 물고기를 낚을 수 있다네. 찌가 쏙 잠기면 톡! 계절과 밤낮, 비에 따라 낚이는 물고기가 다르지."},
 	{"id": "expand", "level": 4, "target": "gate", "text": "동쪽 숲길이 열렸다네. 길 너머 새 땅을 치우면 밭을 더 넓게 쓸 수 있지."},
 	{"id": "build_barn", "level": 5, "target": "shop", "build": "barn", "text": "이제 상점에서 '축사'를 지을 수 있다네. 젖소를 키우면 우유를 얻지."},
 	{"id": "barn", "level": 5, "target": "barn", "text": "축사를 지었구먼! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
