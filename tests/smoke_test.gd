@@ -158,9 +158,23 @@ func _ready() -> void:
 	var mt: Vector2i = gs.building_tile("market")
 	for q in gs.building_cells(kt) + gs.building_cells(mt):
 		gs.tiles[q].ground = "grass"
-	gs.tiles[Vector2i(8, 4)].ground = "kitchen"
-	gs.tiles[Vector2i(9, 4)].ground = "market"
-	gs.tiles[Vector2i(8, 5)].obstacle = ""
+	# 둘레에 다른 건물이 없는 넓은 풀밭을 찾아요 (지도가 바뀌어도 같은 시험)
+	var old_spot := Vector2i(-1, -1)
+	for yy in range(2, 15):
+		for xx in range(2, 14):
+			var ok3 := true
+			for dy in range(-2, 5):
+				for dx in range(-2, 6):
+					var tq = gs.tiles.get(Vector2i(xx + dx, yy + dy))
+					if tq == null or tq.ground != "grass" or Vector2i(xx + dx, yy + dy) in gs.keep_clear_tiles():
+						ok3 = false
+			if ok3 and old_spot.x < 0:
+				old_spot = Vector2i(xx, yy)
+	for dy in range(-2, 5):
+		for dx in range(-2, 6):
+			gs.tiles[old_spot + Vector2i(dx, dy)].obstacle = ""
+	gs.tiles[old_spot].ground = "kitchen"
+	gs.tiles[old_spot + Vector2i(1, 0)].ground = "market"
 	gs._place_buildings()
 	var seen := {}
 	var overlap := false
@@ -169,7 +183,7 @@ func _ready() -> void:
 			if seen.has(q) or gs.tiles[q].ground != kind:
 				overlap = true
 			seen[q] = true
-	check(not overlap and gs.building_tile("kitchen") == Vector2i(8, 4), "옛 1칸 건물을 2x2로 넓히고, 겹치는 건물은 옆으로 옮김")
+	check(old_spot.x >= 0 and not overlap and gs.building_tile("kitchen") == old_spot, "옛 1칸 건물을 2x2로 넓히고, 겹치는 건물은 옆으로 옮김")
 	check(gs.move_building("kitchen", kt) and gs.building_tile("kitchen") == kt, "꾸미기로 2x2 건물 옮기기")
 	gs.move_building("market", mt)
 	gs.inventory["turnip"] = 4

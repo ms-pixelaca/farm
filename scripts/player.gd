@@ -42,7 +42,7 @@ func _ready() -> void:
 	# 카메라가 지도 밖으로 너무 나가지 않게
 	camera.limit_left = int(-GameState.MAP_H * Iso.HALF_W) - 40
 	camera.limit_right = int(GameState.MAP_W * Iso.HALF_W) + 40
-	camera.limit_top = -260
+	camera.limit_top = -560  # 집 지붕과 뒤편 폭포가 화면 위(날짜 줄)에 잘리지 않게 더 올라가요
 	camera.limit_bottom = int((GameState.MAP_W + GameState.MAP_H) * Iso.HALF_H) + 160
 	camera.reset_smoothing()
 

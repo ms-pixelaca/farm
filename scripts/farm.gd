@@ -582,7 +582,7 @@ func _draw() -> void:
 			# 2x2 건물은 맨 위 칸에서 한 번만, 한가운데 기준으로 앞뒤를 정해요
 			if p == GameState.building_tile(t.ground) and _on_screen(p + Vector2i(1, 1), view):
 				items.append([Iso.to_screen(GameState.building_center(t.ground)).y + 16.0, p])
-		elif (t.obstacle != "" or t.crop != "" or t.ground == "forest") and _on_screen(p, view):
+		elif (t.obstacle != "" or t.crop != "" or t.ground == "forest" or p == GameState.WATERFALL_TILE) and _on_screen(p, view):
 			items.append([Iso.tile_center(p).y, p])
 	for p in _outer_decor:
 		if _on_screen(p, view):
@@ -955,6 +955,55 @@ func _draw_water_face(p: Vector2i, kind: String, outer: bool) -> void:
 			draw_line(corners[0].lerp(corners[1], 0.05) + Vector2(0, 4 + wv * 4), corners[1].lerp(corners[0], 0.05) + Vector2(-6, 4 + wv * 4), Color(1, 1, 1, 0.85), 4.0, true)
 
 
+func _draw_waterfall(c: Vector2) -> void:
+	## 집 뒤 숲에서 떨어지는 작은 폭포 (코드 그림, 그림 파일 없음 [임시]): 이끼 낀 바위 절벽 + 흐르는 물줄기 + 물보라
+	draw_set_transform(c, 0.0, Vector2(1.5, 1.5))  # 숲 나무보다 높게 보이도록 크게
+	c = Vector2.ZERO
+	var winter := _season == "winter"
+	var moss := Color("#6fae4a") if _season != "autumn" else Color("#b09040")
+	if winter:
+		moss = Color("#e8f2f8")
+	# 뒤 절벽: 바위 덩어리를 겹쳐요 (뒤에서 앞으로)
+	var rocks := [[Vector2(-78, -96), 46.0], [Vector2(78, -96), 46.0], [Vector2(-46, -150), 50.0], [Vector2(46, -150), 50.0],
+			[Vector2(0, -186), 44.0], [Vector2(-92, -40), 36.0], [Vector2(92, -40), 36.0], [Vector2(-58, -58), 40.0], [Vector2(58, -58), 40.0]]
+	for r in rocks:
+		var rp: Vector2 = c + r[0]
+		var rr: float = r[1]
+		_ellipse(rp + Vector2(0, 6), rr * 1.05, rr * 0.8, Color("#5d5a66"))
+		_ellipse(rp, rr, rr * 0.78, Color("#8c8896"))
+		_ellipse(rp + Vector2(-rr * 0.25, -rr * 0.3), rr * 0.5, rr * 0.3, Color("#a9a5b2"))
+		_ellipse(rp + Vector2(0, -rr * 0.55), rr * 0.75, rr * 0.28, moss)
+	# 물줄기: 위가 좁고 아래가 넓어요. 하얀 줄이 아래로 흘러요
+	var top := c + Vector2(0, -196)
+	var bot := c + Vector2(0, -8)
+	var col := Color("#8fd8f6") if not winter else Color("#cfeefa")
+	draw_colored_polygon(PackedVector2Array([top + Vector2(-16, 0), top + Vector2(16, 0), bot + Vector2(30, 0), bot + Vector2(-30, 0)]), col)
+	draw_colored_polygon(PackedVector2Array([top + Vector2(-8, 0), top + Vector2(8, 0), bot + Vector2(14, 0), bot + Vector2(-14, 0)]), Color("#c4ecfb"))
+	for i in 6:
+		var f := fposmod(_time * 0.9 + i / 6.0, 1.0)
+		var y := lerpf(top.y, bot.y - 10, f)
+		var w := lerpf(12.0, 26.0, f)
+		var xo := sin(i * 2.3) * w * 0.5
+		draw_line(Vector2(c.x + xo, y), Vector2(c.x + xo, y + 22), Color(1, 1, 1, 0.75 * (1.0 - f * 0.4)), 3.0, true)
+	# 위 물마루와 아래 물보라
+	_ellipse(top + Vector2(0, 2), 22, 7, Color(1, 1, 1, 0.8))
+	for i in 7:
+		var a := i * 0.9 + _time * 2.2
+		var rad := 26.0 + 8.0 * sin(_time * 3.0 + i)
+		var pp := bot + Vector2(cos(a) * rad, sin(a) * rad * 0.35 + 2)
+		draw_circle(pp, 7.0 + 3.0 * sin(_time * 4.0 + i * 1.7), Color(1, 1, 1, 0.8))
+	_ellipse(bot + Vector2(0, -6), 40, 12, Color(1, 1, 1, 0.25 + 0.1 * sin(_time * 2.0)))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _ellipse(center: Vector2, rx: float, ry: float, color: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 20:
+		var a := TAU * i / 20.0
+		pts.append(center + Vector2(cos(a) * rx, sin(a) * ry))
+	draw_colored_polygon(pts, color)
+
+
 func _draw_grass(tex: Texture2D, p: Vector2i) -> void:
 	## 잔디는 계절마다 색이 달라요. 겨울에는 눈이 덮여요
 	match _season:
@@ -1015,6 +1064,9 @@ func _draw_tile_object(p: Vector2i) -> void:
 
 
 func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
+	if p == GameState.WATERFALL_TILE and t.ground == "water":
+		_draw_waterfall(c)
+		return
 	if t.ground == "forest":
 		# 테두리 숲: 침엽수, 둥근 나무, 덤불을 섞어서
 		var k := (p.x * 5 + p.y * 3) % 7

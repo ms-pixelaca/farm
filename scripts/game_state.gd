@@ -35,6 +35,11 @@ const BEACH_ROWS := [17, 18, 19]
 const SEA_ROW := 20         # 얕은 바다: 낚시할 수 있어요
 const STREAM_X := 1         # 연못에서 바다로 흐르는 개울 (서쪽 끝 한 줄)
 const STREAM_FROM := 10
+# 집 뒤 계곡 (2026-12-02 사용자: 연못이 덩그러니 있어 이상하니 집 뒤편으로 쭉 이어서 계곡/폭포).
+# 개울이 연못에서 집 옆(서쪽)을 따라 뒤편 숲까지 올라가고, 숲 테두리에서 폭포가 떨어져요
+const BACK_STREAM_FROM := 1   # 연못 위쪽 개울: STREAM_X 줄의 1~9 칸
+const BACK_ROW := 1            # 집 바로 뒤 줄: 개울이 동쪽으로 꺾어 폭포까지 (집에 가려지지 않게)
+const WATERFALL_TILE := Vector2i(6, 0)
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
 const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
@@ -3101,7 +3106,7 @@ func new_game() -> void:
 				ground = "soil"
 			elif (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10):
 				ground = "grass"  # 예전엔 집 문에서 밭까지 길. 이제 새 게임은 길 없이 시작 (사용자 요청 2026-11-30). 장애물 없는 풀밭
-			elif p in POND_TILES or (x == STREAM_X and y >= STREAM_FROM):
+			elif p in POND_TILES or (x == STREAM_X and y >= BACK_STREAM_FROM) or (y == BACK_ROW and x <= WATERFALL_TILE.x):
 				ground = "water"
 			var obstacle := ""
 			var was_path := (y == 3 and x >= 5 and x <= 6) or (x == 6 and y >= 3 and y <= 10)
@@ -3178,7 +3183,10 @@ func _shape_waterside() -> void:
 			elif y == LAND_H - 1 and t.ground == "forest":
 				t.ground = coast_ground(p)  # 예전 아래쪽 숲 테두리 -> 모래사장
 	var wet: Array = POND_TILES.duplicate()
-	for y in range(STREAM_FROM, LAND_H - 1):
+	wet.append(WATERFALL_TILE)
+	for x in range(STREAM_X, WATERFALL_TILE.x + 1):
+		wet.append(Vector2i(x, BACK_ROW))
+	for y in range(BACK_STREAM_FROM, LAND_H - 1):
 		wet.append(Vector2i(STREAM_X, y))
 	for p in wet:
 		var t = tiles.get(p)
