@@ -960,7 +960,7 @@ func _draw_waterfall(c: Vector2) -> void:
 	if _tex.has("waterfall"):
 		# 그림(640x640, 2배): 바닥 가운데(물이 떨어지는 곳)를 칸 중심에. 물보라만 코드로 움직여요
 		var wt: Texture2D = _tex.waterfall
-		var wsz := wt.get_size() * 0.5
+		var wsz := wt.get_size() * 0.8  # 숲 나무보다 크게
 		draw_texture_rect(wt, Rect2(c - Vector2(wsz.x * 0.5, wsz.y - 20), wsz), false, _season_tint("pine") if _season == "winter" else Color.WHITE)
 		for i in 7:
 			var fa := i * 0.9 + _time * 2.2
@@ -1627,8 +1627,9 @@ func _draw_player_swim() -> void:
 		var frames := int(st.get_width() / 320)
 		var fr := int(_time * 4.0) % maxi(1, frames)
 		draw_set_transform(pos + Vector2(0, bob), 0.0, Vector2(side, 1))
-		draw_texture_rect_region(st, Rect2(Vector2(-80, -110), Vector2(160, 160)), Rect2(fr * 320, 0, 320, 320))
+		draw_texture_rect_region(st, Rect2(Vector2(-80, -112), Vector2(160, 160)), Rect2(fr * 320, 0, 320, 320))
 		draw_set_transform(Vector2.ZERO)
+		_ellipse(pos + Vector2(0, 30 + bob * 0.5), 66, 13, Color(wcol, 0.6))  # 몸 아래쪽이 물에 살짝 잠겨요
 	else:
 		# 서 있는 그림을 옆으로 눕혀요: 머리는 가는 쪽, 배는 하늘로
 		var tex: Texture2D = _tex.otter_idle_front
