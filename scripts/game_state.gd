@@ -36,11 +36,12 @@ const SEA_ROW := 20         # 얕은 바다: 낚시할 수 있어요
 const STREAM_X := 1         # 연못에서 바다로 흐르는 개울 (서쪽 끝 한 줄)
 const STREAM_FROM := 10
 # 집 뒤 계곡 (2026-12-02 사용자): 연못(2x2 웅덩이)은 없애고, 뒤편 숲의 폭포에서 바다까지 개울이 일자로 쭉 흘러요
-const BACK_STREAM_FROM := 1   # 개울: STREAM_X 줄의 1칸부터 바다까지
-const WATERFALL_TILE := Vector2i(1, 0)
+const BACK_STREAM_FROM := 4   # 개울: STREAM_X 줄의 4칸부터 바다까지 (폭포 바로 앞에서 시작)
+const WATERFALL_TILE := Vector2i(0, 4)  # 개울 왼쪽 위 숲 (사용자가 동그라미로 고른 자리). 물이 개울 첫 칸으로 떨어져요
 # 예전에 물이던 칸 (옛 저장에서 풀밭/숲으로 되돌려요): 2x2 연못, 잠깐 있던 집 뒤 꺾인 개울과 폭포 자리
 const OLD_WET_TILES := [Vector2i(2, 9), Vector2i(3, 9), Vector2i(2, 10), Vector2i(3, 10),
-		Vector2i(2, 1), Vector2i(3, 1), Vector2i(4, 1), Vector2i(5, 1), Vector2i(6, 1), Vector2i(6, 0)]
+		Vector2i(2, 1), Vector2i(3, 1), Vector2i(4, 1), Vector2i(5, 1), Vector2i(6, 1), Vector2i(6, 0),
+		Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(1, 3)]
 const HOUSE_RECT := Rect2i(2, 2, 3, 3)
 const FIELD_RECT := Rect2i(7, 7, 3, 2)  # 처음 주는 밭 6칸
 const PLAYER_START := Vector2i(5, 5)
@@ -3183,7 +3184,7 @@ func _shape_waterside() -> void:
 		var t0 = tiles.get(p)
 		if t0 != null and t0.ground == "water":
 			t0.ground = "forest" if p.y == 0 else "grass"
-	var wet: Array = [WATERFALL_TILE]
+	var wet: Array = []
 	for y in range(BACK_STREAM_FROM, LAND_H - 1):
 		wet.append(Vector2i(STREAM_X, y))
 	for p in wet:

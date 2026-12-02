@@ -1169,7 +1169,7 @@ func _ready() -> void:
 	# ----- 서쪽 바닷가 (2026-12-02) -----
 	check(gs.tiles[Vector2i(6, gs.SEA_ROW)].ground == "sea" and gs.tiles[Vector2i(6, 18)].ground == "sand" and gs.tiles[Vector2i(6, gs.SEA_ROW + 1)].ground == "deep_sea", "모래사장, 얕은 바다, 깊은 바다")
 	check(not gs.is_blocked(Vector2i(6, 18)) and gs.is_blocked(Vector2i(6, gs.SEA_ROW)), "모래사장은 걸을 수 있고 바다는 못 들어감")
-	check(gs.tiles[Vector2i(gs.STREAM_X, 14)].ground == "water" and gs.tiles[Vector2i(3, 10)].ground == "grass" and gs.tiles[gs.WATERFALL_TILE].ground == "water" and gs.tiles[Vector2i(gs.STREAM_X, 1)].ground == "water", "웅덩이 없이 폭포에서 바다까지 일자 개울")
+	check(gs.tiles[Vector2i(gs.STREAM_X, 14)].ground == "water" and gs.tiles[Vector2i(3, 10)].ground == "grass" and gs.tiles[Vector2i(gs.STREAM_X, gs.BACK_STREAM_FROM)].ground == "water", "웅덩이 없이 폭포에서 바다까지 일자 개울")
 	gs.total_seconds = 100.0
 	gs.test_weather = "sunny"
 	gs.act_on_tile(Vector2i(6, gs.SEA_ROW))

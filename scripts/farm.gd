@@ -582,7 +582,10 @@ func _draw() -> void:
 			# 2x2 건물은 맨 위 칸에서 한 번만, 한가운데 기준으로 앞뒤를 정해요
 			if p == GameState.building_tile(t.ground) and _on_screen(p + Vector2i(1, 1), view):
 				items.append([Iso.to_screen(GameState.building_center(t.ground)).y + 16.0, p])
-		elif (t.obstacle != "" or t.crop != "" or t.ground == "forest" or p == GameState.WATERFALL_TILE) and _on_screen(p, view):
+		elif p == GameState.WATERFALL_TILE:
+			if _on_screen(p, view):
+				items.append([Iso.tile_center(p).y + 20.0, p])  # 폭포는 바로 앞 개울 칸 기준
+		elif (t.obstacle != "" or t.crop != "" or t.ground == "forest") and _on_screen(p, view):
 			items.append([Iso.tile_center(p).y, p])
 	for p in _outer_decor:
 		if _on_screen(p, view):
@@ -960,8 +963,11 @@ func _draw_waterfall(c: Vector2) -> void:
 	if _tex.has("waterfall"):
 		# 그림(640x640, 2배): 바닥 가운데(물이 떨어지는 곳)를 칸 중심에. 물보라만 코드로 움직여요
 		var wt: Texture2D = _tex.waterfall
-		var wsz := wt.get_size() * 0.8  # 숲 나무보다 크게
-		draw_texture_rect(wt, Rect2(c - Vector2(wsz.x * 0.5, wsz.y - 20), wsz), false, _season_tint("pine") if _season == "winter" else Color.WHITE)
+		var wsz := wt.get_size() * 0.62
+		# 개울(오른쪽 아래로 흘러요)을 바라보게 살짝 비스듬히: 오른쪽이 위로 올라가요
+		draw_set_transform_matrix(Transform2D(Vector2(1, -0.42), Vector2(0, 1), c))
+		draw_texture_rect(wt, Rect2(Vector2(-wsz.x * 0.5, -(wsz.y - 16)), wsz), false, _season_tint("pine") if _season == "winter" else Color.WHITE)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 		for i in 7:
 			var fa := i * 0.9 + _time * 2.2
 			var frad := 30.0 + 10.0 * sin(_time * 3.0 + i)
@@ -1074,8 +1080,8 @@ func _draw_tile_object(p: Vector2i) -> void:
 
 
 func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
-	if p == GameState.WATERFALL_TILE and t.ground == "water":
-		_draw_waterfall(c)
+	if p == GameState.WATERFALL_TILE:
+		_draw_waterfall(c + Vector2(32, 16))  # 숲 칸과 개울 칸 사이 변 가운데로 물이 떨어져요
 		return
 	if t.ground == "forest":
 		# 테두리 숲: 침엽수, 둥근 나무, 덤불을 섞어서

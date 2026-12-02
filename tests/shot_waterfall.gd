@@ -25,7 +25,7 @@ func _ready() -> void:
 	var player = main.get_node("Player")
 	await _wait(6.0)  # "도감에 새로 등록" 알림이 사라질 때까지
 	gs.total_seconds -= fposmod(gs.total_seconds, 720.0) - 200.0  # 한낮으로
-	for spot in [Vector2i(5, 3), Vector2i(4, 7)]:
+	for spot in [Vector2i(3, 6), Vector2i(4, 9)]:
 		player.grid_pos = spot
 		player.position = Iso.tile_center(spot)
 		player.camera.reset_smoothing()
