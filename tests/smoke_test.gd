@@ -703,6 +703,9 @@ func _ready() -> void:
 	var sp2: Vector2i = gs.building_spot("coop#2")
 	check(sp2.x >= 0 and gs.place_building(sp2, true) and gs.building_count("coop") == 2 and gs.animal_max("chicken") == cmax + 4, "닭장 2개면 닭 4마리 더")
 	check(gs.is_blocked(sp2) and GameData.bname("coop#2") == "닭장 2", "둘째 닭장도 길을 막고 이름은 닭장 2")
+	check(gs.animals_in("coop#2").is_empty(), "새 닭장은 처음엔 비어 있음")
+	gs.opened_building = "coop#2"
+	var c2_before: int = gs.animals_in("coop#2").size()
 	gs.build_by_shop = false
 	while gs.animal_space("chicken") > 0:
 		gs.buy_animal("chicken")
@@ -714,6 +717,15 @@ func _ready() -> void:
 	gs.save_game()
 	gs.load_game()
 	check(not gs.animal_by_id(int(outside.id)).out and gs.building_count("coop") == 2 and gs.has_building("coop#2"), "밖/안과 둘째 닭장이 저장됨")
+	# 건물마다 사는 동물이 따로 (2026-12-02)
+	var hens_all: int = gs.animals_of("chicken").size()
+	check(gs.animals_in("coop").size() <= 4 and gs.animals_in("coop#2").size() <= 4 and gs.animals_in("coop").size() + gs.animals_in("coop#2").size() == hens_all, "닭은 닭장 1, 2에 나뉘어 살고 저장돼요")
+	check(c2_before == 0 and gs.animals_in("coop#2").size() > 0, "닭장 2를 열고 산 닭은 닭장 2로")
+	var mover: Dictionary = gs.animals_in("coop")[0]
+	check(not gs.move_animal(int(mover.id), "coop#2"), "꽉 찬 닭장으로는 못 옮김")
+	gs.release_animal(int(gs.animals_in("coop#2")[0].id))
+	check(gs.move_animal(int(mover.id), "coop#2") and str(gs.animal_by_id(int(mover.id)).bld) == "coop#2", "다른 닭장으로 옮기기")
+	check(not gs.move_animal(int(mover.id), "barn"), "축사로는 못 옮김")
 
 	# 쟁기 소 품종
 	gs.ox_owned = true

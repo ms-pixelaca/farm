@@ -59,6 +59,7 @@ var level := 1
 var inventory := {}        # 예: {"turnip": 3, "field": 1, "fertilizer": 2}
 var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
+var opened_building := ""     # 마지막으로 누른 건물 id (저장 안 함)
 var test_weather := ""        # 자동 점검에서만: 날씨를 고정해요
 var grades := {}             # 작물 등급별 개수: {작물: [하, 중, 상]}. grade_counts() 로 읽어요
 var last_harvest_grade := 1
@@ -558,6 +559,7 @@ func act_on_tile(p: Vector2i) -> void:
 			open_place.emit("kitchen")
 		return
 	if GameData.bkind(t.ground) in ["market", "coop", "barn", "lab"]:
+		opened_building = t.ground  # "barn#2" 처럼 몇 번째 건물인지 (닭장/축사 창에서 그 건물 동물을 먼저 보여 줘요)
 		open_place.emit(GameData.bkind(t.ground))
 		return
 	if t.ground in ["water", "sea"]:
@@ -2507,6 +2509,77 @@ func next_building_id(base: String) -> String:
 	return "%s#%d" % [base, n]
 
 
+# ---------------- 건물마다 따로 사는 동물 (2026-12-02 사용자) ----------------
+# 동물마다 사는 건물(bld: "barn", "barn#2" ...)이 있어요. 새로 지은 건물은 비어 있고, 동물 창에서 옮길 수 있어요
+
+func home_buildings(home: String) -> Array:
+	## 이 종류 건물 id 목록 (지은 순서: "coop", "coop#2", ...)
+	var ids: Array = []
+	for k in _bpos:
+		if GameData.bkind(k) == home:
+			ids.append(k)
+	ids.sort_custom(func(a, b): return (int(a.get_slice("#", 1)) if a.contains("#") else 1) < (int(b.get_slice("#", 1)) if b.contains("#") else 1))
+	return ids
+
+
+func building_number(bld: String) -> int:
+	return int(bld.get_slice("#", 1)) if bld.contains("#") else 1
+
+
+func building_cap(home: String) -> int:
+	## 건물 하나에 들어가는 동물 수
+	for kind in GameData.ANIMALS:
+		if GameData.ANIMALS[kind].home == home:
+			return int(GameData.ANIMALS[kind].max) + upgrade_bonus(home)
+	return 0
+
+
+func animals_in(bld: String) -> Array:
+	return animals.filter(func(a): return str(a.get("bld", "")) == bld)
+
+
+func free_building(home: String, prefer := "") -> String:
+	## 자리가 남은 건물 (prefer 가 비어 있으면 그걸 먼저). 없으면 ""
+	if prefer != "" and GameData.bkind(prefer) == home and _bpos.has(prefer) and animals_in(prefer).size() < building_cap(home):
+		return prefer
+	for b in home_buildings(home):
+		if animals_in(b).size() < building_cap(home):
+			return b
+	return ""
+
+
+func _assign_buildings() -> void:
+	## 사는 건물이 없거나 없어진 동물은 자리가 남은 건물에 (옛 저장은 앞 건물부터 채워요)
+	for a in animals:
+		var home: String = GameData.ANIMALS[a.kind].home
+		var b := str(a.get("bld", ""))
+		if b != "" and _bpos.has(b) and GameData.bkind(b) == home:
+			continue
+		a.bld = ""
+		var f := free_building(home)
+		if f == "":
+			var all := home_buildings(home)
+			f = all[0] if not all.is_empty() else ""
+		a.bld = f
+
+
+func move_animal(id: int, to: String) -> bool:
+	## 같은 종류의 다른 건물로 옮겨요
+	var a := animal_by_id(id)
+	if a.is_empty() or not _bpos.has(to) or GameData.bkind(to) != GameData.ANIMALS[a.kind].home or str(a.get("bld", "")) == to:
+		return false
+	var home: String = GameData.ANIMALS[a.kind].home
+	if animals_in(to).size() >= building_cap(home):
+		Sfx.play("nope")
+		message.emit("%s %d 에는 자리가 없어요" % [GameData.BUILDING_NAMES[home], building_number(to)])
+		return false
+	a.bld = to
+	Sfx.play("click")
+	message.emit("%s 를 %s %d 로 옮겼어요" % [a.name, GameData.BUILDING_NAMES[home], building_number(to)])
+	save_game()
+	return true
+
+
 # ---------------- 밖에 내보내기 (방사) ----------------
 # 닭장은 4마리, 축사는 2마리까지만 밖에 나와 돌아다녀요. 나머지는 집 안에 있어요 (생산은 똑같이 해요)
 
@@ -3532,7 +3605,7 @@ func new_animal(kind: String, parents: Array = [], breed := "basic") -> Dictiona
 		"gender": "f" if randf() < 0.5 else "m",
 		"personality": GameData.PERSONALITY_ORDER[randi() % GameData.PERSONALITY_ORDER.size()],
 		"breed": breed, "genes": genes, "parents": parents, "gen": 0,
-		"state": "hungry", "left": 0.0, "rest": 0.0, "out": false, "kept_in": false,
+		"state": "hungry", "left": 0.0, "rest": 0.0, "out": false, "kept_in": false, "bld": "",
 	}
 	next_animal_id += 1
 	return a
@@ -3587,6 +3660,7 @@ func _load_animal(d: Dictionary) -> Dictionary:
 	a.rest = float(d.get("rest", 0.0))
 	a.out = bool(d.get("out", false))
 	a.kept_in = bool(d.get("kept_in", false))
+	a.bld = str(d.get("bld", ""))  # 사는 건물 (없으면 불러온 뒤 _assign_buildings 가 정해요)
 	return a
 
 
@@ -3659,6 +3733,7 @@ func buy_animal(kind: String, breed := "basic") -> bool:
 	var have := animals_of(kind)
 	if not have.is_empty() and have.all(func(x): return x.gender == have[0].gender):
 		a.gender = "m" if have[0].gender == "f" else "f"
+	a.bld = free_building(info.home, opened_building)  # 지금 연 건물에 자리가 있으면 거기로
 	animals.append(a)
 	_fill_roamers()
 	message.emit("%s(%s, %s, %s)를 데려왔어요! 먹이를 주면 %s 을(를) 줘요" % [a.name, breed_name(a), gender_name(a),
@@ -3803,6 +3878,10 @@ func _hatch(b: Dictionary) -> void:
 	baby.gen = gen + 1
 	baby.state = "baby"
 	baby.left = float(bd.grow)
+	var mom_bld := str(mom.get("bld", "")) if not mom.is_empty() else ""
+	baby.bld = free_building(GameData.ANIMALS[kind].home, mom_bld)
+	if baby.bld == "":
+		baby.bld = mom_bld
 	animals.append(baby)
 	_fill_roamers()
 	for p in parents:
@@ -3820,11 +3899,11 @@ func _hatch(b: Dictionary) -> void:
 	animal_born.emit(int(baby.id))
 
 
-func feed_animals(home: String) -> int:
-	## 이 건물의 배고픈 동물에게 먹이를 줘요. 먹인 수를 돌려줘요
+func feed_animals(home: String, bld := "") -> int:
+	## 이 건물의 배고픈 동물에게 먹이를 줘요 (bld 를 주면 그 건물 동물만). 먹인 수를 돌려줘요
 	var n := 0
 	for a in animals:
-		if GameData.ANIMALS[a.kind].home != home or a.state != "hungry":
+		if GameData.ANIMALS[a.kind].home != home or a.state != "hungry" or (bld != "" and str(a.get("bld", "")) != bld):
 			continue
 		if not _feed_one(a):
 			break
@@ -3834,7 +3913,7 @@ func feed_animals(home: String) -> int:
 		Sfx.play("chicken" if home == "coop" else "cow")
 		tile_event.emit(building_tile(home), "plant", "냠냠")
 		message.emit("%d마리에게 먹이를 줬어요" % n)
-	elif not animals.any(func(a): return GameData.ANIMALS[a.kind].home == home and a.state == "hungry"):
+	elif not animals.any(func(a): return GameData.ANIMALS[a.kind].home == home and a.state == "hungry" and (bld == "" or str(a.get("bld", "")) == bld)):
 		message.emit("배고픈 동물이 없어요")
 	return n
 
@@ -3901,13 +3980,13 @@ func collect_animal(id: int) -> int:
 	return got[0]
 
 
-func collect_animals(home: String) -> int:
-	## 다 된 달걀/우유를 거둬요
+func collect_animals(home: String, bld := "") -> int:
+	## 다 된 달걀/우유를 거둬요 (bld 를 주면 그 건물 동물만)
 	var n := 0
 	var xp_sum := 0
 	for a in animals:
 		var info: Dictionary = GameData.ANIMALS[a.kind]
-		if info.home != home or a.state != "ready":
+		if info.home != home or a.state != "ready" or (bld != "" and str(a.get("bld", "")) != bld):
 			continue
 		var got := _collect_one(a)
 		xp_sum += got[1]
@@ -4178,6 +4257,7 @@ func load_game() -> bool:
 		next_animal_id = maxi(next_animal_id, int(a.id) + 1)
 	_fill_roamers()  # 옛 저장: 집마다 앞에서부터 4마리(축사 2마리)가 밖에 나와요
 	_place_buildings()
+	_assign_buildings()
 	owl_met = bool(data.get("owl_met", research_done.size() > 1 or research_now.id != ""))
 	turtle_met = bool(data.get("turtle_met", false))
 	tours_seen = {}

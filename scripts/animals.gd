@@ -19,17 +19,21 @@ func _process(delta: float) -> void:
 		walkers.pop_back()
 	while walkers.size() < list.size():
 		var kind: String = list[walkers.size()].kind
-		var home := _home(kind)
-		walkers.append({"kind": kind, "trait": {}, "grid": home, "goal": home, "rest": _rng.randf_range(0.5, 3.0), "flip": false, "walking": false})
+		var bld0: String = str(list[walkers.size()].get("bld", ""))
+		var home := _home(kind, bld0)
+		walkers.append({"kind": kind, "bld": bld0, "trait": {}, "grid": home, "goal": home, "rest": _rng.randf_range(0.5, 3.0), "flip": false, "walking": false})
 	for i in walkers.size():
 		var w: Dictionary = walkers[i]
 		w.kind = list[i].kind
+		w.bld = str(list[i].get("bld", ""))
 		w.trait = GameState.animal_trait(list[i])
 		_step(w, delta)
 
 
-func _home(kind: String) -> Vector2:
-	var b: Vector2i = GameState.building_tile(GameState.GameData.ANIMALS[kind].home)
+func _home(kind: String, bld := "") -> Vector2:
+	## 사는 건물(닭장 2 등) 바로 앞. 건물이 없으면 첫 건물
+	var id: String = bld if bld != "" and GameState.has_building(bld) else GameState.GameData.ANIMALS[kind].home
+	var b: Vector2i = GameState.building_tile(id)
 	return Vector2(b) + Vector2(1.0, 2.5)  # 2x2 건물 바로 앞
 
 
@@ -39,7 +43,7 @@ func _speed(w: Dictionary) -> float:
 
 func _step(w: Dictionary, delta: float) -> void:
 	w.walking = false
-	var home := _home(w.kind)
+	var home := _home(w.kind, str(w.get("bld", "")))
 	if w.grid.distance_to(home) > 6.0 or not _can_walk(Iso.tile_of(w.grid)):
 		w.grid = _free_spot(home)  # 건물을 옮기면 따라가요. 밭 위에 서 있으면 풀밭으로
 		w.goal = w.grid

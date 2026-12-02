@@ -134,6 +134,7 @@ var _home_layer: Control     # 닭장/축사 창
 var _home_box: VBoxContainer
 var _home_title: Label
 var _home_kind := ""
+var _home_bld := ""   # 지금 열린 닭장/축사 id ("coop#2" 등)
 var _home_refresh := 0.0
 var _animal_layer: Control   # 동물 하나 창 (이름, 성별, 성격)
 var _an := {}                # 동물 창 글자, 버튼들
@@ -4791,9 +4792,15 @@ func _build_home_window(root: Control) -> void:
 	sc.add_child(_home_box)
 
 
-func _open_home(kind: String) -> void:
+func _open_home(kind: String, bld := "") -> void:
 	_home_kind = kind
-	_home_title.text = GameData.BUILDING_NAMES[kind]
+	if bld == "" or GameData.bkind(bld) != kind:
+		bld = GameState.opened_building
+	var all: Array = GameState.home_buildings(kind)
+	if not all.has(bld):
+		bld = all[0] if not all.is_empty() else ""
+	_home_bld = bld
+	_home_title.text = GameData.BUILDING_NAMES[kind] + ((" %d" % GameState.building_number(bld)) if all.size() > 1 else "")
 	_fill_home()
 	_home_layer.visible = true
 
@@ -4811,7 +4818,7 @@ func _fill_home() -> void:
 		var info: Dictionary = GameData.ANIMALS[kind]
 		if info.home != home:
 			continue
-		var list: Array = GameState.animals_of(kind)
+		var list: Array = GameState.animals_in(_home_bld).filter(func(x): return x.kind == kind)
 		var h := 0
 		var r := 0
 		var soon := 1e9
@@ -4827,10 +4834,18 @@ func _fill_home() -> void:
 		for a in list:
 			if a.state == "hungry":
 				feed_cost += GameState.animal_feed_cost(a)
-		var line := _label("%s %d/%d마리 (건물 %d개) · 밖 %d/%d · 배고파요 %d · 다 됐어요 %d%s" % [info.name, list.size(), GameState.animal_max(kind), GameState.building_count(home),
+		var cap: int = GameState.building_cap(home)
+		var line := _label("%s %d/%d마리 · 밖 %d/%d · 배고파요 %d · 다 됐어요 %d%s" % [info.name, list.size(), cap,
 				GameState.roaming_count(home), GameData.ROAM_MAX[home], h, r,
 				(" · 다음 %s %d분 뒤" % [GameData.PRODUCTS[info.product].name, int(ceil(soon / 60.0))]) if soon < 1e8 else ""])
 		_home_box.add_child(line)
+		# 건물마다 사는 동물이 따로예요 (사용자 2026-12-02). 새 건물은 비어 있고, 동물 창에서 옮길 수 있어요
+		if GameState.building_count(home) > 1:
+			var all_n: int = GameState.animals_of(kind).size()
+			var tip := _label("%s 모두 합쳐 %d/%d마리 · 동물을 눌러 '다른 %s로 옮기기'를 할 수 있어요" % [GameData.BUILDING_NAMES[home], all_n, GameState.animal_max(kind), GameData.BUILDING_NAMES[home]])
+			tip.add_theme_font_size_override("font_size", 17)
+			tip.add_theme_color_override("font_color", Color(0.45, 0.33, 0.25))
+			_home_box.add_child(tip)
 		# 한 마리씩: 누르면 그 동물 창 (이름 바꾸기, 성격, 성별)
 		var grid := GridContainer.new()
 		grid.columns = 2
@@ -4839,8 +4854,13 @@ func _fill_home() -> void:
 		_home_box.add_child(grid)
 		for a in list:
 			grid.add_child(_animal_row(a))
-		if list.size() > GameState.animal_max(kind):
-			var over := _label("자리보다 %d마리 많아요. 상점에서 %s을(를) 하나 더 짓기 전엔 더 들일 수 없어요" % [list.size() - GameState.animal_max(kind), GameData.BUILDING_NAMES[home]])
+		if list.is_empty():
+			var empty := _label("아직 비어 있어요. 아래에서 %s을(를) 데려오거나 다른 %s에서 옮겨 와요" % [info.name, GameData.BUILDING_NAMES[home]])
+			empty.add_theme_font_size_override("font_size", 17)
+			empty.modulate.a = 0.75
+			_home_box.add_child(empty)
+		if GameState.animals_of(kind).size() > GameState.animal_max(kind):
+			var over := _label("자리보다 %d마리 많아요. 상점에서 %s을(를) 하나 더 짓기 전엔 더 들일 수 없어요" % [GameState.animals_of(kind).size() - GameState.animal_max(kind), GameData.BUILDING_NAMES[home]])
 			over.add_theme_color_override("font_color", Color("#c0602a"))
 			over.add_theme_font_size_override("font_size", 18)
 			_home_box.add_child(over)
@@ -4878,6 +4898,7 @@ func _fill_home() -> void:
 			buy.custom_minimum_size.x = 240
 			buy.modulate.a = 1.0 if GameState.can_buy_animal(kind, br) == "" else 0.5
 			buy.pressed.connect(func():
+				GameState.opened_building = _home_bld  # 이 건물에 들어와요 (자리 없으면 다른 건물)
 				GameState.buy_animal(kind, br)
 				_fill_home())
 			buys.add_child(buy)
@@ -4890,14 +4911,14 @@ func _fill_home() -> void:
 	feed.custom_minimum_size.x = 260
 	feed.modulate.a = 1.0 if hungry > 0 else 0.5
 	feed.pressed.connect(func():
-		GameState.feed_animals(home)
+		GameState.feed_animals(home, _home_bld)
 		_fill_home())
 	row.add_child(feed)
 	var collect_btn := _shop_button(("달걀 줍기 (%d)" if home == "coop" else "우유 짜기 (%d)") % n_ready)
 	collect_btn.custom_minimum_size.x = 200
 	collect_btn.modulate.a = 1.0 if n_ready > 0 else 0.5
 	collect_btn.pressed.connect(func():
-		GameState.collect_animals(home)
+		GameState.collect_animals(home, _home_bld)
 		_fill_home())
 	row.add_child(collect_btn)
 
@@ -5071,7 +5092,8 @@ func _build_animal_window(root: Control) -> void:
 		_an.edit.release_focus()
 		_an.edit_row.visible = false
 		_an.buttons.visible = true
-		_an.buttons2.visible = true)
+		_an.buttons2.visible = true
+		_an.buttons3.visible = true)
 	edit_row.add_child(cancel)
 	# 아래 버튼들
 	var row := HBoxContainer.new()
@@ -5086,6 +5108,7 @@ func _build_animal_window(root: Control) -> void:
 		_an.edit_row.visible = true
 		_an.buttons.visible = false
 		_an.buttons2.visible = false
+		_an.buttons3.visible = false
 		_an.edit.grab_focus()
 		_an.edit.select_all())
 	row.add_child(rename)
@@ -5135,8 +5158,27 @@ func _build_animal_window(root: Control) -> void:
 		var a := GameState.animal_by_id(_an_id)
 		_animal_layer.visible = false
 		if not a.is_empty():
-			_open_home(GameData.ANIMALS[a.kind].home))
+			_open_home(GameData.ANIMALS[a.kind].home, str(a.get("bld", ""))))
 	row.add_child(_an.home)
+	# 같은 종류 다른 건물로 옮기기 (건물이 2개 이상일 때만 보여요)
+	var row3 := HBoxContainer.new()
+	row3.add_theme_constant_override("separation", 10)
+	p[1].add_child(row3)
+	_an.buttons3 = row3
+	_an.move = _shop_button("다른 닭장으로 옮기기")
+	_an.move.custom_minimum_size.x = 300
+	_an.move.pressed.connect(func():
+		var a := GameState.animal_by_id(_an_id)
+		if a.is_empty():
+			return
+		var to := _next_building_for(a)
+		if to == "":
+			Sfx.play("nope")
+			GameState.message.emit("다른 %s에 빈자리가 없어요" % GameData.BUILDING_NAMES[GameData.ANIMALS[a.kind].home])
+			return
+		if GameState.move_animal(_an_id, to):
+			_update_animal())
+	row3.add_child(_an.move)
 
 
 func _open_animal(id: int) -> void:
@@ -5152,9 +5194,22 @@ func _open_animal(id: int) -> void:
 	_an.edit_row.visible = false
 	_an.buttons.visible = true
 	_an.buttons2.visible = true
+	_an.buttons3.visible = true
 	_an.home.text = GameData.BUILDING_NAMES[GameData.ANIMALS[a.kind].home] + " 보기"
 	_animal_layer.visible = true
 	_update_animal()
+
+
+func _next_building_for(a: Dictionary) -> String:
+	## 이 동물이 사는 건물 다음 순서에서 자리가 남은 같은 종류 건물 (없으면 "")
+	var home: String = GameData.ANIMALS[a.kind].home
+	var all: Array = GameState.home_buildings(home)
+	var cur := all.find(str(a.get("bld", "")))
+	for i in range(1, all.size() + 1):
+		var b: String = all[(cur + i) % all.size()]
+		if b != str(a.get("bld", "")) and GameState.animals_in(b).size() < GameState.building_cap(home):
+			return b
+	return ""
 
 
 func _confirm_rename() -> void:
@@ -5163,6 +5218,7 @@ func _confirm_rename() -> void:
 		_an.edit_row.visible = false
 		_an.buttons.visible = true
 		_an.buttons2.visible = true
+		_an.buttons3.visible = true
 		_update_animal()
 
 
@@ -5191,6 +5247,13 @@ func _update_animal() -> void:
 	_an.feed.modulate.a = 1.0 if a.state == "hungry" else 0.5
 	_an.collect.text = "달걀 줍기" if a.kind == "chicken" else "우유 짜기"
 	_an.collect.modulate.a = 1.0 if a.state == "ready" else 0.5
+	var home_b: String = GameData.ANIMALS[a.kind].home
+	_an.move.visible = GameState.building_count(home_b) > 1
+	if _an.move.visible:
+		var to := _next_building_for(a)
+		_an.move.text = ("%s %d 로 옮기기" % [GameData.BUILDING_NAMES[home_b], GameState.building_number(to)]) if to != "" else "다른 %s에 빈자리 없음" % GameData.BUILDING_NAMES[home_b]
+		_an.move.modulate.a = 1.0 if to != "" else 0.5
+		_an.home.text = "%s %d 보기" % [GameData.BUILDING_NAMES[home_b], GameState.building_number(str(a.get("bld", "")))]
 	var is_out: bool = a.get("out", true)
 	_an.roam.text = "집에 들이기" if is_out else "밖에 내보내기"
 	var home2: String = GameData.ANIMALS[a.kind].home
