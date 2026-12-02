@@ -44,7 +44,7 @@ func _ready() -> void:
 				var path := "res://assets/art/%s_%s%s.png" % [kind, br, pose]
 				if br != "basic" and ResourceLoader.exists(path):
 					_tex[kind + "_" + br + pose] = load(path)
-	for opt in ["tractor", "otter_cheer_front", "otter_swim"]:  # 아직 그림이 없으면 임시 그림으로 그려요
+	for opt in ["tractor", "otter_cheer_front", "otter_swim", "waterfall"]:  # 아직 그림이 없으면 임시 그림으로 그려요
 		if ResourceLoader.exists("res://assets/art/%s.png" % opt):
 			_tex[opt] = load("res://assets/art/%s.png" % opt)
 	for ob in GameData.OX_BREEDS:
@@ -957,6 +957,16 @@ func _draw_water_face(p: Vector2i, kind: String, outer: bool) -> void:
 
 func _draw_waterfall(c: Vector2) -> void:
 	## 집 뒤 숲에서 떨어지는 작은 폭포 (코드 그림, 그림 파일 없음 [임시]): 이끼 낀 바위 절벽 + 흐르는 물줄기 + 물보라
+	if _tex.has("waterfall"):
+		# 그림(640x640, 2배): 바닥 가운데(물이 떨어지는 곳)를 칸 중심에. 물보라만 코드로 움직여요
+		var wt: Texture2D = _tex.waterfall
+		var wsz := wt.get_size() * 0.5
+		draw_texture_rect(wt, Rect2(c - Vector2(wsz.x * 0.5, wsz.y - 20), wsz), false, _season_tint("pine") if _season == "winter" else Color.WHITE)
+		for i in 7:
+			var fa := i * 0.9 + _time * 2.2
+			var frad := 30.0 + 10.0 * sin(_time * 3.0 + i)
+			draw_circle(c + Vector2(cos(fa) * frad, sin(fa) * frad * 0.35 - 6), 8.0 + 3.0 * sin(_time * 4.0 + i * 1.7), Color(1, 1, 1, 0.75))
+		return
 	draw_set_transform(c, 0.0, Vector2(1.5, 1.5))  # 숲 나무보다 높게 보이도록 크게
 	c = Vector2.ZERO
 	var winter := _season == "winter"
