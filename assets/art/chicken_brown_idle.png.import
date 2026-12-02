@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/chicken_brown_idle.png-e9e4c0953ff32db4097a10
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.4
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
