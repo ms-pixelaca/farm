@@ -1,4 +1,4 @@
-"""낚시 임시 그림. 실행: python3 tools/make_art_fish.py (바다 물고기만). 민물고기까지: ... all
+"""낚시 임시 그림. 실행: python3 tools/make_art_fish.py (진짜 그림이 없는 숭어·도다리·문어만). 민물고기까지: ... all
 물고기 12종 + 꽝(조개 투자 증서) + 물고기 요리 4개를 256x256 카툰풍으로 그려요.
 진짜 그림이 오면 같은 이름(assets/art/item_<id>.png)으로 바꾸면 돼요. 프롬프트: codex-batch25-fishing.md
 """
@@ -18,7 +18,13 @@ def canvas():
     return im, ImageDraw.Draw(im)
 
 
+# 진짜 그림이 들어온 것 (25차 민물, 26차 바다). 인자 all 을 줘야만 덮어써요
+REAL = {"goby", "clam", "crab", "mackerel", "shad", "red_seabream", "grilled_mackerel", "crab_stew"}
+
+
 def save(im, name):
+    if name in REAL and __import__("sys").argv[1:] != ["all"]:
+        return
     im.resize((256, 256), Image.LANCZOS).save(OUT / f"item_{name}.png")
     print("item_" + name)
 
