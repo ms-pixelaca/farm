@@ -8,6 +8,7 @@ const GameData = preload("res://scripts/game_data.gd")
 const INK := Color(0.29, 0.18, 0.13)
 const PANEL_W := 720.0
 const PANEL_H := 280.0
+const GOT_H := 214.0          # 낚은 결과 창은 낮게 (빈 곳 없이)
 
 var hud                      # hud.gd (둥근 상자 모양 같은 걸 빌려 써요)
 var phase := "ready"         # ready, wait, bite, reel, got, miss
@@ -68,10 +69,11 @@ func setup(h) -> void:
 	_res_icon = TextureRect.new()
 	_res_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_res_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_res_icon.size = Vector2(130, 130)
-	_res_icon.position = Vector2(PANEL_W - 170, 70)
+	# 낚은 물고기 그림은 글 왼쪽, '처음 낚았어요' 줄 옆에 (사용자 2026-12-02: 오른쪽 아래에 떨어져 있어 빈 곳이 많았어요)
+	_res_icon.size = Vector2(118, 118)
+	_res_icon.position = Vector2(24, 60)
 	_res_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_res_icon.pivot_offset = Vector2(65, 65)
+	_res_icon.pivot_offset = Vector2(59, 59)
 	_panel.add_child(_res_icon)
 	_btn_cast = _button("던지기 (에너지 %d)" % GameData.FISH_COST, Color("#5fb04a"))
 	_btn_cast.pressed.connect(_cast)
@@ -228,11 +230,16 @@ func _process(delta: float) -> void:
 func _layout() -> void:
 	var vp: Vector2 = get_parent().size if get_parent() is Control else get_viewport_rect().size
 	var w := minf(PANEL_W, vp.x - 20.0)
+	var ph := _panel_h()
 	var k := minf(1.0, minf(w / PANEL_W, (vp.y * 0.62) / PANEL_H))
-	_panel.size = Vector2(PANEL_W, PANEL_H)
+	_panel.size = Vector2(PANEL_W, ph)
 	_panel.scale = Vector2(k, k)
 	var sh := Vector2(sin(t * 70.0) * 6.0 * (_shake / 0.3), 0.0) if _shake > 0.0 else Vector2.ZERO
-	_panel.position = Vector2((vp.x - PANEL_W * k) * 0.5, vp.y - PANEL_H * k - 10.0) + sh
+	_panel.position = Vector2((vp.x - PANEL_W * k) * 0.5, vp.y - ph * k - 10.0) + sh
+
+
+func _panel_h() -> float:
+	return GOT_H if phase == "got" else PANEL_H
 
 
 func _refresh() -> void:
@@ -246,9 +253,9 @@ func _refresh() -> void:
 	_btn_stop.visible = true
 	_btn_cast.text = ("던지기" if phase == "ready" else "또 던지기") + " (에너지 %d)" % GameData.FISH_COST
 	_btn_cast.size = Vector2(300, 58)
-	_btn_cast.position = Vector2(PANEL_W - 300 - 180 - 30, PANEL_H - 72)
+	_btn_cast.position = Vector2(PANEL_W - 300 - 180 - 30, _panel_h() - 72)
 	_btn_stop.size = Vector2(170, 58)
-	_btn_stop.position = Vector2(PANEL_W - 170 - 24, PANEL_H - 72)
+	_btn_stop.position = Vector2(PANEL_W - 170 - 24, _panel_h() - 72)
 	_title.add_theme_color_override("font_color", INK)
 	match phase:
 		"ready":
@@ -281,17 +288,19 @@ func _refresh() -> void:
 				_title.text = "%s 낚았다! %s" % [GameData.item_name(result.id), size_text]
 				var lines := []
 				if result.first:
-					lines.append("처음 낚았어요! 도감에 등록")
+					lines.append("처음 낚은 물고기예요! 도감에 새로 기록했어요")
 				elif result.record:
 					lines.append("최고 기록이에요!")
 				lines.append(str(f.desc))
-				lines.append("공판장 값 약 %d 코인 · 경험치 +%d" % [GameState.sell_price(result.id), int(f.xp)])
 				_hint.text = "\n".join(lines)
-				_hint.size.x = PANEL_W - 52 - 160
 		"miss":
 			_title.text = "놓쳤어요"
 			_hint.text = miss_text
-	if phase != "got":
+	if phase == "got":
+		_hint.position.x = 152
+		_hint.size.x = PANEL_W - 152 - 26
+	else:
+		_hint.position.x = 26
 		_hint.size.x = PANEL_W - 52
 
 
