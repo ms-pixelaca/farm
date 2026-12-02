@@ -1,4 +1,4 @@
-"""26차 그림(art_src/codex/batch26): 바다 물고기 6종(망둥어, 바지락, 꽃게, 고등어, 전어, 참돔)과 바다 요리 2개. 숭어·도다리·문어는 아직 임시 그림.
+"""26차 그림(art_src/codex/batch26): 바다 물고기 9종과 바다 요리 2개.
 실행: python3 tools/import_batch26.py
 """
 import ast
@@ -16,7 +16,7 @@ fit_square, otter_sheet = _ns["fit_square"], _ns["otter_sheet"]
 SRC = ROOT / "art_src" / "codex" / "batch26"
 OUT = ROOT / "assets" / "art"
 
-ITEMS = ["goby", "clam", "crab", "mackerel", "shad", "red_seabream", "grilled_mackerel", "crab_stew"]
+ITEMS = ["goby", "clam", "mullet", "crab", "flounder", "octopus", "mackerel", "shad", "red_seabream", "grilled_mackerel", "crab_stew"]
 
 for name in ITEMS:
     im = Image.open(SRC / f"item_{name}.png").convert("RGBA")
