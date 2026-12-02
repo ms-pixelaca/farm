@@ -585,6 +585,10 @@ func _draw() -> void:
 		elif p == GameState.WATERFALL_TILE:
 			if _on_screen(p, view):
 				items.append([Iso.tile_center(p).y + 20.0, p])  # 폭포는 바로 앞 개울 칸 기준
+		elif t.crop != "" and int(t.get("giant", 0)) > 0:
+			# 거대 작물: 네 칸 중 맨 위 칸에서 한 번만, 네 칸 한가운데 기준으로 앞뒤를 정해요
+			if int(t.giant) == 1 and _on_screen(p + Vector2i(1, 1), view):
+				items.append([(Iso.tile_center(p).y + Iso.tile_center(p + Vector2i(1, 1)).y) * 0.5 + 1.0, p])
 		elif (t.obstacle != "" or t.crop != "" or t.ground == "forest") and _on_screen(p, view):
 			items.append([Iso.tile_center(p).y, p])
 	for p in _outer_decor:
@@ -1122,6 +1126,9 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 			name = "weed_flower" if (p.x + p.y * 3) % 3 == 0 else "weed_small"
 		_draw_prop(name, c)
 		return
+	if int(t.get("giant", 0)) > 0:
+		_draw_giant(p, t)
+		return
 	var grow: float = GameData.CROPS[t.crop].grow_seconds
 	var progress: float = t.elapsed / grow
 	var stage := 0  # 0 씨앗, 1 새싹, 2 자라는 중, 3 다 자람
@@ -1164,6 +1171,34 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 			"dry":
 				# 조금 마름: 작고 흐린 물방울 (자세한 상태는 작물을 누르면 나와요)
 				draw_texture_rect(_tex.drop, Rect2(c + Vector2(-11, -58 + bob), Vector2(22, 26)), false, Color(1, 1, 1, 0.7))
+
+
+func _draw_giant(a: Vector2i, t: Dictionary) -> void:
+	## 거대 작물: 2x2 네 칸 한가운데에 다 자란 그림을 크게 (그림이 따로 없어서 크게 키워 그려요)
+	var c := (Iso.tile_center(a) + Iso.tile_center(a + Vector2i(1, 1))) * 0.5
+	draw_set_transform(c + Vector2(0, 8), 0.0, Vector2(1.0, 0.45))
+	draw_circle(Vector2.ZERO, 96.0, Color(0.22, 0.12, 0.05, 0.35))
+	draw_set_transform(Vector2.ZERO)
+	var k := 2.3
+	var sheet: Texture2D = _tex["crop_" + t.crop]
+	var squash := 1.0 + 0.025 * sin(_time * 2.2)
+	if sheet.get_height() > 200:
+		var fh := float(sheet.get_height())
+		draw_set_transform_matrix(Transform2D(0.0, Vector2(squash, 2.0 - squash), 0.0, c + Vector2(0, 20 * k)))
+		draw_texture_rect_region(sheet, Rect2(Vector2(-64 * k, -fh * 0.5 * k), Vector2(128 * k, fh * 0.5 * k)),
+				Rect2(3 * 256, 0, 256, fh))
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+	else:
+		draw_texture_rect_region(sheet, Rect2(c - Vector2(48, 80) * k + Vector2(0, 8), Vector2(96, 96) * k), Rect2(3 * 96, 0, 96, 96))
+	# 반짝반짝
+	for i in 5:
+		var ph := fmod(_time * 0.7 + i * 0.37, 1.0)
+		var sp := c + Vector2(cos(i * 2.4) * 90.0, -60.0 - sin(i * 1.7) * 70.0 - ph * 30.0)
+		draw_circle(sp, 5.0 * (1.0 - ph) + 1.0, Color(1, 0.95, 0.5, 0.9 * (1.0 - ph)))
+	var bob := sin(_time * 3.0 + a.x) * 4.0
+	var b := c + Vector2(-34, -260 + bob)
+	draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
+	draw_texture_rect(_tex["item_" + t.crop], Rect2(b + Vector2(6, 2), Vector2(56, 56)), false)
 
 
 func _draw_kitchen(c: Vector2) -> void:

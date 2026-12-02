@@ -853,6 +853,8 @@ func _update_bag() -> void:
 			for k in [2, 1, 0]:
 				if g[k] > 0:
 					lines.append("%s%d" % [GameData.GRADE_NAMES[k], g[k]])
+			if int(GameState.giants.get(id, 0)) > 0:
+				lines.push_front("거대%d" % int(GameState.giants[id]))
 			_bag_grades[id].text = " ".join(lines)
 		any = any or n > 0
 	_bag_empty.visible = not any
@@ -1621,7 +1623,8 @@ func _fest_sig() -> String:
 	var f := GameState.festival_info()
 	for id in f.get("items", {}):
 		inv.append(GameState.inventory.get(id, 0))
-	return "%s|%d|%d|%s" % [GameState.festival_id, GameState.festival_points, GameState.festival_claimed, str(inv)]
+	return "%s|%d|%d|%s|%d|%s|%s" % [GameState.festival_id, GameState.festival_points, GameState.festival_claimed, str(inv),
+			GameState.contest_best, str(GameState.giants), str(GameState.grades)]
 
 
 func _fill_festival() -> void:
@@ -1671,6 +1674,7 @@ func _fill_festival() -> void:
 				GameState.claim_festival()
 				_fill_festival())
 			v.add_child(b)
+	_fill_contest()
 	# ----- 낼 수 있는 물건 -----
 	_shop_section(_fest_box, "축제에 내기 (1개당 점수)")
 	var grid := GridContainer.new()
@@ -1688,6 +1692,51 @@ func _fill_festival() -> void:
 		var all := _shop_button("모두")
 		all.pressed.connect(func(): GameState.festival_give(item, 999))
 		row.line.add_child(all)
+
+
+func _fill_contest() -> void:
+	## 작물 품평회: 중 등급 동상, 상 등급 은상, 거대 작물 금상 (2026-12-02 농사 비중 높이기)
+	var best := GameState.contest_best
+	_shop_section(_fest_box, "작물 품평회" + ("  · 받은 상: %s" % GameData.CONTEST_RANKS[best - 1] if best > 0 else ""))
+	var how := _ink_label("작물 하나를 내면 등급으로 상을 받아요. 중 등급 동상, 상 등급 은상, 거대 작물은 금상! 더 높은 상을 받으면 그 상품도 받아요.", 17)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fest_box.add_child(how)
+	var prizes := []
+	for i in GameData.CONTEST_RANKS.size():
+		prizes.append("%s %s%s" % [GameData.CONTEST_RANKS[i], GameData.reward_text(GameData.CONTEST_PRIZES[i]), " ✓" if i < best else ""])
+	var pl := _ink_label(" · ".join(prizes), 16)
+	pl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pl.modulate.a = 0.8
+	_fest_box.add_child(pl)
+	if best >= GameData.CONTEST_RANKS.size():
+		_fest_box.add_child(_ink_label("이번 축제 금상을 받았어요! 다음 축제에서 또 만나요", 18))
+		return
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 6)
+	_fest_box.add_child(grid)
+	var shown := 0
+	for id in GameData.CROP_ORDER:
+		for giant in [true, false]:
+			var rank := GameState.contest_entry_rank(id, giant)
+			if rank <= best:
+				continue
+			var key := "contest_%s_%s" % [id, giant]
+			var row := _shop_row(grid, "item_" + id, key)
+			row.line.custom_minimum_size.x = 400
+			var what := "거대 %s" % GameData.CROPS[id].name if giant else "%s 등급 %s" % [GameData.GRADE_NAMES[rank], GameData.CROPS[id].name]
+			_shop_rows[key].text = "%s → %s" % [what, GameData.CONTEST_RANKS[rank - 1]]
+			row.button.text = "내기"
+			var cid: String = id
+			var g: bool = giant
+			row.button.pressed.connect(func(): GameState.contest_enter(cid, g))
+			shown += 1
+			break  # 한 작물은 가장 좋은 것 하나만
+	if shown == 0:
+		var none := _ink_label("낼 수 있는 작물이 없어요. 밭을 잘 돌봐 중 등급 이상을 거둬 보세요", 17)
+		none.modulate.a = 0.75
+		_fest_box.add_child(none)
 
 
 # ---------- 너구리 상인 ----------
@@ -5819,6 +5868,20 @@ func _seed_slot(id: String) -> Control:
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.position = Vector2(50, -2)
 		holder.add_child(badge)
+	var mt = GameState.get_tile(_menu_tile)
+	if not locked and mt != null and GameState.level >= GameData.ROTATION_LEVEL and str(mt.get("last", "")) == id:
+		# 지난번에 이 밭에서 거둔 작물: 또 심으면 연작 (2026-12-02 돌려짓기)
+		var mono := Label.new()
+		mono.text = "연작"
+		mono.add_theme_font_size_override("font_size", 14)
+		mono.add_theme_color_override("font_color", Color.WHITE)
+		var msb := _round_style(Color("#d0702a"), Color.WHITE, 2, 10)
+		msb.content_margin_left = 6
+		msb.content_margin_right = 6
+		mono.add_theme_stylebox_override("normal", msb)
+		mono.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mono.position = Vector2(0, -2)
+		holder.add_child(mono)
 	var nm: String = "Lv.%d 해금" % c.unlock_level if locked else c.name
 	var name_l := _ink_label(nm, 18 if nm.length() <= 5 else 15)
 	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -5987,6 +6050,12 @@ func _build_status_panel(t: Dictionary) -> void:
 	_status.water.gauge.set_meta("hi", wt[1] / 100.0)
 	_status.food.gauge.set_meta("lo", GameData.NUTRIENT_GOOD / 100.0)
 	_status.food.gauge.set_meta("hi", 1.0)
+	var rot_txt := GameState.rotation_text(t)
+	if rot_txt != "":
+		var rl := _ink_label(rot_txt, 17)
+		rl.add_theme_color_override("font_color", Color("#3a8a2a") if t.get("rot", "") == "rot" else Color("#c0602a"))
+		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(rl)
 	_status["tip"] = _ink_label("", 15)
 	_status.tip.modulate.a = 0.7
 	_status.tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -6984,6 +7053,8 @@ func _fill_book_detail() -> void:
 				_book_line("지금까지 %d개 거뒀어요" % int(e.n))
 				if int(e.g) >= 0:
 					_book_line("가장 좋은 등급: %s" % GameData.GRADE_NAMES[int(e.g)], 19, [gray, Color("#3f8a30"), Color("#d08a00")][int(e.g)])
+				if int(e.get("giant", 0)) > 0:
+					_book_line("거대 %s %d번 거뒀어요!" % [c.name, int(e.giant)], 19, Color("#d08a00"))
 			else:
 				_book_line("아직 거두지 못했어요", 19, gray)
 				_book_line("Lv.%d 부터 심을 수 있어요" % int(c.unlock_level) if GameState.level < int(c.unlock_level) else "씨를 뿌려 처음 거두면 등록돼요", 19, gray)

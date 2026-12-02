@@ -292,9 +292,9 @@ const RECIPES := {
 	"steamed_potato": {"name": "찐 감자", "skill": "steam", "needs": {"potato": 1}, "seconds": 0.0, "energy": 12, "xp": 2, "unlock_level": 3, "color": "#f0d890"},
 	"potato_stew": {"name": "감자 스튜", "skill": "boil", "needs": {"potato": 2, "turnip": 1}, "seconds": 180.0, "energy": 60, "xp": 10, "unlock_level": 2, "color": "#d89050"},
 	"pumpkin_porridge": {"name": "호박죽", "skill": "boil", "needs": {"pumpkin": 1}, "seconds": 300.0, "energy": 80, "xp": 15, "unlock_level": 3, "color": "#ffb030"},
-	"fried_egg": {"name": "달걀 프라이", "skill": "grill", "needs": {"egg": 1}, "seconds": 0.0, "energy": 15, "xp": 3, "unlock_level": 3, "color": "#fff4c0"},
-	"potato_gratin": {"name": "감자 그라탕", "skill": "bake", "needs": {"potato": 2, "milk": 1}, "seconds": 120.0, "energy": 70, "xp": 12, "unlock_level": 5, "color": "#f8d890"},
-	"pumpkin_pudding": {"name": "호박 푸딩", "skill": "steam", "needs": {"pumpkin": 1, "egg": 1, "milk": 1}, "seconds": 240.0, "energy": 110, "xp": 20, "unlock_level": 5, "color": "#ffc060"},
+	"fried_egg": {"name": "달걀 프라이", "skill": "grill", "needs": {"egg": 1}, "seconds": 0.0, "energy": 15, "xp": 3, "unlock_level": 5, "color": "#fff4c0"},
+	"potato_gratin": {"name": "감자 그라탕", "skill": "bake", "needs": {"potato": 2, "milk": 1}, "seconds": 120.0, "energy": 70, "xp": 12, "unlock_level": 6, "color": "#f8d890"},
+	"pumpkin_pudding": {"name": "호박 푸딩", "skill": "steam", "needs": {"pumpkin": 1, "egg": 1, "milk": 1}, "seconds": 240.0, "energy": 110, "xp": 20, "unlock_level": 6, "color": "#ffc060"},
 	# Lv6~10 작물 요리 [임시]
 	"grilled_corn": {"name": "군옥수수", "skill": "grill", "needs": {"corn": 1}, "seconds": 0.0, "energy": 25, "xp": 4, "unlock_level": 6, "color": "#ffd040"},
 	"corn_soup": {"name": "옥수수 수프", "skill": "boil", "needs": {"corn": 2, "milk": 1}, "seconds": 180.0, "energy": 90, "xp": 18, "unlock_level": 6, "color": "#ffe080"},
@@ -303,15 +303,15 @@ const RECIPES := {
 	"watermelon_punch": {"name": "수박 화채", "skill": "mix", "needs": {"watermelon": 1, "milk": 1}, "seconds": 60.0, "energy": 80, "xp": 14, "unlock_level": 8, "color": "#ff8080"},
 	"kimchi": {"name": "김치", "skill": "mix", "needs": {"cabbage": 2, "turnip": 1}, "seconds": 240.0, "energy": 110, "xp": 22, "unlock_level": 9, "color": "#e85a30"},
 	# 물고기 요리 (연못 낚시, 2026-12-01) [임시]
-	"grilled_fish": {"name": "붕어구이", "skill": "grill", "needs": {"crucian": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 3, "color": "#d8a060"},
-	"catfish_stew": {"name": "메기 매운탕", "skill": "boil", "needs": {"catfish": 1, "potato": 1, "turnip": 1}, "seconds": 120.0, "energy": 85, "xp": 16, "unlock_level": 3, "color": "#e0603a"},
-	"grilled_eel": {"name": "장어구이", "skill": "grill", "needs": {"eel": 1}, "seconds": 0.0, "energy": 110, "xp": 22, "unlock_level": 3, "color": "#8a4a20"},
+	"grilled_fish": {"name": "붕어구이", "skill": "grill", "needs": {"crucian": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 7, "color": "#d8a060"},
+	"catfish_stew": {"name": "메기 매운탕", "skill": "boil", "needs": {"catfish": 1, "potato": 1, "turnip": 1}, "seconds": 120.0, "energy": 85, "xp": 16, "unlock_level": 7, "color": "#e0603a"},
+	"grilled_eel": {"name": "장어구이", "skill": "grill", "needs": {"eel": 1}, "seconds": 0.0, "energy": 110, "xp": 22, "unlock_level": 7, "color": "#8a4a20"},
 	"grilled_mackerel": {"name": "고등어구이", "skill": "grill", "needs": {"mackerel": 1}, "seconds": 0.0, "energy": 40, "xp": 7, "unlock_level": 3, "color": "#7090b0"},
 	"crab_stew": {"name": "꽃게탕", "skill": "boil", "needs": {"crab": 1, "potato": 1, "turnip": 1}, "seconds": 120.0, "energy": 90, "xp": 16, "unlock_level": 3, "color": "#e86a40"},
 	"smelt_fry": {"name": "빙어 볶음", "skill": "fry", "needs": {"smelt": 2}, "seconds": 0.0, "energy": 50, "xp": 10, "unlock_level": 11, "color": "#e8d8a0"},
 	# 숨은 레시피: 마음대로 요리에서 우연히 찾으면 목록에 생겨요
 	"baked_potato": {"name": "통감자구이", "skill": "grill", "needs": {"potato": 1}, "seconds": 0.0, "energy": 14, "xp": 3, "unlock_level": 2, "color": "#e0a860", "secret": true},
-	"steamed_egg": {"name": "달걀찜", "skill": "steam", "needs": {"egg": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 3, "color": "#ffe8a0", "secret": true},
+	"steamed_egg": {"name": "달걀찜", "skill": "steam", "needs": {"egg": 1}, "seconds": 0.0, "energy": 18, "xp": 3, "unlock_level": 5, "color": "#ffe8a0", "secret": true},
 	"steamed_pumpkin": {"name": "단호박찜", "skill": "steam", "needs": {"pumpkin": 1}, "seconds": 0.0, "energy": 40, "xp": 6, "unlock_level": 3, "color": "#ffa030", "secret": true},
 	# Lv11~20 요리 [임시]
 	"tomato_soup": {"name": "토마토 수프", "skill": "boil", "needs": {"tomato": 2}, "seconds": 120.0, "energy": 120, "xp": 30, "unlock_level": 11, "color": "#e84a3a"},
@@ -453,11 +453,11 @@ const FREE_COOK_TALK := [
 
 
 # ---------- 동물 [임시] ----------
-# 닭장(Lv3)과 축사(Lv5)는 레벨이 되면 농장에 생겨요. 동물은 그 건물 창에서 사요.
+# 닭장(Lv5)과 축사(Lv6)는 레벨이 되면 농장에 생겨요. 동물은 그 건물 창에서 사요.
 # 배고픈 동물에게 먹이를 주면(에너지) seconds 뒤에 달걀/우유를 줘요. 거두면 경험치.
 const ANIMALS := {
-	"chicken": {"name": "닭", "home": "coop", "price": 50, "max": 4, "product": "egg", "seconds": 300.0, "feed_cost": 1, "xp": 4, "unlock_level": 3},
-	"cow": {"name": "젖소", "home": "barn", "price": 150, "max": 2, "product": "milk", "seconds": 600.0, "feed_cost": 2, "xp": 10, "unlock_level": 5},
+	"chicken": {"name": "닭", "home": "coop", "price": 50, "max": 4, "product": "egg", "seconds": 300.0, "feed_cost": 1, "xp": 4, "unlock_level": 5},
+	"cow": {"name": "젖소", "home": "barn", "price": 150, "max": 2, "product": "milk", "seconds": 600.0, "feed_cost": 2, "xp": 10, "unlock_level": 6},
 }
 # 집 크기 (사용자 요청 2026-11-30): 닭장 하나에 닭 4마리, 축사 하나에 젖소 2마리 (ANIMALS 의 max).
 # 닭장과 축사는 상점에서 몇 개든 더 지을 수 있어요 (더 지은 건물은 칸에 "coop#2" 처럼 번호가 붙어요).
@@ -500,7 +500,7 @@ const PRODUCT_ORDER := ["egg", "milk", "crucian", "minnow", "snail", "loach", "c
 # seasons: 나오는 계절. time: "day" 낮(게임 12분 주기의 처음 8분), "night" 노을~새벽(나머지 4분), "any" 언제나
 # where: 사는 곳 "fresh" 개울·연못, "sea" 서쪽 얕은 바다 (2026-12-02 사용자: 바닷가 낚시). 없으면 fresh
 # w: 무는 비율, rain: 비 오는 날 w 에 곱하는 수, size: 크기 cm [작은, 큰], diff: 0 쉬움 ~ 1 어려움 (초록 칸이 좁고 바늘이 빨라요)
-const FISH_LEVEL := 3          # 거북 할아버지가 낚싯대를 줘요
+const FISH_LEVEL := 7          # 거북 할아버지가 낚싯대를 줘요
 const FISH_COST := 4           # 던질 때마다 에너지 (심기·물 주기·수확과 같아요)
 const FISH := {
 	"crucian": {"seasons": ["spring", "summer", "autumn", "winter"], "time": "any", "w": 30, "size": [10, 28], "diff": 0.1, "xp": 2,
@@ -673,8 +673,8 @@ const BUILDING_INFO := {
 	"kitchen": {"level": 1, "price": 20, "desc": "요리를 해요"},
 	"lab": {"level": 2, "price": 40, "desc": "부엉이 박사와 기술을 배워요"},
 	"market": {"level": 2, "price": 40, "desc": "작물을 팔아요"},
-	"coop": {"level": 3, "price": 120, "desc": "닭을 키워 달걀을 얻어요"},
-	"barn": {"level": 5, "price": 250, "desc": "젖소를 키워 우유를 얻어요"},
+	"coop": {"level": 5, "price": 120, "desc": "닭을 키워 달걀을 얻어요"},
+	"barn": {"level": 6, "price": 250, "desc": "젖소를 키워 우유를 얻어요"},
 }
 # ---------- 건물 업그레이드 (사용자 결정 2026-12-01: 남는 코인을 쓸 곳) [임시 값] ----------
 # 부엌: 화덕을 하나 더 놓아 오래 걸리는 요리를 두 개 같이 올려요.
@@ -701,8 +701,8 @@ const EXTRA_FIELD_PRICE := 5000
 const EXTRA_FIELD_STEP := 2500
 const EXTRA_FIELD_MAX := 25
 
-const COOP_LEVEL := 3
-const BARN_LEVEL := 5
+const COOP_LEVEL := 5
+const BARN_LEVEL := 6
 
 
 # ---------- 거북이 할아버지 (옆집 농사 고수, 공판장 주인 NPC) [임시] ----------
@@ -840,12 +840,12 @@ const FEATURE_TIPS := [
 	{"id": "lab", "level": 2, "target": "lab", "text": "연구소가 생겼구먼! 연구소를 눌러 부엉이 박사를 만나 보게. 인사를 나누고 '끓이기'를 배워 두면 수프를 끓일 수 있다네."},
 	{"id": "build_market", "level": 2, "target": "shop", "build": "market", "text": "남는 작물이 쌓이면 팔아야지. 상점에서 '공판장'을 지으면 작물을 팔아 코인을 벌 수 있다네. 값은 날마다 바뀐다네."},
 	{"id": "fertilizer", "level": 2, "target": "", "text": "이제 상점에서 비료를 살 수 있네. 작물을 거둘수록 흙의 영양분이 줄어드니, 밭을 누르고 '비료 주기'를 해 보게."},
-	{"id": "build_coop", "level": 3, "target": "shop", "build": "coop", "text": "이제 상점에서 '닭장'을 지을 수 있다네. 닭을 키우면 달걀을 얻지."},
-	{"id": "coop", "level": 3, "target": "coop", "text": "닭장을 지었구먼! 닭장을 눌러 닭을 데려오고 모이를 주면 달걀을 낳지."},
-	{"id": "fishing", "level": 3, "target": "pond", "text": "해달이, 이거 받게. 내가 젊을 때 쓰던 낚싯대일세. 연못이나 개울을 누르면 민물고기를, 서쪽 바닷가의 얕은 바다를 누르면 바다 물고기를 낚을 수 있다네. 찌가 쏙 잠기면 톡! 계절과 밤낮, 비에 따라 낚이는 물고기가 다르지."},
+	{"id": "build_coop", "level": 5, "target": "shop", "build": "coop", "text": "이제 상점에서 '닭장'을 지을 수 있다네. 닭을 키우면 달걀을 얻지."},
+	{"id": "coop", "level": 5, "target": "coop", "text": "닭장을 지었구먼! 닭장을 눌러 닭을 데려오고 모이를 주면 달걀을 낳지."},
+	{"id": "fishing", "level": 7, "target": "pond", "text": "해달이, 이거 받게. 내가 젊을 때 쓰던 낚싯대일세. 연못이나 개울을 누르면 민물고기를, 서쪽 바닷가의 얕은 바다를 누르면 바다 물고기를 낚을 수 있다네. 찌가 쏙 잠기면 톡! 계절과 밤낮, 비에 따라 낚이는 물고기가 다르지."},
 	{"id": "expand", "level": 4, "target": "gate", "text": "동쪽 숲길이 열렸다네. 길 너머 새 땅을 치우면 밭을 더 넓게 쓸 수 있지."},
-	{"id": "build_barn", "level": 5, "target": "shop", "build": "barn", "text": "이제 상점에서 '축사'를 지을 수 있다네. 젖소를 키우면 우유를 얻지."},
-	{"id": "barn", "level": 5, "target": "barn", "text": "축사를 지었구먼! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
+	{"id": "build_barn", "level": 6, "target": "shop", "build": "barn", "text": "이제 상점에서 '축사'를 지을 수 있다네. 젖소를 키우면 우유를 얻지."},
+	{"id": "barn", "level": 6, "target": "barn", "text": "축사를 지었구먼! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
 	{"id": "ox", "level": 5, "target": "lab", "text": "연구소에서 '소 쟁기질'을 연구하면 상점에서 쟁기 소를 데려올 수 있다네. 소가 수확해서 굳은 밭을 알아서 갈아 주지."},
 	# research: 그 연구를 마친 뒤에만 나와요. 사면 끝나요 (game_state 가 tip_mark)
 	{"id": "buy_ox", "level": 5, "target": "shop", "research": "ox", "text": "박사님 연구가 끝났구먼! 오른쪽 '상점'의 '동물' 탭에서 '쟁기 소'를 데려오게. 그다음부터는 소가 밭을 갈아 준다네."},
@@ -853,6 +853,8 @@ const FEATURE_TIPS := [
 	{"id": "sprinkler", "level": 8, "target": "lab", "text": "연구소에서 '스프링클러'를 연구하면 밭 사이에 놓아 둘레 밭에 물을 알아서 줄 수 있다네."},
 	{"id": "regular", "level": 5, "target": "market", "text": "이제 공판장 단골일세. 작물을 팔면 값을 20% 더 쳐 준다네."},
 	{"id": "long_crops", "level": 10, "target": "", "text": "와사비 씨앗이 생겼구먼! 와사비는 다 자라는 데 6시간이나 걸린다네. 대신 값이 아주 좋지. 잠자러 가기 전이나 오래 자리를 비울 때 심어 두게. 나중엔 아스파라거스와 인삼도 열린다네."},
+	{"id": "rotation", "level": 2, "target": "", "text": "감자 씨앗이 생겼구먼! 하나 알려 주지. 거둔 밭에 아까와 다른 작물을 심으면 '돌려짓기'라서 흙이 영양분을 덜 쓰고 가끔 하나 더 열린다네. 같은 걸 또 심으면 '연작'이라 흙이 금방 지치지."},
+	{"id": "giant", "level": 3, "target": "", "text": "재미난 얘기 하나 해 주지. 같은 작물을 네모나게 네 칸(2x2) 심고 상 등급으로 잘 키우면, 가끔 넷이 합쳐져 '거대 작물'이 된다네! 축제 품평회에 내면 금상감이지."},
 	{"id": "big_crops", "level": 6, "target": "", "text": "이제부터 열리는 작물은 20~30분이 걸린다네. 심고 물을 준 뒤 다른 일을 하다 오게. 물은 30분 동안 마르지 않지."},
 ]
 
@@ -984,9 +986,9 @@ const DAILY_QUESTS := [
 	{"id": "eat", "text": "요리 %d번 먹기", "counts": [1, 2, 3], "coins": 16, "xp": 3, "level": 1, "building": "kitchen"},
 	{"id": "plant", "text": "씨앗 %d개 심기", "counts": [5, 10, 15], "coins": 6, "xp": 1, "level": 1},
 	{"id": "request", "text": "거북 할아버지 부탁 %d번 들어주기", "counts": [1, 1, 2], "coins": 50, "xp": 8, "level": 2},
-	{"id": "fish", "text": "물고기 %d마리 낚기", "counts": [2, 3, 4], "coins": 12, "xp": 2, "level": 3},
-	{"id": "egg", "text": "달걀 %d개 줍기", "counts": [2, 4, 6], "coins": 12, "xp": 2, "level": 3, "building": "coop", "animal": "chicken"},
-	{"id": "milk", "text": "우유 %d개 짜기", "counts": [1, 2, 3], "coins": 24, "xp": 4, "level": 5, "building": "barn", "animal": "cow"},
+	{"id": "fish", "text": "물고기 %d마리 낚기", "counts": [2, 3, 4], "coins": 12, "xp": 2, "level": 7},
+	{"id": "egg", "text": "달걀 %d개 줍기", "counts": [2, 4, 6], "coins": 12, "xp": 2, "level": 5, "building": "coop", "animal": "chicken"},
+	{"id": "milk", "text": "우유 %d개 짜기", "counts": [1, 2, 3], "coins": 24, "xp": 4, "level": 6, "building": "barn", "animal": "cow"},
 ]
 const DAILY_COUNT := 3
 const DAILY_BONUS := {"coins": 80, "fertilizer": 1}  # 3개를 다 하면 받는 상자
@@ -1018,18 +1020,19 @@ const STORY := [
 		"reward": {"coins": 100, "fertilizer": 2}, "scene": [
 		["otter", "투자자 시절 버릇이 남았나 봐요. 수입, 지출... 장부를 쓰고 있어요."],
 		["turtle", "좋은 버릇일세. 공판장에 내다 팔면서 장부를 채워 보게."]]},
-	{"level": 3, "title": "달걀 한 바구니", "goal": "egg", "need": 3, "goal_text": "달걀 %d개 줍기",
-		"reward": {"coins": 120}, "scene": [
-		["turtle", "닭을 들여 보는 건 어떤가? 매일 조금씩 쌓이는 게 진짜 수익이라네."],
-		["otter:awkward", "배당주 같은 거네요! ...아, 닭한테 그런 말 하면 안 되나."]]},
+	{"level": 3, "title": "돌려짓기", "goal": "rotate", "need": 4, "goal_text": "거둔 밭에 다른 작물 바꿔 심기 %d번",
+		"reward": {"coins": 120, "fertilizer": 2}, "scene": [
+		["turtle", "해달이, 같은 밭에 순무만 줄곧 심으면 흙이 지친다네. 순무 거둔 자리엔 감자를, 감자 거둔 자리엔 순무를 심어 보게."],
+		["otter:surprised", "분산 투자 같은 거네요! 한 종목에 몰빵하면 안 된다는..."],
+		["turtle:happy", "허허, 그 말은 잘 모르겠지만 흙은 확실히 좋아한다네. 영양분을 덜 쓰고, 가끔 하나 더 열리지."]]},
 	{"level": 4, "title": "숲 너머", "opens": "east", "goal": "clear", "need": 10, "goal_text": "잡초, 돌, 그루터기 %d개 치우기",
 		"reward": {"coins": 150}, "scene": [
 		["otter:happy", "동쪽 숲길이 열렸어요! 땅이 넓어지니 마음도 넓어지는 것 같아요."],
 		["turtle", "새 땅은 손이 많이 간다네. 하나씩 치우다 보면 금방이지."]]},
-	{"level": 5, "title": "든든한 동료", "goal": "cook", "need": 5, "goal_text": "요리 %d번 하기",
-		"reward": {"coins": 100}, "scene": [
-		["otter", "소가 밭을 갈아 주니 손이 남아요. 요리를 더 해 볼까?"],
-		["turtle", "배가 든든해야 일도 즐겁지. 화덕을 자주 쓰게나."]]},
+	{"level": 5, "title": "달걀 한 바구니", "goal": "egg", "need": 3, "goal_text": "달걀 %d개 줍기",
+		"reward": {"coins": 150}, "scene": [
+		["turtle", "밭이 제법 자리를 잡았구먼. 이제 닭을 들여 보는 건 어떤가? 매일 조금씩 쌓이는 게 진짜 수익이라네."],
+		["otter:awkward", "배당주 같은 거네요! ...아, 닭한테 그런 말 하면 안 되나."]]},
 	{"level": 6, "title": "갈매기의 편지", "goal": "cook_corn_soup", "need": 1, "goal_text": "옥수수 수프 %d번 만들기",
 		"reward": {"coins": 150}, "scene": [
 		["seagull", "해달! 나야, 갈매기. 요즘 '파도 코인'이 뜬대. 다시 바다로 와서 한탕 하자고!"],
@@ -1182,7 +1185,7 @@ static func all_decos() -> Array:
 
 
 # ---------- 계절 축제 ----------
-# 계절의 가운데 달(4, 7, 10, 1월) 한 달 동안 열려요 (현실 30분). Lv.3 부터.
+# 계절의 가운데 달(4, 7, 10, 1월) 한 달 동안 열려요 (현실 30분). Lv.3 부터. 작물 품평회도 같이 열려요.
 # items: 축제에 내면 받는 점수 (1개당). 점수를 모으면 단계별 보상, 마지막 단계는 축제에서만 주는 장식.
 const FESTIVAL_LEVEL := 3
 const FESTIVALS := {
@@ -1201,6 +1204,25 @@ const FESTIVAL_TIERS := [
 	{"points": 50, "reward": {"coins": 200}, "deco": true},  # 계절 장식 1개 더
 ]
 const FESTIVAL_DECO := {"spring": "deco_cherry", "summer": "deco_parasol", "autumn": "deco_lantern", "winter": "deco_snowman"}
+
+# ---------- 농사 깊이 (2026-12-02 사용자: 농사 비중이 낮은 느낌) [숫자는 임시] ----------
+# 돌려짓기: 거둔 밭에 다른 작물을 심으면 영양분을 덜 쓰고 가끔 하나 더. 같은 작물을 또 심으면(연작) 영양분을 더 써요
+const ROTATION_LEVEL := 2               # 감자가 열리는 레벨부터
+const ROTATE_NUTRIENT := 0.5            # 돌려짓기: 영양분 반만
+const ROTATE_BONUS := 0.3               # 돌려짓기: 거둘 때 하나 더 나올 확률
+const MONO_NUTRIENT := [1.5, 2.0]       # 연작 1번째, 2번째부터: 영양분 몇 배
+# 거대 작물: 같은 작물 2x2 네 칸이 모두 상 등급으로 다 자라면 가끔 하나로 합쳐져요
+const GIANT_LEVEL := 3
+const GIANT_CHANCE := 0.3
+const GIANT_YIELD := 10                 # 거대 작물 하나에서 나오는 작물 (상 등급). 네 칸 따로면 4개
+const GIANT_XP := 6                     # 경험치 몇 배
+# 작물 품평회 (계절 축제 때): 낸 작물의 등급으로 상을 받아요. 축제마다 한 번씩, 더 높은 상을 받으면 그 상만큼 더
+const CONTEST_RANKS := ["동상", "은상", "금상"]   # 중 등급, 상 등급, 거대 작물
+const CONTEST_PRIZES := [
+	{"coins": 80, "fertilizer": 1},
+	{"coins": 200, "fertilizer": 3},
+	{"coins": 500, "fertilizer": 5, "xp": 60},
+]
 
 
 # ---------- 너구리 상인 ----------

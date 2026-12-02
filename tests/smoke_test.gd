@@ -592,8 +592,10 @@ func _ready() -> void:
 	# 닭과 젖소
 	check(not gs.has_building("coop") and not gs.buy_animal("chicken"), "Lv1 에는 닭장이 없음")
 	gs.add_xp(gs.GameData.LEVEL_XP[2])
+	check(gs.level < 5 and not gs.has_building("coop") and not gs.fishing_open(), "Lv%d 에는" % gs.level + " 아직 닭장도 낚시도 없음 (농사 먼저)")
+	gs.add_xp(gs.GameData.LEVEL_XP[4] - gs.GameData.LEVEL_XP[2])
 	gs.coins = 1000
-	check(gs.has_building("coop") and gs.buy_animal("chicken") and gs.coins == 950, "Lv3 닭장, 닭 사기 -50")
+	check(gs.has_building("coop") and gs.buy_animal("chicken") and gs.coins == 950, "Lv5 닭장, 닭 사기 -50")
 	var hen: Dictionary = gs.animals[0]
 	check(hen.name == "닭1" and hen.gender in ["f", "m"] and GameData.PERSONALITIES.has(hen.personality) and hen.breed == "basic", "새 닭은 이름 닭1, 성별, 성격, 품종이 있음")
 	check(hen.genes.has("color") and hen.genes.color.size() == 2, "숨은 유전자 두 개 (교배 대비)")
@@ -609,8 +611,8 @@ func _ready() -> void:
 	var egg_price: int = gs.sell_price("egg")
 	gs.sell("egg", 2)
 	check(gs.coins == 950 + 2 * egg_price, "달걀 팔기 (오늘 시세 %d 코인)" % egg_price)
-	gs.add_xp(gs.GameData.LEVEL_XP[4])
-	check(gs.has_building("barn") and gs.buy_animal("cow"), "Lv5 축사, 젖소 사기")
+	gs.add_xp(gs.GameData.LEVEL_XP[5] - gs.xp)
+	check(gs.level == 6 and gs.has_building("barn") and gs.buy_animal("cow"), "Lv6 축사, 젖소 사기")
 	gs.save_game()
 	gs.load_game()
 	check(gs.animals.size() == 2 and gs.animals[1].kind == "cow", "동물이 저장됨")
@@ -960,6 +962,7 @@ func _ready() -> void:
 	gs.start_research("steam")
 	gs._advance(61.0)
 	check(gs.skill_scene_pending() == "steam", "찌기 연구를 마치면 장면")
+	gs.level = 5  # 달걀찜은 닭장이 열리는 Lv5 부터
 	check(gs.cook("free:steam:egg") and gs.discovered.get("steamed_egg", false), "free: 로 요리하면 찜 발견")
 	gs.save_game()
 	gs.load_game()
@@ -1144,9 +1147,12 @@ func _ready() -> void:
 	gs.level = 2
 	gs.act_on_tile(pond)
 	check(gs.fishing.phase == "", "Lv2 에는 낚시를 못 함")
-	gs.level = 3
+	gs.level = 6
 	gs.act_on_tile(pond)
-	check(gs.fishing.phase == "ready" and gs.fishing.tile == pond, "Lv3 부터 연못을 누르면 낚시 시작")
+	check(gs.fishing.phase == "", "Lv6 에도 낚시는 아직 (농사 먼저, 2026-12-02)")
+	gs.level = 7
+	gs.act_on_tile(pond)
+	check(gs.fishing.phase == "ready" and gs.fishing.tile == pond, "Lv7 부터 연못을 누르면 낚시 시작")
 	var now: Array = gs.fish_now()
 	check("crucian" in now and "minnow" in now and not "smelt" in now and not "catfish" in now, "봄 낮: 붕어·피라미는 있고 빙어(겨울)·메기(밤)는 없음")
 	gs.total_seconds = 600.0  # 밤
@@ -1203,6 +1209,85 @@ func _ready() -> void:
 	check(gs.tiles.size() == gs.MAP_W * gs.MAP_H and gs.tiles[Vector2i(6, gs.LAND_H - 1)].ground == "sand", "옛 저장에도 바닷가가 생겨요")
 	for id in GameData.FISH_ORDER:
 		check(ResourceLoader.exists("res://assets/art/item_%s.png" % id), "%s 그림" % id)
+	# ----- 농사 깊이: 돌려짓기, 거대 작물, 품평회 (2026-12-02) -----
+	gs.reset_game()
+	gs.tutorial_over = true
+	gs.level = 5
+	gs.energy = 999
+	gs.coins = 1000
+	var gq := Vector2i(-1, -1)
+	for q in gs.tiles:
+		var okq := true
+		for o in gs.GIANT_OFFS:
+			var tq = gs.tiles.get(q + o)
+			if tq == null or tq.ground != "grass" or tq.obstacle != "":
+				okq = false
+		if okq:
+			gq = q
+			break
+	check(gq.x >= 0, "2x2 빈 풀밭 찾기")
+	for o in gs.GIANT_OFFS:
+		var tg: Dictionary = gs.tiles[gq + o]
+		tg.ground = "soil"
+		tg.tilled = true
+		tg.nutrient = 100
+	var rt: Dictionary = gs.tiles[gq]
+	rt.last = "turnip"
+	gs.plant(gq, "potato")
+	check(rt.rot == "rot", "순무 거둔 밭에 감자: 돌려짓기")
+	rt.elapsed = GameData.CROPS.potato.grow_seconds
+	gs.harvest(gq)
+	check(rt.nutrient == 100 - int(round(GameData.CROPS.potato.nutrient_use * 0.5)) and rt.last == "potato" and rt.streak == 1, "돌려짓기는 영양분 반만")
+	rt.tilled = true
+	rt.nutrient = 100
+	gs.plant(gq, "potato")
+	check(rt.rot == "mono" and gs.rotation_text(rt).contains("연작"), "감자 다음 또 감자: 연작")
+	rt.elapsed = GameData.CROPS.potato.grow_seconds
+	gs.harvest(gq)
+	check(rt.nutrient == 100 - int(round(GameData.CROPS.potato.nutrient_use * 1.5)) and rt.streak == 2, "연작은 영양분 1.5배")
+	gs.save_game()
+	gs.load_game()
+	check(gs.tiles[gq].last == "potato" and int(gs.tiles[gq].streak) == 2, "돌려짓기 기록이 저장됨")
+	# 거대 작물
+	for o in gs.GIANT_OFFS:
+		var tg: Dictionary = gs.tiles[gq + o]
+		tg.tilled = true
+		tg.nutrient = 100
+		tg.crop = "turnip"
+		tg.elapsed = GameData.CROPS.turnip.grow_seconds
+		tg.grown = 100.0
+		tg.good = 100.0
+		tg.gchk = false
+	check(gs.giant_candidate(gq), "상 등급 순무 네 칸은 거대 작물 후보")
+	gs._roll_giants(0.99)
+	check(int(gs.tiles[gq].giant) == 0 and gs.tiles[gq].gchk, "운이 없으면 안 합쳐지고, 다시 굴리지 않음")
+	for o in gs.GIANT_OFFS:
+		gs.tiles[gq + o].gchk = false
+	gs._roll_giants(0.0)
+	check(int(gs.tiles[gq].giant) == 1 and int(gs.tiles[gq + Vector2i(1, 1)].giant) == 4 and gs.giant_anchor(gq + Vector2i(1, 1)) == gq, "거대 순무가 됨")
+	var tn0: int = gs.inventory.get("turnip", 0)
+	gs.harvest(gq + Vector2i(1, 0))
+	check(gs.inventory.get("turnip", 0) == tn0 + GameData.GIANT_YIELD and gs.grade_counts("turnip")[2] >= GameData.GIANT_YIELD and int(gs.giants.get("turnip", 0)) == 1, "거대 순무 수확: 상 등급 10개 + 거대 순무")
+	check(gs.GIANT_OFFS.all(func(o): return gs.tiles[gq + o].crop == "" and int(gs.tiles[gq + o].giant) == 0), "네 칸이 모두 비워짐")
+	# 품평회: 축제 달로 시간 맞추기
+	var fest_day := -1
+	for dd in 400:
+		var md := gs.month_day_of(dd)
+		if md.x % 3 == 1:
+			fest_day = dd
+			break
+	gs.total_seconds = fest_day * GameData.SECONDS_PER_DAY + 1.0
+	check(gs.festival_season() != "", "축제 달")
+	gs.inventory["potato"] = 1
+	gs.grades["potato"] = [0, 1, 0]
+	var cc0: int = gs.coins
+	check(gs.contest_entry_rank("potato", false) == 1 and gs.contest_enter("potato") and gs.contest_best == 1 and gs.coins == cc0 + 80, "중 등급 감자: 동상")
+	check(not gs.contest_enter("turnip") or gs.contest_best == 2, "상 등급 순무: 은상")
+	var cc1: int = gs.coins
+	check(gs.contest_enter("turnip", true) and gs.contest_best == 3 and gs.coins == cc1 + 500 and not gs.giants.has("turnip"), "거대 순무: 금상")
+	check(not gs.contest_enter("turnip"), "금상을 받으면 더 못 냄")
+	# 해금 늦추기
+	check(GameData.BUILDING_INFO.coop.level == 5 and GameData.BUILDING_INFO.barn.level == 6 and GameData.FISH_LEVEL == 7, "닭장 Lv5, 축사 Lv6, 낚시 Lv7")
 	gs.reset_game()
 	gs.save_game()
 

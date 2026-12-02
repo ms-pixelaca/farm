@@ -11,6 +11,7 @@ signal item_gained(tile: Vector2i, item: String, count: int)  # 가방에 들어
 signal free_cooked(result: Dictionary)  # 마음대로 요리가 끝났을 때 (화면에 결과 카드)
 signal open_animal(id: int)  # 동물 하나를 누르면 그 동물 창
 signal book_found(tab: String, id: String)  # 도감에 처음 등록됐을 때 (화면에 "도감에 새로 등록!")
+signal giant_made(anchor: Vector2i)  # 거대 작물이 생겼을 때
 signal animal_born(id: int)  # 교배로 아기가 태어났을 때 (희귀종이면 화면에서 크게 축하)
 signal open_place(kind: String)  # "kitchen"(야외 부엌), "market"(공판장), "turtle"(거북 할아버지와 대화) 창 열기  # 빈 밭이나 자라는 작물을 누르면 선택지/상태 창을 열어요
 
@@ -61,6 +62,8 @@ var coins := GameData.START_COINS
 var placing_field := false # 가방의 밭을 풀밭에 놓는 중
 var opened_building := ""     # 마지막으로 누른 건물 id (저장 안 함)
 var test_weather := ""        # 자동 점검에서만: 날씨를 고정해요
+var giants := {}             # 거대 작물 {작물: 개수} (품평회에 내요)
+var contest_best := 0        # 이번 축제 품평회에서 받은 가장 높은 상 (0 없음, 1 동, 2 은, 3 금)
 var grades := {}             # 작물 등급별 개수: {작물: [하, 중, 상]}. grade_counts() 로 읽어요
 var last_harvest_grade := 1
 var brush := ""             # 한 번에 여러 칸: 고른 행동 ("plant:turnip", "water", "till", "fertilize"). 밭을 누르거나 쭉 끌면 해달이 차례로 해요
@@ -245,6 +248,12 @@ func _advance(seconds: float, clock := -1.0, away := false) -> void:
 	# 날짜가 바뀌면 날씨와 기온도 바뀌니까 (오래 꺼 둔 뒤에도) 하루씩 잘라서 흘려요.
 	# [임시 결정] 다 자란 작물은 시들지 않고 수확할 때까지 기다려요.
 	_grow_fields(total_seconds - seconds, seconds)
+	if _ripened:
+		_ripened = false
+		_roll_giants()
+
+
+var _ripened := false  # 이번에 다 자란 작물이 있나요 (거대 작물 확인용)
 
 
 func _grow_fields(start: float, seconds: float) -> void:
@@ -275,6 +284,8 @@ func _grow_fields(start: float, seconds: float) -> void:
 				done = true
 				continue
 			t.elapsed = minf(grow, t.elapsed + step * speed)
+			if t.elapsed >= grow:
+				_ripened = true
 			t.grown = float(t.get("grown", 0.0)) + step
 			if condition_good(t, temp):
 				t.good = float(t.get("good", 0.0)) + step
@@ -769,6 +780,9 @@ func do_action(p: Vector2i, action: String) -> void:
 func harvest(p: Vector2i) -> void:
 	var t: Dictionary = tiles[p]
 	var crop: Dictionary = GameData.CROPS[t.crop]
+	if int(t.get("giant", 0)) > 0:
+		_harvest_giant(p)
+		return
 	if not try_spend(harvest_cost()):
 		return
 	var cid: String = t.crop
@@ -784,6 +798,10 @@ func harvest(p: Vector2i) -> void:
 	if researched("lucky_harvest") and randf() < 0.25:
 		inventory[cid] += 1
 		message.emit("풍년! %s 하나 더" % crop.name)
+	if t.get("rot", "") == "rot" and randf() < GameData.ROTATE_BONUS:
+		inventory[cid] += 1
+		grades[cid][grade] += 1
+		message.emit("돌려짓기 덕에 %s 하나 더!" % crop.name)
 	message.emit("%s 수확! %s 등급 (+%d 경험치)" % [crop.name, GameData.GRADE_NAMES[grade], crop.xp])
 	last_harvest_grade = grade
 	t.crop = ""
@@ -791,7 +809,8 @@ func harvest(p: Vector2i) -> void:
 	t.grown = 0.0
 	t.good = 0.0
 	t.tilled = false  # 수확하면 흙이 굳어서 다시 갈아야 해요
-	t.nutrient = max(0, t.nutrient - crop.nutrient_use)
+	t.nutrient = max(0, t.nutrient - nutrient_use(t, cid))
+	_after_harvest(t, cid)
 	tile_event.emit(p, "harvest", "+%d XP" % crop.xp)
 	item_gained.emit(p, cid, inventory[cid] - before)
 	tutorial_mark("harvest")
@@ -800,6 +819,127 @@ func harvest(p: Vector2i) -> void:
 	quest_event("harvest_" + cid, got)
 	book_add("crop", cid, got, grade)
 	add_xp(int(round(crop.xp * 1.1)) if hearts("squirrel") >= 6 else crop.xp)  # 다람쥐 꼬마 하트 6: 조수
+
+
+func nutrient_use(t: Dictionary, cid: String) -> int:
+	## 거둘 때 흙에서 빠지는 영양분 (돌려짓기는 반, 연작은 더)
+	var use: float = GameData.CROPS[cid].nutrient_use
+	match str(t.get("rot", "")):
+		"rot":
+			use *= GameData.ROTATE_NUTRIENT
+		"mono":
+			use *= GameData.MONO_NUTRIENT[mini(int(t.get("streak", 0)), 2) - 1] if int(t.get("streak", 0)) >= 1 else GameData.MONO_NUTRIENT[0]
+	return int(round(use))
+
+
+func _after_harvest(t: Dictionary, cid: String) -> void:
+	## 돌려짓기 기록: 마지막에 거둔 작물과 연달아 거둔 횟수
+	t.streak = int(t.get("streak", 0)) + 1 if str(t.get("last", "")) == cid else 1
+	t.last = cid
+	t.rot = ""
+	t.giant = 0
+	t.gchk = false
+
+
+func rotation_text(t: Dictionary) -> String:
+	## 작물 상태 창에 보여 줄 돌려짓기 한 줄 ("" 이면 안 보여요)
+	match str(t.get("rot", "")):
+		"rot":
+			return "돌려짓기: 영양분을 덜 쓰고, 가끔 하나 더 열려요"
+		"mono":
+			return "연작 (%s 다음 또 %s): 거둘 때 영양분을 %s배 써요" % [GameData.CROPS[t.last].name, GameData.CROPS[t.crop].name,
+					str(GameData.MONO_NUTRIENT[mini(int(t.get("streak", 1)), 2) - 1])]
+	if t.crop == "" and str(t.get("last", "")) != "" and level >= GameData.ROTATION_LEVEL:
+		return "지난번에 %s 거둔 밭이에요. 다른 작물을 심으면 돌려짓기!" % josa(GameData.CROPS[t.last].name, "을를")
+	return ""
+
+
+# ---------------- 거대 작물 ----------------
+# 같은 작물 2x2 네 칸이 모두 다 자라고 상 등급이면, 가끔 하나로 합쳐져요 (한 번만 굴려요)
+
+const GIANT_OFFS := [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]
+
+
+func giant_anchor(p: Vector2i) -> Vector2i:
+	var t = tiles.get(p)
+	if t == null or int(t.get("giant", 0)) <= 0:
+		return Vector2i(-9999, -9999)
+	return p - GIANT_OFFS[int(t.giant) - 1]
+
+
+func giant_candidate(a: Vector2i) -> bool:
+	## a 를 맨 위 칸으로 하는 네 칸이 거대 작물이 될 수 있나요?
+	var t0 = tiles.get(a)
+	if t0 == null or t0.ground != "soil" or t0.crop == "":
+		return false
+	for o in GIANT_OFFS:
+		var t = tiles.get(a + o)
+		if t == null or t.ground != "soil" or t.crop != t0.crop or not is_ready(t) or int(t.get("giant", 0)) > 0 or harvest_grade(t) < 2:
+			return false
+	return true
+
+
+func _roll_giants(roll := -1.0) -> void:
+	if level < GameData.GIANT_LEVEL or not tutorial_over:
+		return
+	for p in tiles.keys():
+		var t: Dictionary = tiles[p]
+		if t.ground != "soil" or t.crop == "" or t.get("gchk", false) or not is_ready(t):
+			continue
+		t.gchk = true
+		for o in GIANT_OFFS:
+			var a: Vector2i = p - o
+			if not giant_candidate(a):
+				continue
+			for o2 in GIANT_OFFS:
+				tiles[a + o2].gchk = true
+			if (randf() if roll < 0.0 else roll) < GameData.GIANT_CHANCE:
+				make_giant(a)
+			break
+
+
+func make_giant(a: Vector2i) -> void:
+	for i in GIANT_OFFS.size():
+		tiles[a + GIANT_OFFS[i]].giant = i + 1
+	var cname: String = GameData.CROPS[tiles[a].crop].name
+	Sfx.play("levelup")
+	message.emit("우와! 네 칸이 합쳐져 거대 %s 가 됐어요!" % cname)
+	tile_event.emit(a + Vector2i(1, 1), "harvest", "거대 %s!" % cname)
+	giant_made.emit(a)
+
+
+func _harvest_giant(p: Vector2i) -> void:
+	var a := giant_anchor(p)
+	var t: Dictionary = tiles[a]
+	var cid: String = t.crop
+	var crop: Dictionary = GameData.CROPS[cid]
+	if not try_spend(harvest_cost() * 2):
+		return
+	var n: int = GameData.GIANT_YIELD
+	grade_counts(cid)
+	inventory[cid] = inventory.get(cid, 0) + n
+	grades[cid][2] += n
+	giants[cid] = int(giants.get(cid, 0)) + 1
+	for o in GIANT_OFFS:
+		var tt: Dictionary = tiles[a + o]
+		tt.crop = ""
+		tt.elapsed = 0.0
+		tt.grown = 0.0
+		tt.good = 0.0
+		tt.tilled = false
+		tt.nutrient = max(0, tt.nutrient - nutrient_use(tt, cid))
+		_after_harvest(tt, cid)
+	last_harvest_grade = 2
+	var xp: int = int(crop.xp) * GameData.GIANT_XP
+	message.emit("거대 %s 수확! 상 등급 %s %d개와 품평회에 낼 거대 %s (+%d 경험치)" % [crop.name, crop.name, n, crop.name, xp])
+	Sfx.play("levelup")
+	tile_event.emit(a + Vector2i(1, 1), "harvest", "+%d XP" % xp)
+	item_gained.emit(a + Vector2i(1, 1), cid, n)
+	quest_event("harvest", n)
+	quest_event("harvest_" + cid, n)
+	book_add("crop", cid, n, 2)
+	book["crop"][cid]["giant"] = int(book["crop"][cid].get("giant", 0)) + 1
+	add_xp(xp)
 
 
 func till(p: Vector2i) -> void:
@@ -883,8 +1023,20 @@ func plant(p: Vector2i, crop_id: String) -> void:
 		coins -= price
 		t.crop = crop_id
 		t.elapsed = 0.0
+		t.giant = 0
+		t.gchk = false
+		t.rot = ""
+		var label := "+1 XP"
+		if level >= GameData.ROTATION_LEVEL and str(t.get("last", "")) != "":
+			if t.last == crop_id:
+				t.rot = "mono"
+				label = "연작! 영양분 많이 씀"
+			else:
+				t.rot = "rot"
+				label = "돌려짓기! +1 XP"
+				quest_event("rotate")
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
-		tile_event.emit(p, "plant", "+1 XP")
+		tile_event.emit(p, "plant", label)
 		tutorial_mark("plant")
 		quest_event("plant")
 		add_xp(1)
@@ -1428,6 +1580,8 @@ func goal_help(goal: String) -> Dictionary:
 			if not has_building("lab"):
 				return _help_build("lab", "연구를 하려면 연구소가 있어야지.")
 			return {"id": "help_research", "target": "lab", "text": "화살표가 가리키는 연구소를 눌러 부엉이 박사에게 연구를 맡기게."}
+		"rotate":
+			return {"id": "help_rotate", "target": "", "text": "순무를 거둔 밭에는 감자를, 감자를 거둔 밭에는 순무를 심게. 지난번과 다른 작물을 심으면 '돌려짓기!'라고 뜬다네. 밭을 누르면 지난번에 뭘 거뒀는지 보여 주지."}
 		"fish":
 			return {"id": "help_fish", "target": "pond", "text": "연못이나 개울, 서쪽 바닷가의 얕은 바다를 눌러 낚싯대를 던지게. 찌가 쏙 잠기면 톡, 바늘이 초록 칸에 오면 또 톡! 밤에만 나오는 녀석도 있다네."}
 		"request":
@@ -2078,6 +2232,7 @@ func _festival_sync() -> void:
 		festival_id = id
 		festival_points = 0
 		festival_claimed = 0
+		contest_best = 0
 
 
 func festival_give(item: String, count := 1) -> bool:
@@ -2123,6 +2278,55 @@ func claim_festival() -> bool:
 	festival_claimed += 1
 	_give_items(r)
 	message.emit("%s 보상: %s" % [festival_info().name, GameData.reward_text(r)])
+	save_game()
+	return true
+
+
+# ---------------- 작물 품평회 (축제 때) ----------------
+# 낸 작물로 상을 받아요: 중 등급 동상, 상 등급 은상, 거대 작물 금상. 축제마다 더 높은 상을 받을 때만 상품을 줘요
+
+func contest_entry_rank(crop_id: String, giant: bool) -> int:
+	## 이 작물을 내면 받을 상 (1 동, 2 은, 3 금, 0 못 냄)
+	if giant:
+		return 3 if int(giants.get(crop_id, 0)) > 0 else 0
+	var g := grade_counts(crop_id)
+	if g[2] > 0:
+		return 2
+	if g[1] > 0:
+		return 1
+	return 0
+
+
+func contest_enter(crop_id: String, giant := false) -> bool:
+	_festival_sync()
+	if festival_season() == "":
+		return false
+	var rank := contest_entry_rank(crop_id, giant)
+	if rank == 0:
+		Sfx.play("nope")
+		message.emit("품평회에는 중 등급 이상만 낼 수 있어요" if not giant else "거대 작물이 없어요")
+		return false
+	if rank <= contest_best:
+		Sfx.play("nope")
+		message.emit("이번 축제에서는 벌써 %s을 받았어요. 더 좋은 작물을 내 보세요" % GameData.CONTEST_RANKS[contest_best - 1])
+		return false
+	var cname: String = GameData.CROPS[crop_id].name
+	if giant:
+		giants[crop_id] = int(giants[crop_id]) - 1
+		if giants[crop_id] <= 0:
+			giants.erase(crop_id)
+	else:
+		grades[crop_id][rank] -= 1
+		inventory[crop_id] = int(inventory.get(crop_id, 0)) - 1
+	var prize := {}
+	for i in range(contest_best, rank):  # 건너뛴 상의 상품도 같이 줘요
+		for k in GameData.CONTEST_PRIZES[i]:
+			prize[k] = int(prize.get(k, 0)) + int(GameData.CONTEST_PRIZES[i][k])
+	contest_best = rank
+	_give_items(prize)
+	Sfx.play("levelup")
+	message.emit("품평회 %s! %s%s (%s)" % [GameData.CONTEST_RANKS[rank - 1], "거대 " if giant else ("상 등급 " if rank == 2 else "중 등급 "), cname, GameData.reward_text(prize)])
+	quest_event("contest")
 	save_game()
 	return true
 
@@ -3144,6 +3348,8 @@ func new_game() -> void:
 	festival_id = ""
 	festival_points = 0
 	festival_claimed = 0
+	contest_best = 0
+	giants = {}
 	raccoon_visit = -1
 	raccoon_sold = {}
 	raccoon_bought = 0
@@ -4002,8 +4208,11 @@ func collect_animals(home: String, bld := "") -> int:
 
 
 func _new_tile(ground: String, obstacle: String) -> Dictionary:
+	# last/streak: 이 밭에서 마지막에 거둔 작물과 연달아 거둔 횟수 (돌려짓기)
+	# rot: 심을 때 정해져요 "rot" 돌려짓기, "mono" 연작, "" 처음. giant: 거대 작물 네 칸 중 몇째 (0 아님, 1~4). gchk: 거대 작물 확인 끝
 	return {"ground": ground, "obstacle": obstacle, "crop": "", "elapsed": 0.0,
-			"moisture": 0.0, "tilled": false, "nutrient": 100, "grown": 0.0, "good": 0.0}
+			"moisture": 0.0, "tilled": false, "nutrient": 100, "grown": 0.0, "good": 0.0,
+			"last": "", "streak": 0, "rot": "", "giant": 0, "gchk": false}
 
 
 # ---------------- 저장/불러오기 ----------------
@@ -4012,7 +4221,8 @@ func save_game() -> void:
 	var tile_list := []
 	for p in tiles:
 		var t: Dictionary = tiles[p]
-		tile_list.append([p.x, p.y, t.ground, t.obstacle, t.crop, t.elapsed, t.moisture, t.tilled, t.nutrient, t.grown, t.good])
+		tile_list.append([p.x, p.y, t.ground, t.obstacle, t.crop, t.elapsed, t.moisture, t.tilled, t.nutrient, t.grown, t.good,
+				t.last, t.streak, t.rot, t.giant, t.gchk])
 	var data := {
 		"version": SAVE_VERSION,
 		"moisture_v2": true,
@@ -4066,6 +4276,8 @@ func save_game() -> void:
 		"festival_id": festival_id,
 		"festival_points": festival_points,
 		"festival_claimed": festival_claimed,
+		"contest_best": contest_best,
+		"giants": giants,
 		"raccoon_visit": raccoon_visit,
 		"raccoon_sold": raccoon_sold,
 		"raccoon_bought": raccoon_bought,
@@ -4200,6 +4412,12 @@ func load_game() -> bool:
 	festival_id = str(data.get("festival_id", ""))
 	festival_points = int(data.get("festival_points", 0))
 	festival_claimed = int(data.get("festival_claimed", 0))
+	contest_best = int(data.get("contest_best", 0))
+	giants = {}
+	var gi = data.get("giants", {})
+	for k in gi:
+		if GameData.CROPS.has(str(k)):
+			giants[str(k)] = int(gi[k])
 	raccoon_visit = int(data.get("raccoon_visit", -1))
 	raccoon_sold = {}
 	var rs = data.get("raccoon_sold", {})
@@ -4241,6 +4459,12 @@ func load_game() -> bool:
 			t.good = float(row[10])
 		t.tilled = bool(row[7])
 		t.nutrient = int(row[8])
+		if row.size() > 15:
+			t.last = str(row[11])
+			t.streak = int(row[12])
+			t.rot = str(row[13])
+			t.giant = int(row[14])
+			t.gchk = bool(row[15])
 		tiles[Vector2i(int(row[0]), int(row[1]))] = t
 	edit_mode = false
 	moving_building = ""
