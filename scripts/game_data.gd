@@ -387,7 +387,7 @@ const RESEARCH := [
 	{"id": "ferment", "cat": "cook", "level": 15, "cost": 1600, "seconds": 480.0, "name": "발효", "desc": "요거트와 고추장을 담가요", "skill": "ferment"},
 	{"id": "greenhouse", "cat": "farm", "level": 16, "cost": 1800, "seconds": 600.0, "name": "비닐하우스 비법", "desc": "기온이 안 맞아도 늘 알맞은 온도로 쳐서, 추위·더위 때문에 등급이 떨어지지 않아요"},
 	{"id": "otter_stamina", "cat": "life", "level": 17, "cost": 2000, "seconds": 600.0, "name": "해달 체력 단련", "desc": "최대 에너지 +30"},
-	{"id": "golden_hoe", "cat": "farm", "level": 18, "cost": 2400, "seconds": 600.0, "name": "황금 괭이", "desc": "밭 갈기에 에너지가 안 들어요"},
+	# 황금 괭이(Lv18)는 뺐어요 (2026-12-02 사용자: 쟁기 소가 다 갈아 주니 필요 없음)
 	{"id": "lucky_harvest", "cat": "farm", "level": 19, "cost": 3000, "seconds": 720.0, "name": "풍년 비법", "desc": "수확할 때 4번에 1번 하나 더"},
 	{"id": "master_chef", "cat": "cook", "level": 20, "cost": 4000, "seconds": 900.0, "name": "요리 명인", "desc": "모든 요리 에너지 +25%"},
 ]
@@ -401,7 +401,7 @@ const RESEARCH_NEEDS := {
 	"mix": ["grill"], "ferment": ["mix"],
 	"master_chef": ["fry", "steam", "ferment"],
 	# 농사: 네 갈래
-	"ox": ["sturdy_hoe"], "golden_hoe": ["ox"],
+	"ox": ["sturdy_hoe"],
 	"sprinkler": ["wide_cannon"], "sprinkler2": ["sprinkler"],
 	"big_basket": ["rich_fertilizer"], "greenhouse": ["big_basket"], "lucky_harvest": ["greenhouse"],
 	"big_homes": ["auto_feeder"], "otter_stamina": ["big_homes"],
@@ -410,7 +410,7 @@ const RESEARCH_NEEDS := {
 const RESEARCH_POS := {
 	"grill": [1, 0], "bake": [0, 1], "fry": [0, 2], "boil": [1, 1], "steam": [1, 2], "mix": [2, 1], "ferment": [2, 2],
 	"master_chef": [1, 3],
-	"sturdy_hoe": [0, 0], "ox": [0, 1], "golden_hoe": [0, 2],
+	"sturdy_hoe": [0, 0], "ox": [0, 1],
 	"wide_cannon": [1, 0], "sprinkler": [1, 1], "sprinkler2": [1, 2],
 	"rich_fertilizer": [2, 0], "big_basket": [2, 1], "greenhouse": [2, 2], "lucky_harvest": [2, 3],
 	"auto_feeder": [3, 0], "big_homes": [3, 1], "otter_stamina": [3, 2],
@@ -419,7 +419,7 @@ const RESEARCH_POS := {
 const RESEARCH_ICONS := {
 	"grill": "dish_grill", "bake": "dish_bake", "fry": "dish_fry", "boil": "dish_boil", "steam": "dish_steam",
 	"mix": "dish_mix", "ferment": "dish_ferment", "master_chef": "item_peach_pie",
-	"sturdy_hoe": "icon_hoe", "ox": "item_ox", "golden_hoe": "icon_hoe",
+	"sturdy_hoe": "icon_hoe", "ox": "item_ox",
 	"wide_cannon": "icon_water", "sprinkler": "deco_sprinkler", "sprinkler2": "deco_sprinkler2",
 	"rich_fertilizer": "icon_fertilizer", "big_basket": "icon_pickup", "greenhouse": "icon_temperature", "lucky_harvest": "item_corn",
 	"auto_feeder": "item_egg", "big_homes": "item_milk", "otter_stamina": "icon_energy",
@@ -440,7 +440,6 @@ const RESEARCH_TALK := {  # 요리가 아닌 연구를 마쳤을 때 장면 (부
 	"sprinkler2": [["owl", "고급 스프링클러일세. 훨씬 멀리까지 물을 뿌린다네."]],
 	"greenhouse": [["owl", "비닐을 씌우는 비법일세. 춥든 덥든 작물이 늘 알맞은 온도에서 자라니 품질이 좋아질 거야."]],
 	"otter_stamina": [["owl", "아침마다 헤엄치기, 낮잠 자기... 해달 맞춤 운동법일세, 부엉."], ["otter:happy", "헤엄은 자신 있어요! 기운이 넘쳐요!"]],
-	"golden_hoe": [["owl", "황금 괭이일세. 너무 가벼워서 힘이 하나도 안 든다네."], ["otter:awkward", "황금... 팔면 얼마... 아, 아니에요!"]],
 	"lucky_harvest": [["owl", "흙과 대화하는 법을 알려 주지. 가끔 작물이 하나 더 열린다네, 부엉."]],
 	"master_chef": [["owl", "이제 자네는 요리 명인일세. 바다에서 온 해달이 이렇게 될 줄이야!"], ["otter:cry", "요리를 하나도 모르던 제가... 다 박사님 덕분이에요!"]],
 }

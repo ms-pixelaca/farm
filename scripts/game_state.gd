@@ -2390,8 +2390,6 @@ func research_info(id: String) -> Dictionary:
 
 
 func till_cost() -> int:
-	if researched("golden_hoe"):
-		return 0
 	return 1 if researched("sturdy_hoe") else GameData.TILL_COST
 
 
@@ -4070,7 +4068,8 @@ func load_game() -> bool:
 	research_done = {"grill": true}
 	if data.has("research_done"):
 		for k in data.research_done:
-			research_done[k] = bool(data.research_done[k])
+			if not research_info(str(k)).is_empty():  # 없앤 연구(황금 괭이 등)는 버려요
+				research_done[k] = bool(data.research_done[k])
 	else:
 		# 연구소가 없던 예전 저장: 그 레벨까지 저절로 생기던 것(요리 기술, 소)은 배운 걸로 해요
 		for r in GameData.RESEARCH:

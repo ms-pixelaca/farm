@@ -4315,8 +4315,6 @@ func _lab_node(id: String) -> Control:
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ic.size = Vector2(LAB_CIRCLE - 22, LAB_CIRCLE - 22)
 	ic.position = Vector2(11, 11)
-	if id == "golden_hoe":
-		ic.modulate = Color(1.25, 1.05, 0.35)
 	if st in ["level", "need"]:
 		ic.modulate = Color(0.55, 0.55, 0.55, 0.65)
 	ring.add_child(ic)
@@ -4423,8 +4421,6 @@ func _lab_detail(id: String) -> Control:
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ic.custom_minimum_size = Vector2(56, 56)
-	if id == "golden_hoe":
-		ic.modulate = Color(1.25, 1.05, 0.35)
 	head.add_child(ic)
 	var hv := VBoxContainer.new()
 	hv.add_theme_constant_override("separation", 0)
