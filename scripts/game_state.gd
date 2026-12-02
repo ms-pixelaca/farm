@@ -45,7 +45,7 @@ const TURTLE_HOME := Vector2i(5, 12)   # 거북 할아버지가 처음 서 있�
 
 var total_seconds := 0.0   # 세상 시계(초): 기준 시각(GameData.WORLD_EPOCH_UNIX)부터 흐른 현실 시간. 모든 플레이어가 같아요
 var farm_start_day := 0    # 이 농장을 시작한 날 (세상 시계 기준 날짜). "몇 년차"를 셀 때 써요
-var time_offset := 0.0     # 개발용 빨리 감기로 앞당긴 시간(초). 저장하지 않아서 다시 켜면 진짜 시간으로 돌아와요
+var time_offset := 0.0     # 테스트용 배속으로 앞당긴 시간(초). 내 기기 저장에만 남고(앱을 다시 켜도 이어져요), 출시판(DEV_SPEED_ENABLED=false)에서는 늘 0
 var energy := GameData.BASE_MAX_ENERGY
 var energy_timer := 0.0
 var xp := 0
@@ -86,7 +86,7 @@ var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0
 var cooking2 := {"recipe": "", "left": 0.0}  # 두 번째 화덕 (부엌 업그레이드 '화덕 하나 더')
 var building_upgrades := {}  # 건물 업그레이드 단계 {"kitchen": 1, "coop": 2} (GameData.UPGRADES)
 var bought_fields := 0       # Lv20 부터 코인으로 더 산 밭 칸 수 (한도가 그만큼 늘어요)
-var time_scale := 1.0      # 테스트용 배속 (설정의 1/2/4/8배, F9 는 60배). 저장하지 않아서 다시 켜면 1배
+var time_scale := 1.0      # 테스트용 배속 (설정의 1~64배, F9 는 60배). 저장하지 않아서 다시 켜면 1배
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
 var tutorial_done := {}    # 끝낸 안내 단계 {"plant": true, ...}
@@ -145,7 +145,7 @@ func _process(_delta: float) -> void:
 	var real_dt: float = minf(gap, GameData.MAX_OFFLINE_SECONDS)  # 작물, 에너지는 최대 7일치만 흘러요
 	_last_tick_unix = now
 	if real_dt > 5.0:
-		_advance(real_dt, world_seconds())  # 꺼둔/멈춘 시간은 빨리 감기 배율을 곱하지 않아요
+		_advance(real_dt, world_seconds(), true)  # 꺼둔/멈춘 시간은 빨리 감기 배율을 곱하지 않아요
 		if gap >= 60.0:
 			message.emit("자리를 비운 동안 %d일이 지났어요" % int(gap / GameData.SECONDS_PER_DAY))
 	else:
@@ -174,8 +174,9 @@ func world_seconds() -> float:
 	return maxf(0.0, Time.get_unix_time_from_system() - GameData.WORLD_EPOCH_UNIX + time_offset)
 
 
-func _advance(seconds: float, clock := -1.0) -> void:
-	## seconds 만큼 작물, 에너지, 요리를 흘려요. clock 을 주면 세상 시계를 그 값으로 맞춰요
+func _advance(seconds: float, clock := -1.0, away := false) -> void:
+	## seconds 만큼 작물, 에너지, 요리를 흘려요. clock 을 주면 세상 시계를 그 값으로 맞춰요.
+	## away = 앱을 꺼 뒀거나 멈췄던 시간 (배속 중 한 프레임이 길어진 것과 구분해요)
 	var day_before := day_index()
 	if clock >= 0.0:
 		total_seconds = clock
@@ -229,7 +230,8 @@ func _advance(seconds: float, clock := -1.0) -> void:
 	_advance_breeding(seconds)
 
 	# 앱을 꺼 둔 사이(긴 시간)에는 소가 굳은 밭을 전부 갈아 둬요
-	if seconds >= 10.0:
+	# (64배속이면 한 프레임도 10초가 넘을 수 있어서, 진짜 자리를 비운 때만)
+	if away and seconds >= 10.0:
 		ox_catch_up()
 
 	# 작물 성장: 정해진 시간이면 꼭 다 자라요. 온도, 흙 수분, 영양분이 좋았던 비율로 등급이 정해져요.
@@ -2979,6 +2981,19 @@ func ox_till(p: Vector2i) -> void:
 	Sfx.play("clear")
 
 
+func dev_level_up() -> void:
+	## 테스트 버튼: 다음 레벨까지 경험치를 채워요 (레벨업 창, 보상, 해금은 평소와 같아요)
+	if level < GameData.MAX_LEVEL:
+		add_xp(GameData.LEVEL_XP[level] - xp)
+
+
+func dev_fill() -> void:
+	## 테스트 버튼: 에너지 가득 + 코인 더하기
+	energy = maxi(energy, max_energy())
+	energy_timer = 0.0
+	coins += GameData.DEV_COINS
+
+
 func ox_catch_up() -> void:
 	if not has_ox():
 		return
@@ -2990,6 +3005,7 @@ func ox_catch_up() -> void:
 # ---------------- 새 게임 ----------------
 
 func new_game() -> void:
+	time_offset = 0.0  # 새 게임은 진짜 세상 시계에서 시작 (배속으로 앞당긴 시간은 버려요)
 	total_seconds = world_seconds()
 	farm_start_day = day_index()
 	level = 1
@@ -3876,6 +3892,7 @@ func save_game() -> void:
 		"moisture_v2": true,
 		"grades": grades,
 		"saved_at": Time.get_unix_time_from_system(),
+		"dev_time_offset": time_offset,
 		"total_seconds": total_seconds,
 		"farm_start_day": farm_start_day,
 		"energy": energy,
@@ -3996,6 +4013,8 @@ func load_game() -> bool:
 		push_warning("저장 파일이 망가져서 %s 에서 불러왔어요" % from)
 	# 세상 시계는 저장된 값이 아니라 저장한 순간의 현실 시각으로 맞춰요.
 	# (옛 저장은 사람마다 따로 센 시간이라 버려요. 작물 성장, 꺼둔 시간 반영은 따로 저장돼서 그대로예요)
+	# 테스트용 배속으로 앞당긴 시간은 이어 가요 (시간이 거꾸로 가지 않게). 출시판은 늘 진짜 시계예요
+	time_offset = maxf(0.0, float(data.get("dev_time_offset", 0.0))) if GameData.DEV_SPEED_ENABLED else 0.0
 	total_seconds = maxf(0.0, float(data.saved_at) - GameData.WORLD_EPOCH_UNIX + time_offset)
 	if data.has("farm_start_day"):
 		farm_start_day = int(data.farm_start_day)

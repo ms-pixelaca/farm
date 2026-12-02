@@ -2527,15 +2527,15 @@ func _build_settings_window(root: Control) -> void:
 			_refresh_settings())
 	if GameData.DEV_SPEED_ENABLED:
 		# 테스트용 배속: 작물, 요리, 연구, 동물, 에너지 충전, 날짜가 모두 이만큼 빨리 흘러요
-		var srow := HBoxContainer.new()
-		srow.add_theme_constant_override("separation", 8)
+		box.add_child(_ink_label("배속 (테스트용)", 26))
+		var srow := GridContainer.new()
+		srow.columns = 4
+		srow.add_theme_constant_override("h_separation", 8)
+		srow.add_theme_constant_override("v_separation", 8)
 		box.add_child(srow)
-		var sl := _ink_label("배속 (테스트용)", 26)
-		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		srow.add_child(sl)
 		for sp in GameData.DEV_SPEEDS:
 			var sb := _shop_button("%d배" % int(sp))
-			sb.custom_minimum_size.x = 84
+			sb.custom_minimum_size.x = 110
 			sb.set_meta("speed", sp)
 			srow.add_child(sb)
 			_speed_btns.append(sb)
@@ -2543,6 +2543,25 @@ func _build_settings_window(root: Control) -> void:
 				GameState.time_scale = sp
 				show_message("배속 %d배" % int(sp) if sp > 1.0 else "배속 꺼짐 (1배)")
 				_refresh_settings())
+		# 테스트 버튼: 폰에서 Lv20 까지 빨리 가 보려고 (출시판에서는 사라져요)
+		box.add_child(_ink_label("테스트 버튼", 26))
+		var trow := HBoxContainer.new()
+		trow.add_theme_constant_override("separation", 8)
+		box.add_child(trow)
+		for kind in ["level", "fill"]:
+			var tb := _shop_button("레벨 +1" if kind == "level" else "에너지·코인 채우기")
+			tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			trow.add_child(tb)
+			tb.pressed.connect(func():
+				if kind == "level":
+					if GameState.level >= GameData.MAX_LEVEL:
+						show_message("이미 최고 레벨이에요")
+					else:
+						_settings_layer.visible = false  # 레벨업 창이 보이게
+						GameState.dev_level_up()
+				else:
+					GameState.dev_fill()
+					show_message("에너지 가득, 코인 +%d" % GameData.DEV_COINS))
 	var replay := _shop_button("처음 이야기 다시 보기")
 	replay.pressed.connect(func():
 		_settings_layer.visible = false

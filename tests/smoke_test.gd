@@ -555,7 +555,7 @@ func _ready() -> void:
 	gs.ox_till(hf)
 	check(gs.tiles[hf].tilled and gs.energy == e_ox, "소가 밭을 갈아 줌 (에너지 안 듦)")
 	gs.tiles[hf].tilled = false
-	gs._advance(60.0)
+	gs._advance(60.0, -1.0, true)
 	check(gs.tiles[hf].tilled, "앱을 꺼 둔 사이에도 소가 밭을 갈아 둠")
 
 	# 건물 옮기기
