@@ -8,7 +8,8 @@ const GameData = preload("res://scripts/game_data.gd")
 const INK := Color(0.29, 0.18, 0.13)
 const PANEL_W := 720.0
 const PANEL_H := 280.0
-const GOT_H := 214.0          # 낚은 결과 창은 낮게 (빈 곳 없이)
+const GOT_H := 214.0
+const PERFECT := 0.88         # 노란 줄(초록 칸 한가운데)에 딱 맞히면 한 마리 더 (사용자 2026-12-02) [임시]          # 낚은 결과 창은 낮게 (빈 곳 없이)
 
 var hud                      # hud.gd (둥근 상자 모양 같은 걸 빌려 써요)
 var phase := "ready"         # ready, wait, bite, reel, got, miss
@@ -185,7 +186,10 @@ func _who() -> String:
 func _catch(skill: float) -> void:
 	var size: int = GameState.fish_size(fish, skill)
 	var r: Dictionary = GameState.fish_catch(fish, size)
-	result = {"id": fish, "size": size, "first": r.first, "record": r.record}
+	var perfect: bool = skill >= PERFECT and not GameData.FISH[fish].get("junk", false)
+	if perfect:
+		GameState.fish_bonus(fish)
+	result = {"id": fish, "size": size, "first": r.first, "record": r.record, "perfect": perfect}
 	_shake = 0.0
 	_set_phase("got")
 	_res_icon.scale = Vector2(0.3, 0.3)
@@ -276,7 +280,7 @@ func _refresh() -> void:
 			_hint.text = "화면 아무 곳이나 눌러요"
 		"reel":
 			_title.text = "끌어올려요!"
-			_hint.text = "바늘이 초록 칸에 오면 톡! 가운데일수록 큰 놈이에요"
+			_hint.text = "바늘이 초록 칸에 오면 톡! 노란 줄에 딱 맞히면 한 마리 더!"
 		"got":
 			var f: Dictionary = GameData.FISH[result.id]
 			_res_icon.texture = load("res://assets/art/item_%s.png" % result.id)
@@ -287,6 +291,9 @@ func _refresh() -> void:
 				var size_text := "%dcm" % result.size
 				_title.text = "%s 낚았다! %s" % [GameData.item_name(result.id), size_text]
 				var lines := []
+				if result.get("perfect", false):
+					_title.text += "  딱 맞췄다!"
+					lines.append("노란 줄에 딱 맞혀서 한 마리 더 받았어요!")
 				if result.first:
 					lines.append("처음 낚은 물고기예요! 도감에 새로 기록했어요")
 				elif result.record:
@@ -385,7 +392,8 @@ func _draw_game() -> void:
 		var zx := bar.position.x + (zone_c - zone_w * 0.5) * bar.size.x
 		ci.draw_rect(Rect2(zx, bar.position.y, zone_w * bar.size.x, bar.size.y), Color("#5fb04a"))
 		var cx := bar.position.x + zone_c * bar.size.x
-		ci.draw_rect(Rect2(cx - 4, bar.position.y, 8, bar.size.y), Color("#ffd040"))
+		var yw := maxf(8.0, zone_w * (1.0 - PERFECT) * bar.size.x)  # 노란 줄 = 한 마리 더 받는 자리
+		ci.draw_rect(Rect2(cx - yw * 0.5, bar.position.y, yw, bar.size.y), Color("#ffd040"))
 		var nx := bar.position.x + needle * bar.size.x
 		ci.draw_colored_polygon(PackedVector2Array([Vector2(nx - 14, bar.position.y - 22), Vector2(nx + 14, bar.position.y - 22), Vector2(nx, bar.position.y - 2)]), Color("#e8483c"))
 		ci.draw_rect(Rect2(nx - 3, bar.position.y - 4, 6, bar.size.y + 8), Color("#4a2e20"))

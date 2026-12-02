@@ -686,6 +686,13 @@ func fish_catch(id: String, size_cm: int) -> Dictionary:
 	return {"first": first, "record": record}
 
 
+func fish_bonus(id: String) -> void:
+	## 노란 줄에 딱 맞혔을 때 한 마리 더 (도감 수는 그대로)
+	inventory[id] = inventory.get(id, 0) + 1
+	item_gained.emit(fishing.tile, id, 1)
+	save_game()
+
+
 func pond_tile() -> Vector2i:
 	for p in POND_TILES:
 		if tiles.has(p) and tiles[p].ground == "water":

@@ -78,7 +78,7 @@ func _ready() -> void:
 	await _wait(0.3)
 	await _shot("fish_reel")
 	f.fish = "catfish"
-	f._catch(0.8)
+	f._catch(0.95)
 	await _wait(0.6)
 	await _shot("fish_got")
 	f._miss("아깝다! 큰 녀석이 도망갔어요")
