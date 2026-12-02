@@ -200,7 +200,7 @@ const MAX_LEVEL := 20
 # 그 밖에 따로 열리는 것:
 const FERTILIZER_LEVEL := 2        # 상점에서 비료를 살 수 있어요
 const EXPAND_LEVEL := 4            # 이 레벨부터 이야기 '숲 너머' 가 나오고, 그 이야기를 시작하면 동쪽 새 땅이 열려요
-const OX_LEVEL := 5                # 밭 가는 소: 연구소에서 연구하면 수확해서 굳은 밭을 알아서 갈아 줘요
+const OX_LEVEL := 10               # 밭 가는 소: 연구소에서 연구하면 수확해서 굳은 밭을 알아서 갈아 줘요
 const LAB_LEVEL := 2               # 연구소가 생겨요
 const OX_TILL_SECONDS := 3.0       # 소가 밭 한 칸을 가는 시간 (2026-12-01 사용자: 보통 3초, 튼튼한 일소 2초, 황금 1초)
 const REGULAR_LEVEL := 5           # 공판장 단골: 작물을 더 비싸게 팔아요
@@ -373,7 +373,7 @@ const RESEARCH := [
 	{"id": "boil", "cat": "cook", "level": 2, "cost": 40, "seconds": 30.0, "name": "끓이기", "desc": "냄비에 끓여 수프와 스튜를 만들어요", "skill": "boil"},
 	{"id": "steam", "cat": "cook", "level": 3, "cost": 80, "seconds": 60.0, "name": "찌기", "desc": "찜통으로 촉촉하게 익혀요", "skill": "steam"},
 	{"id": "sturdy_hoe", "cat": "farm", "level": 4, "cost": 100, "seconds": 90.0, "name": "튼튼한 괭이", "desc": "밭 갈기 에너지 2 → 1"},
-	{"id": "ox", "cat": "farm", "level": 5, "cost": 190, "seconds": 120.0, "name": "소 쟁기질", "desc": "소가 수확한 밭을 알아서 갈아 줘요"},
+	{"id": "ox", "cat": "farm", "level": 10, "cost": 190, "seconds": 120.0, "name": "소 쟁기질", "desc": "소가 수확한 밭을 알아서 갈아 줘요"},
 	{"id": "bake", "cat": "cook", "level": 5, "cost": 190, "seconds": 120.0, "name": "오븐 굽기", "desc": "오븐으로 그라탕과 케이크를 구워요", "skill": "bake"},
 	{"id": "wide_cannon", "cat": "farm", "level": 6, "cost": 250, "seconds": 180.0, "name": "넓은 물대포", "desc": "물을 주면 위아래 양옆 밭도 같이 젖어요"},
 	{"id": "mix", "cat": "cook", "level": 7, "cost": 310, "seconds": 180.0, "name": "섞기", "desc": "섞고 버무려 화채와 김치를 만들어요", "skill": "mix"},
@@ -653,11 +653,11 @@ const RARE_RELEASE := {1: 600, 2: 1500}
 # 레벨이 오르면 더 좋은 소로 바꿀 수 있어요 (농장엔 한 마리). speed 걷는 빠르기, till 밭 가는 시간(배),
 # nutrient 밭을 갈 때 흙에 더해 주는 영양분
 const OX_BREEDS := {
-	"basic": {"name": "쟁기 소", "level": 5, "price": 200, "speed": 1.0, "till": 1.0, "nutrient": 0, "tint": "#ffffff",
+	"basic": {"name": "쟁기 소", "level": 10, "price": 200, "speed": 1.0, "till": 1.0, "nutrient": 0, "tint": "#ffffff",
 		"desc": "수확한 밭을 알아서 갈아 줘요"},
-	"strong": {"name": "튼튼한 일소", "level": 10, "price": 700, "speed": 1.6, "till": 0.6667, "nutrient": 0, "tint": "#c8885a",
+	"strong": {"name": "튼튼한 일소", "level": 13, "price": 700, "speed": 1.6, "till": 0.6667, "nutrient": 0, "tint": "#c8885a",
 		"desc": "걸음도 쟁기질도 빨라요 (한 칸 2초)"},
-	"golden": {"name": "황금 쟁기 소", "level": 15, "price": 1800, "speed": 2.2, "till": 0.3334, "nutrient": 10, "tint": "#ffd860",
+	"golden": {"name": "황금 쟁기 소", "level": 17, "price": 1800, "speed": 2.2, "till": 0.3334, "nutrient": 10, "tint": "#ffd860",
 		"desc": "아주 빠르고 (한 칸 1초), 갈면서 흙에 영양분 +10"},
 }
 const OX_BREED_ORDER := ["basic", "strong", "golden"]
@@ -846,9 +846,9 @@ const FEATURE_TIPS := [
 	{"id": "expand", "level": 4, "target": "gate", "text": "동쪽 숲길이 열렸다네. 길 너머 새 땅을 치우면 밭을 더 넓게 쓸 수 있지."},
 	{"id": "build_barn", "level": 6, "target": "shop", "build": "barn", "text": "이제 상점에서 '축사'를 지을 수 있다네. 젖소를 키우면 우유를 얻지."},
 	{"id": "barn", "level": 6, "target": "barn", "text": "축사를 지었구먼! 축사를 눌러 젖소를 데려오게. 먹이를 주면 우유를 준다네."},
-	{"id": "ox", "level": 5, "target": "lab", "text": "연구소에서 '소 쟁기질'을 연구하면 상점에서 쟁기 소를 데려올 수 있다네. 소가 수확해서 굳은 밭을 알아서 갈아 주지."},
+	{"id": "ox", "level": 10, "target": "lab", "text": "연구소에서 '소 쟁기질'을 연구하면 상점에서 쟁기 소를 데려올 수 있다네. 소가 수확해서 굳은 밭을 알아서 갈아 주지."},
 	# research: 그 연구를 마친 뒤에만 나와요. 사면 끝나요 (game_state 가 tip_mark)
-	{"id": "buy_ox", "level": 5, "target": "shop", "research": "ox", "text": "박사님 연구가 끝났구먼! 오른쪽 '상점'의 '동물' 탭에서 '쟁기 소'를 데려오게. 그다음부터는 소가 밭을 갈아 준다네."},
+	{"id": "buy_ox", "level": 10, "target": "shop", "research": "ox", "text": "박사님 연구가 끝났구먼! 오른쪽 '상점'의 '동물' 탭에서 '쟁기 소'를 데려오게. 그다음부터는 소가 밭을 갈아 준다네."},
 	{"id": "buy_sprinkler", "level": 8, "target": "shop", "research": "sprinkler", "text": "스프링클러가 생겼구먼! '상점'의 꾸미기 물건에서 스프링클러를 사서 밭 사이 풀밭에 놓아 보게."},
 	{"id": "sprinkler", "level": 8, "target": "lab", "text": "연구소에서 '스프링클러'를 연구하면 밭 사이에 놓아 둘레 밭에 물을 알아서 줄 수 있다네."},
 	{"id": "regular", "level": 5, "target": "market", "text": "이제 공판장 단골일세. 작물을 팔면 값을 20% 더 쳐 준다네."},

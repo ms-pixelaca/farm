@@ -548,13 +548,13 @@ func _ready() -> void:
 	check(cd.h >= maxf(cd.o, cd.c) and cd.l <= minf(cd.o, cd.c) and is_equal_approx(cd.o, gs.market_close("pumpkin", 39)), "일봉: 시가 = 어제 종가, 고가/저가 범위")
 	check(gs.buy("fertilizer"), "Lv5 에는 비료를 삼")
 
-	# 밭 가는 소: Lv.5 부터 굳은 밭을 갈아 줘요
+	# 밭 가는 소: Lv.10 부터 굳은 밭을 갈아 줘요
 	legacy_reset(gs)
 	var hf := Vector2i(7, 7)
 	gs.tiles[hf].tilled = false
 	check(gs.ox_job(Vector2(5, 5)).x == -999, "Lv1 에는 소가 없음")
 	gs.add_xp(gs.GameData.LEVEL_XP[gs.GameData.OX_LEVEL - 1])
-	check(not gs.has_ox(), "Lv5 가 돼도 연구 전에는 소가 안 와요")
+	check(not gs.has_ox(), "Lv10 이 돼도 연구 전에는 소가 안 와요")
 	gs.coins = 1000
 	check(gs.can_research("ox") != "", "소 쟁기질은 튼튼한 괭이를 먼저 배워야 해요 (갈래 나무)")
 	gs.research_done["sturdy_hoe"] = true
@@ -732,9 +732,9 @@ func _ready() -> void:
 	# 쟁기 소 품종
 	gs.ox_owned = true
 	gs.research_done["ox"] = true
-	gs.level = 10
+	gs.level = 13
 	gs.coins = 1000
-	check(not gs.buy_ox_breed("golden") and gs.buy_ox_breed("strong") and gs.ox_breed == "strong" and gs.coins == 300, "Lv10 튼튼한 일소로 바꾸기")
+	check(not gs.buy_ox_breed("golden") and gs.buy_ox_breed("strong") and gs.ox_breed == "strong" and gs.coins == 300, "Lv13 튼튼한 일소로 바꾸기")
 	gs.save_game()
 	gs.load_game()
 	check(gs.ox_breed == "strong", "소 품종이 저장됨")
