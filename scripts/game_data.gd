@@ -888,6 +888,14 @@ const BOOK_REWARDS := {
 const SEASON_MONTHS := {"spring": [3, 4, 5], "summer": [6, 7, 8], "autumn": [9, 10, 11], "winter": [12, 1, 2]}
 
 
+# 씨앗 값 (사용자 결정 2026-12-02: 씨앗도 코인을 내요). 판매가의 20% 쯤 [임시]
+const SEED_PRICE_RATE := 0.2
+
+
+static func seed_price(id: String) -> int:
+	return maxi(1, int(round(CROPS[id].sell * SEED_PRICE_RATE)))
+
+
 static func crop_months(id: String) -> Array:
 	## 이 작물을 심을 수 있는 달 목록
 	var c: Dictionary = CROPS[id]

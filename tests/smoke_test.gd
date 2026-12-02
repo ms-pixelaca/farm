@@ -88,11 +88,12 @@ func _ready() -> void:
 	check(gs.tiles[rock].obstacle == "" and gs.tiles[rock].ground == "grass" and gs.energy == e0 - 5, "바위 치우기 (에너지 -5, 풀밭이 됨)")
 
 	# 상점과 밭 놓기
-	check(gs.coins == 50 and not gs.buy("field"), "Lv1 밭 6칸이 다 차서 못 삼")
+	var seed_c0: int = gs.coins  # 씨앗 값만큼 줄어 있어요
+	check(seed_c0 < 50 and not gs.buy("field") and gs.coins == seed_c0, "Lv1 밭 6칸이 다 차서 못 삼")
 	var tp: int = gs.sell_price("turnip")
 	gs.sell("turnip", 999)
-	check(gs.coins == 50 + tp and gs.inventory.turnip == 0, "순무 팔기 +%d 코인" % tp)
-	check(not gs.buy("fertilizer") and gs.coins == 50 + tp, "Lv1 에는 비료를 못 삼")
+	check(gs.coins == seed_c0 + tp and gs.inventory.turnip == 0, "순무 팔기 +%d 코인" % tp)
+	check(not gs.buy("fertilizer") and gs.coins == seed_c0 + tp, "Lv1 에는 비료를 못 삼")
 	gs.inventory["fertilizer"] = 1  # 비료 주기 시험용
 	gs.coins = 48
 	gs.do_action(f4, "fertilize")

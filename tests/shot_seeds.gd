@@ -26,6 +26,7 @@ func _ready() -> void:
 	var player = main.get_node("Player")
 	await _wait(1.0)
 	gs.level = 15
+	gs.coins = 1500
 	# 5월로 (한 달 = 30일 = 30분)
 	var m: int = gs.date_info().month
 	gs.total_seconds += fposmod(5 - m, 12) * GameData.DAYS_PER_MONTH * GameData.SECONDS_PER_DAY

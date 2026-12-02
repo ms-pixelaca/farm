@@ -5769,12 +5769,14 @@ func _seed_slot(id: String) -> Control:
 	if locked:
 		sub = c.name
 	elif fits:
-		sub = "에너지 %d" % c.plant_cost
+		sub = "%d코인" % GameData.seed_price(id)
 	else:
 		sub = GameData.crop_months_text(id)
 	var sub_l := _ink_label(sub, 15 if sub.length() <= 7 else 13)
 	sub_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub_l.modulate = Color(0.2, 0.55, 0.15) if ok else Color(1, 1, 1, 0.65)
+	if ok and GameState.coins < GameData.seed_price(id):
+		sub_l.modulate = Color(0.85, 0.2, 0.15)  # 코인이 모자라요
 	sub_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot.add_child(sub_l)
 	if not ok:
@@ -5837,7 +5839,7 @@ func _build_seed_card(id: String) -> void:
 		_seed_line(box, "icon_quest", "%s에 심어요" % GameData.crop_months_text(id), "" if ok else "지금은 심을 수 없는 달이에요")
 	else:
 		_seed_line(box, "icon_quest", "언제든 심을 수 있어요", "")
-	var btn := _shop_button("뿌리기 (에너지 %d)" % c.plant_cost)
+	var btn := _shop_button("뿌리기 (%d코인 · 에너지 %d)" % [GameData.seed_price(id), c.plant_cost])
 	btn.icon = load("res://assets/art/icon_seed.png")
 	btn.expand_icon = true
 	btn.add_theme_constant_override("icon_max_width", 34)

@@ -862,7 +862,13 @@ func plant(p: Vector2i, crop_id: String) -> void:
 		Sfx.play("nope")
 		message.emit("먼저 밭을 갈아야 씨를 뿌릴 수 있어요")
 		return
+	var price := GameData.seed_price(crop_id)
+	if coins < price:
+		Sfx.play("nope")
+		message.emit("코인이 모자라요 (%s 씨앗 %d코인)" % [crop.name, price])
+		return
 	if try_spend(crop.plant_cost):
+		coins -= price
 		t.crop = crop_id
 		t.elapsed = 0.0
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
