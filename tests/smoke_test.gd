@@ -396,11 +396,18 @@ func _ready() -> void:
 	gs.tips_done = {"daily": true, "edit": true}
 	gs.add_xp(gs.GameData.LEVEL_XP[1])
 	check(gs.level == 2 and not gs.has_building("lab"), "Lv2 가 돼도 연구소는 저절로 안 생김")
-	check(gs.current_tip().id == "build_lab" and gs.current_tip().target == "shop", "Lv2 안내: 상점에서 연구소 짓기")
+	check(gs.trials.has("lab") and gs.trials.lab.new and gs.trial_step("lab") == "build" and gs.trials.has("market"), "Lv2: 할 일에 '첫 연구'·'첫 판매' 체험 (연구소 짓기부터)")
+	gs.trial_go("lab")
+	check(gs.current_tip().get("target", "") == "shop" and gs.current_tip().get("build", "") == "lab", "'해 보기': 상점에서 연구소 짓기를 가리킴")
 	gs.coins = 500
 	gs.start_placing_building("lab")
 	gs.place_building(gs.building_spot("lab"))
-	check(gs.has_building("lab") and gs.current_tip().id == "lab" and not gs.owl_met, "연구소를 지으면 부엉이 박사 만나기 안내")
+	check(gs.has_building("lab") and gs.trial_step("lab") == "meet" and gs.tip_target() == gs.building_tile("lab") and not gs.owl_met, "연구소를 지으면 부엉이 박사 만나기 단계, 연구소를 가리킴")
+	gs.owl_met = true
+	gs.trial_event("lab", "meet")
+	var lc: int = gs.coins
+	check(gs.start_research("boil") and gs.researched("boil") and gs.coins == lc + int(GameData.trial_info("lab").reward.coins), "첫 연구는 박사가 공짜로 바로 끝내 줌 (2026-12-03 사용자)")
+	check(gs.trials.lab.done and gs.trial_done_who == "owl" and gs.trial_done_text.contains("시간"), "첫 연구 체험 완료: 다음부터는 시간이 걸린다는 박사 말")
 	gs.save_game()
 	gs.load_game()
 	check(gs.build_by_shop and gs.has_building("lab") and gs.has_building("kitchen") and not gs.has_building("market"), "새 방식과 지은 건물이 저장됨")
@@ -788,14 +795,20 @@ func _ready() -> void:
 	gs.tip_mark("edit")
 	gs.tip_mark("fertilizer")
 	gs.tip_mark("lab")
-	check(gs.current_tip().id == "coop" and gs.tip_target() == gs.building_tile("coop"), "닭장 안내가 닭장을 가리킴")
-	gs.feed_animals("coop")
-	check(not gs.tips_done.get("coop", false) or gs.current_tip().id != "coop", "닭 먹이를 주면 닭장 안내 끝")
-	gs.tip_mark("coop")
-	check(gs.current_tip().get("id", "") != "fishing", "낚시는 기능 안내 대신 할 일의 체험 퀘스트로 (2026-12-03)")
+	for tid in ["fishing", "coop", "build_lab", "lab", "barn", "buy_ox"]:
+		check(GameData.FEATURE_TIPS.all(func(t): return t.id != tid), "기능 안내 대신 할 일의 체험 퀘스트로: " + tid)
+	gs.trials = {}
+	gs.trials_check()
+	check(gs.trials.has("coop") and gs.trial_step("coop") != "build", "닭장이 이미 있으면 '첫 달걀' 체험은 짓기를 건너뜀")
+	gs.trials.coop = {"step": 1, "done": false, "new": false}
+	gs.help_goal = "trial:coop"
+	check(gs.tip_target() == gs.building_tile("coop"), "'첫 달걀' 체험이 닭장을 가리킴")
+	gs.help_goal = ""
+	var tip_s: String = gs.current_tip().get("id", "")
+	gs.tip_mark(tip_s)
 	gs.save_game()
 	gs.load_game()
-	check(gs.tips_done.get("coop", false) and gs.current_tip().get("id", "") != "coop", "안내 진행이 저장됨")
+	check(gs.tips_done.get(tip_s, false) and gs.current_tip().get("id", "") != tip_s and gs.trials.has("coop"), "안내 진행이 저장됨")
 	check(gs.expansion_open() or gs.current_tip().get("id", "") != "expand", "새 땅이 안 열렸으면 숲길 안내도 안 나옴")
 	gs.open_expansion()
 	check(gs.current_tip().id == "expand", "새 땅이 열리면 숲길 안내")
@@ -1216,18 +1229,18 @@ func _ready() -> void:
 	gs.total_seconds = 100.0
 	gs.level = 2
 	gs.xp = GameData.LEVEL_XP[1]
-	check(gs.current_tip().id == "build_lab", "Lv2: 연구소 짓기 안내")
+	check(gs.current_tip().id == "fertilizer", "Lv2: 비료 안내")
 	gs.xp = GameData.LEVEL_XP[5]  # Lv6, 연구소 안내는 남겨 둔 채
 	gs.level = 6
 	gs.trials_check()
-	check(gs.trials_open().is_empty(), "Lv6 에는 첫 낚시 체험이 없음")
+	check(not gs.trials.has("fishing") and gs.trials.has("coop") and gs.trials.has("barn"), "Lv6 에는 닭장·축사 체험은 있고 첫 낚시 체험은 없음")
 	var tip6: Dictionary = gs.current_tip()
-	check(tip6.id != "build_lab" and int(tip6.level) >= 5, "남겨 둔 Lv2 안내보다 뒤에 열린 안내가 먼저: " + str(tip6.id))
+	check(tip6.id != "fertilizer" and int(tip6.level) >= 3, "남겨 둔 Lv2 안내보다 뒤에 열린 안내가 먼저: " + str(tip6.id))
 	gs.add_xp(GameData.LEVEL_XP[6] - gs.xp)
-	check(gs.level == 7 and gs.trial_new() == "fishing" and gs.trial_step("fishing") == "go", "Lv7 이 되면 할 일에 첫 낚시 체험 + 새 알림")
+	check(gs.level == 7 and gs.trials.fishing.new and gs.trial_step("fishing") == "go", "Lv7 이 되면 할 일에 첫 낚시 체험 + 새 알림")
 	check(gs.daily_alert(), "새 체험이 생기면 할 일 버튼에 빨간 점")
 	gs.trial_later("fishing")
-	check(gs.trial_new() == "" and gs.trials_open() == ["fishing"], "'나중에'는 알림만 닫고 퀘스트는 남음")
+	check(not gs.trials.fishing.new and "fishing" in gs.trials_open(), "'나중에'는 알림만 닫고 퀘스트는 남음")
 	gs.trial_go("fishing")
 	var th: Dictionary = gs.current_tip()
 	check(th.get("target", "") == "pond" and gs.tip_target() == gs.pond_tile() and str(th.text).contains("낚싯대"), "'해 보기': 할아버지가 개울을 가리킴")
@@ -1250,12 +1263,82 @@ func _ready() -> void:
 	check(gs.trial_step("fishing") == "book" and gs.trials.fishing.step == 3, "체험 진행이 저장됨")
 	var coins_t: int = gs.coins
 	gs.trial_event("fishing", "book")
-	check(gs.trials.fishing.done and gs.trials_open().is_empty() and gs.coins == coins_t + int(GameData.trial_info("fishing").reward.coins), "도감에서 기록을 보면 체험 완료 + 보상")
+	check(gs.trials.fishing.done and not "fishing" in gs.trials_open() and gs.coins == coins_t + int(GameData.trial_info("fishing").reward.coins), "도감에서 기록을 보면 체험 완료 + 보상")
 	check(gs.trial_done_text != "", "완료하면 할아버지 마무리 말")
 	# 이미 낚아 본 옛 저장은 도감 보기만 남아요
 	gs.trials = {}
 	gs.trials_check()
 	check(gs.trial_step("fishing") == "book", "먼저 해 본 행동은 완료로 인정 (낚아 봤으면 도감 보기만)")
+	# ----- 체험 퀘스트: 닭장, 축사, 판매, 스프링클러, 쟁기 소, 도감 (2026-12-03 사용자) -----
+	gs.reset_game()
+	gs.tutorial_over = true
+	gs.intro_seen = true
+	gs.coins = 99999
+	gs.energy = 100
+	gs.add_xp(GameData.LEVEL_XP[9])  # Lv10
+	for id in ["lab", "market", "coop", "barn", "fishing", "sprinkler", "ox"]:
+		check(gs.trials.has(id) and gs.trials[id].new, "Lv10: 체험 있음 " + id)
+	check(not gs.trials.has("book"), "도감 칸이 없으면 '첫 도감 등록' 체험은 아직")
+	for home in ["coop", "barn"]:
+		gs.start_placing_building(home)
+		gs.place_building(gs.building_spot(home))
+		check(gs.trial_step(home) == "buy", home + ": 지으면 데려오기 단계")
+		var kind := "chicken" if home == "coop" else "cow"
+		gs.buy_animal(kind)
+		check(gs.trial_step(home) == "feed", home + ": 데려오면 먹이 단계")
+		gs.feed_animals(home)
+		check(gs.trial_step(home) == "collect", home + ": 먹이 주면 받기 단계")
+		gs.quest_event("egg" if home == "coop" else "milk")
+		check(gs.trials[home].done, home + ": 달걀/우유를 받으면 완료")
+	gs.start_placing_building("market")
+	gs.place_building(gs.building_spot("market"))
+	gs.inventory["turnip"] = 1
+	gs.sell("turnip", 1)
+	check(gs.trials.market.done, "공판장에서 작물 하나 팔면 '첫 판매' 완료")
+	gs.research_now = {"id": "sprinkler", "left": 0.0}
+	gs._finish_research()
+	check(gs.trial_step("sprinkler") == "place", "스프링클러 연구가 끝나면 놓기 단계")
+	gs.help_goal = "trial:sprinkler"
+	check(gs.current_tip().get("shop_tab", "") == "deco", "스프링클러 놓기: 상점 꾸미기 칸을 열어 줌")
+	gs.help_goal = ""
+	var spk := Vector2i(-1, -1)
+	for q in gs.tiles:
+		if gs.can_place_field(q) and not q in gs.keep_clear_tiles():
+			for dd in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nb = gs.tiles.get(q + dd)
+				if nb != null and nb.ground == "soil" and nb.obstacle == "":
+					spk = q
+		if spk.x >= 0:
+			break
+	gs.inventory["deco_sprinkler"] = 1
+	gs.placing_deco = "deco_sprinkler"
+	check(spk.x >= 0 and gs.place_deco(spk) and gs.trial_step("sprinkler") == "watch", "밭 옆에 놓으면 물 보기 단계")
+	for ts in gs._sprinkled_soil():
+		ts.crop = "turnip"
+		ts.moisture = 0.0
+	gs._sprinkler_timer = 0.0
+	gs._run_sprinklers(1.0, gs._sprinkled_soil())
+	check(gs.trials.sprinkler.done, "스프링클러가 작물 밭에 물을 주면 완료")
+	gs.research_now = {"id": "ox", "left": 0.0}
+	gs._finish_research()
+	gs.buy_ox()
+	check(gs.trial_step("ox") == "till", "쟁기 소를 데려오면 밭 가는 것 보기 단계")
+	for q in gs.tiles:
+		var tq = gs.tiles[q]
+		if tq.ground == "soil" and tq.crop == "" and tq.obstacle == "":
+			tq.tilled = false
+			gs.ox_till(q)
+			break
+	check(gs.trials.ox.done, "소가 밭을 한 칸 갈면 완료")
+	gs.book_add("crop", "turnip")
+	check(gs.trials.has("book") and gs.trial_step("book") == "open", "처음 도감에 칸이 채워지면 '첫 도감 등록' 체험")
+	gs.trial_event("book", "open")
+	check(gs.trials.book.done, "도감에서 칸을 보면 완료")
+	# 옛 저장: 이미 다 해 봤으면 조용히 끝
+	var cc: int = gs.coins
+	gs.trials = {}
+	gs.trials_check()
+	check(gs.trials.coop.done and gs.trials.ox.done and gs.trials.sprinkler.done and gs.coins == cc, "옛 저장: 이미 해 본 체험은 보상 없이 조용히 완료")
 	# ----- 농사 깊이: 돌려짓기, 거대 작물, 품평회 (2026-12-02) -----
 	gs.reset_game()
 	gs.tutorial_over = true

@@ -29,6 +29,10 @@ func _ready() -> void:
 	for k in GameData.CONTEXT_TOURS:
 		gs.tours_seen[k] = true
 	gs.energy = 80
+	gs.trials_check()
+	for k in gs.trials:  # 앞 레벨 체험은 다 한 걸로 (첫 낚시만 봐요)
+		gs.trials[k].done = true
+		gs.trials[k].new = false
 	gs.save_game()
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
@@ -94,7 +98,7 @@ func _ready() -> void:
 	hud._open_book()
 	await _wait(0.3)
 	check(hud._book_tab == "fish" and hud._book_sel == "crucian", "도감이 물고기 탭, 방금 낚은 붕어부터")
-	check(gs.trials.fishing.done and gs.trials_open().is_empty(), "도감에서 기록을 보면 체험 완료")
+	check(gs.trials.fishing.done and not "fishing" in gs.trials_open(), "도감에서 기록을 보면 체험 완료")
 	hud._book_layer.visible = false
 	await _wait(0.4)
 	check(hud._guide.visible and hud._guide_text.text.replace("\u2060", "").contains("바다"), "완료 뒤 할아버지 마무리 말 (바다 낚시 소개)")

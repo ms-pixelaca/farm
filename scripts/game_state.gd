@@ -123,6 +123,7 @@ var raccoon_bought := 0    # 이번에 너구리가 사 간 찾는 물건 개수
 var tips_done := {}        # 끝낸 새 기능 안내 {"coop": true, ...}
 var tips_shown := {}       # 안내가 열린 순번 {id: n} (나중에 열린 안내가 먼저 나와요)
 var trials := {}           # 체험 퀘스트 {"fishing": {"step": 0, "done": false, "new": true}} (GameData.TRIALS)
+var trial_done_who := "turtle"
 var trial_done_text := ""  # 방금 끝낸 체험 퀘스트의 할아버지 마무리 말 (hud 가 보여 주고 비워요)
 var fish_free_cast := false # 첫 낚시 체험 중 놓치면 다음 한 번은 에너지 없이 던져요 (저장 안 함)
 var tours_seen := {}       # 본 상황 안내 {"shop": true, ...} (GameData.CONTEXT_TOURS)
@@ -1106,6 +1107,7 @@ func sell(crop_id: String, count: int, grade := -1) -> void:
 	Sfx.play("coin")
 	message.emit("%s%s %d개를 팔았어요 (+%d 코인)" % [gname, GameData.item_name(crop_id), count, got])
 	tutorial_mark("sell")
+	trial_event("market", "sell")  # 첫 판매 체험 (공판장에서 판 것만)
 	quest_event("sell", count)
 
 
@@ -1259,6 +1261,8 @@ func place_deco(p: Vector2i) -> bool:
 		message.emit("꾸미기 물건은 빈 풀밭에만 놓을 수 있어요")
 		return false
 	tiles[p].obstacle = placing_deco
+	if sprinkler_radius(placing_deco) > 0:
+		trial_event("sprinkler", "place")
 	inventory[placing_deco] -= 1
 	if inventory[placing_deco] <= 0:
 		placing_deco = ""
@@ -1453,6 +1457,7 @@ func tutorial_mark(id: String) -> void:
 
 func finish_tutorial(reward: bool) -> void:
 	tutorial_over = true
+	trials_check.call_deferred()  # 안내 중 채운 도감 칸: '첫 도감 등록' 체험
 	turtle_met = true  # 안내에서 이미 인사했으니 첫 인사는 건너뛰어요
 	if reward:
 		coins += GameData.TUTORIAL_REWARD
@@ -1635,13 +1640,49 @@ func trials_check() -> void:
 	if not tutorial_over:
 		return
 	for t in GameData.TRIALS:
-		if level >= int(t.level) and not trials.has(t.id):
-			trials[t.id] = {"step": 0, "done": false, "new": true}
-			if t.id == "fishing":
-				for f in GameData.FISH_ORDER:
-					if not GameData.FISH[f].get("junk", false) and book_has("fish", f):
-						trial_event("fishing", "catch")  # 이미 낚아 봤으면 도감 보기만 남아요
-						break
+		if level < int(t.level) or trials.has(t.id):
+			continue
+		if t.id == "book" and book_total() == 0:
+			continue  # 첫 도감 등록: 칸이 하나라도 채워져야
+		var done := _trial_prefill(t.id)
+		if done >= t.steps.size():
+			trials[t.id] = {"step": done, "done": true, "new": false}  # 옛 저장: 다 해 봤으면 조용히 끝
+		else:
+			trials[t.id] = {"step": done, "done": false, "new": true}
+
+
+func _trial_prefill(id: String) -> int:
+	## 이미 해 본 단계 수 (먼저 해 본 행동도 인정해요)
+	match id:
+		"book":
+			return 1 if tours_seen.get("book", false) else 0
+		"lab":
+			if research_done.keys().any(func(k): return k != "grill") or str(research_now.get("id", "")) != "":  # 굽기는 처음부터 알아요
+				return 3
+			if owl_met and has_building("lab"):
+				return 2
+			return 1 if has_building("lab") else 0
+		"market":
+			return 1 if has_building("market") else 0
+		"coop", "barn":
+			var kind := "chicken" if id == "coop" else "cow"
+			var prod := "egg" if id == "coop" else "milk"
+			if animal_count(kind) > 0 or int(inventory.get(prod, 0)) > 0:
+				return 4  # 옛 저장: 동물을 이미 키우고 있으면 다 해 본 걸로 (Lv 이 되기 전엔 데려올 수 없어요)
+			return 1 if has_building(id) else 0
+		"fishing":
+			for f in GameData.FISH_ORDER:
+				if not GameData.FISH[f].get("junk", false) and book_has("fish", f):
+					return 3  # 이미 낚아 봤으면 도감 보기만 남아요
+		"sprinkler":
+			if not _sprinkler_tiles().is_empty():
+				return 3
+			return 1 if researched("sprinkler") else 0
+		"ox":
+			if ox_owned:
+				return 3
+			return 1 if researched("ox") else 0
+	return 0
 
 
 func trial_step(id: String) -> String:
@@ -1682,6 +1723,7 @@ func _trial_finish(id: String) -> void:
 	_give(info.reward)
 	message.emit("체험 완료! %s (%s)" % [info.title, GameData.reward_text(info.reward)])
 	trial_done_text = str(info.get("done", ""))
+	trial_done_who = str(info.get("done_who", info.get("who", "turtle")))
 
 
 func trials_open() -> Array:
@@ -1726,7 +1768,12 @@ func _trial_help(id: String) -> Dictionary:
 	var text: String = s.text
 	if t.step == 0:
 		text = str(info.intro) + " " + text
-	return {"id": "trial_%s_%d" % [id, t.step], "target": s.target, "text": text}
+	var out := {"id": "trial_%s_%d" % [id, t.step], "target": s.target, "text": text}
+	if s.has("build"):
+		out["build"] = s.build  # 상점을 열면 건물 칸부터
+	if s.has("shop_tab"):
+		out["shop_tab"] = s.shop_tab
+	return out
 
 
 func tip_target() -> Vector2i:
@@ -2116,6 +2163,11 @@ func quest_reward(q: Dictionary) -> Dictionary:
 
 func quest_event(id: String, n := 1) -> void:
 	_story_event(id, n)
+	match id:  # 체험 퀘스트
+		"egg":
+			trial_event("coop", "collect")
+		"milk":
+			trial_event("barn", "collect")
 	for q in quests:
 		if q.id == id and q.have < q.need:
 			q.have = mini(q.need, q.have + n)
@@ -2665,6 +2717,8 @@ func _run_sprinklers(seconds: float, soil: Array) -> void:
 	for t in soil:
 		if water_need(t):  # 작물에 맞게 알아서 (과습은 안 만들어요)
 			t.moisture = minf(100.0, t.moisture + GameData.WATER_ADD)
+			if t.crop != "" and trial_step("sprinkler") == "watch":
+				trial_event("sprinkler", "watch")
 
 
 # ---------------- 연구소 ----------------
@@ -2955,7 +3009,13 @@ func start_research(id: String) -> bool:
 	message.emit("부엉이 박사가 %s 를 연구하기 시작했어요" % r.name)
 	tip_mark("lab")
 	tip_mark(id)
-	if float(r.seconds) <= 0.0:
+	if trial_step("lab") == "research":
+		# 첫 연구 체험: 박사가 처음 한 번은 공짜로 금방 끝내 줘요 (2026-12-03 사용자)
+		coins += research_cost(id)
+		research_now.left = 0.0
+		message.emit("부엉이 박사: 처음이니 내가 도와주지, 부엉! %s 연구 끝!" % r.name)
+		trial_event("lab", "research")
+	if float(r.seconds) <= 0.0 or float(research_now.left) <= 0.0:
 		_finish_research()
 	save_game()
 	return true
@@ -2967,6 +3027,8 @@ func _finish_research() -> void:
 		return
 	research_done[id] = true
 	research_now = {"id": "", "left": 0.0}
+	if id in ["sprinkler", "ox"]:
+		trial_event(id, "research")
 	quest_event("research")
 	Sfx.play("chime")
 	# 큰 창 대신 날씨 밑 '연구가 다 되었어요' 알림과 연구소 위 느낌표로 알려요 (hud._update_lab_notice)
@@ -3321,6 +3383,7 @@ func buy_ox() -> bool:
 		return false
 	coins -= GameData.OX_PRICE
 	ox_owned = true
+	trial_event("ox", "buy")
 	tips_done["buy_ox"] = true
 	Sfx.play("reward")
 	message.emit("쟁기 소가 농장에 왔어요! 수확해서 굳은 밭을 알아서 갈아 줘요")
@@ -3355,6 +3418,7 @@ func ox_till(p: Vector2i) -> void:
 		t.nutrient = mini(100, int(t.nutrient) + nu)
 	tile_event.emit(p, "clear", "음매~")
 	Sfx.play("clear")
+	trial_event("ox", "till")
 
 
 func dev_level_up() -> void:
@@ -3719,6 +3783,9 @@ func place_building(p: Vector2i, exact := false) -> bool:
 	message.emit("%s 을(를) 지었어요!" % GameData.bname(kind))
 	last_built = kind
 	tip_mark("build_" + GameData.bkind(kind))
+	var bk := GameData.bkind(kind)
+	if bk in ["lab", "market", "coop", "barn"]:
+		trial_event(bk, "build")
 	if kind == "kitchen":
 		tutorial_mark("build")
 	save_game()
@@ -4036,6 +4103,7 @@ func buy_animal(kind: String, breed := "basic") -> bool:
 	Sfx.play("chicken" if kind == "chicken" else "cow")
 	if breed != "basic":
 		quest_event("buy_breed")
+	trial_event(info.home, "buy")
 	return true
 
 
@@ -4205,6 +4273,7 @@ func feed_animals(home: String, bld := "") -> int:
 		n += 1
 	if n > 0:
 		tip_mark(home)  # 닭장/축사 안내 끝
+		trial_event(home, "feed")
 		Sfx.play("chicken" if home == "coop" else "cow")
 		tile_event.emit(building_tile(home), "plant", "냠냠")
 		message.emit("%d마리에게 먹이를 줬어요" % n)
@@ -4222,6 +4291,7 @@ func feed_animal(id: int) -> bool:
 		return false
 	var home: String = GameData.ANIMALS[a.kind].home
 	tip_mark(home)
+	trial_event(home, "feed")
 	Sfx.play(a.kind)
 	tile_event.emit(building_tile(home), "plant", "냠냠")
 	message.emit("%s 에게 먹이를 줬어요" % a.name)
@@ -4731,6 +4801,7 @@ func book_add(tab: String, id: String, count := 1, grade := -1, silent := false)
 	e.g = maxi(int(e.g), grade)
 	if first and not silent:
 		book_found.emit(tab, id)
+		trials_check()  # 첫 도감 등록 체험
 
 
 func book_seen(tab: String, id: String) -> void:

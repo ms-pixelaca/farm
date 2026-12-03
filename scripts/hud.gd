@@ -2061,6 +2061,7 @@ func _next_story_page() -> void:
 			_story_skill = ""
 			GameState.owl_met = true
 			GameState.tip_mark("lab")
+			GameState.trial_event("lab", "meet")
 			GameState.save_game()
 			_open_lab()
 			return
@@ -3523,7 +3524,7 @@ func _update_guide(delta: float) -> void:
 				_guide_done_time = 6.0
 		if GameState.trial_done_text != "" and not busy and not tool_busy:
 			# 체험 퀘스트를 마쳤어요: 할아버지 마무리 한마디
-			_set_guide_who("turtle")
+			_set_guide_who(GameState.trial_done_who)
 			_guide_text.text = _keep_words(GameState.trial_done_text)
 			GameState.trial_done_text = ""
 			_guide_done_time = 7.0
@@ -3610,9 +3611,7 @@ func _maybe_context_tour(busy: bool, step: Dictionary, delta: float) -> void:
 	elif GameState.last_built != "" and _built_wait > 2.5 and not seen.has("edit"):
 		start_context_tour(["edit"], {"building": GameData.bname(GameState.last_built)})
 	elif GameState.daily_alert() and not seen.has("daily"):
-		start_context_tour(["daily"])
-	elif GameState.book_total() > 0 and _book_banner_t <= 0.0 and _book_queue.is_empty() and not seen.has("book"):
-		start_context_tour(["book"])
+		start_context_tour(["daily"])  # 첫 도감 등록 안내는 체험 퀘스트로 옮겼어요 (2026-12-03)
 	elif GameState.current_weather() in ["rain", "snow"] and not seen.has("date"):
 		start_context_tour(["date"], {"weather": "눈이" if GameState.current_weather() == "snow" else "비가"})
 
@@ -4808,8 +4807,8 @@ func _set_shop_open(open: bool) -> void:
 		var step: Dictionary = GameState.tutorial_step()
 		if step.get("id", "") == "build" or step.get("ui", "") == "shop" or _tour_wants_building():
 			_set_shop_tab("building")
-		elif GameState.current_tip().get("id", "") == "buy_ox":
-			_set_shop_tab("animal")
+		elif GameState.current_tip().get("shop_tab", "") != "":
+			_set_shop_tab(str(GameState.current_tip().shop_tab))  # 체험 퀘스트: 쟁기 소(동물), 스프링클러(꾸미기)
 		else:
 			_set_shop_tab(_shop_tab)
 	_shop_layer.visible = open
@@ -7021,6 +7020,8 @@ func _fill_book() -> void:
 					break
 		if _book_sel == "":
 			_book_sel = ids[0]
+	if GameState.book_has(tab, _book_sel):
+		GameState.trial_event("book", "open")  # 첫 도감 등록 체험: 채워진 칸을 봤어요
 	if tab == "fish" and GameState.book_has("fish", _book_sel) and not GameData.FISH[_book_sel].get("junk", false):
 		GameState.trial_event("fishing", "book")  # 첫 낚시 체험: 도감에서 기록을 봤어요
 	for id in ids:
