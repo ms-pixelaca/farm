@@ -18,6 +18,7 @@ func legacy_reset(gs) -> void:
 	## 새 게임을 만들되, 건물이 저절로 생기던 옛 저장처럼 (부엌, 공판장이 처음부터 있음)
 	gs.reset_game()
 	gs.build_by_shop = false
+	gs.research_done = {"grill": true}  # 옛 저장은 굽기를 처음부터 알았어요
 	for q in gs.tiles:  # 옛 저장엔 집 문에서 밭까지 길이 있었어요
 		if (q.y == 3 and q.x >= 5 and q.x <= 6) or (q.x == 6 and q.y >= 3 and q.y <= 10):
 			if gs.tiles[q].ground == "grass":
@@ -188,6 +189,7 @@ func _ready() -> void:
 	gs.move_building("market", mt)
 	gs.inventory["turnip"] = 4
 	gs.research_done["boil"] = true
+	gs.level = maxi(gs.level, 4)  # 끓이기 요리는 Lv4 (2026-12-03)
 	check(gs.cook("roast_turnip") and gs.inventory.roast_turnip == 1, "구운 순무는 바로 완성")
 	check(gs.cook_seconds("turnip_soup") == 300.0 and gs.cook_seconds("roast_turnip") == 0.0, "처음 만드는 요리는 5분 (안내 요리는 예외)")
 	check(gs.cook("turnip_soup") and gs.cooking.recipe == "turnip_soup" and gs.inventory.turnip == 0, "순무 수프는 화덕에 올림")
@@ -248,7 +250,7 @@ func _ready() -> void:
 	var old_req: int = gs.turtle_request
 	var old_lv: int = gs.level
 	var old_pumpkin: int = gs.inventory.get("pumpkin", 0)
-	gs.level = 3
+	gs.level = 4
 	gs.inventory["pumpkin"] = 0
 	gs.turtle_request = 4  # 호박 2개 부탁
 	check(gs.current_request().needs.has("potato_stew"), "겨울엔 호박 부탁을 잠깐 건너뜀")
@@ -290,8 +292,8 @@ func _ready() -> void:
 	legacy_reset(gs)
 	var east := Vector2i(gs.FARM_W + 2, 8)
 	check(gs.tiles[east].ground == "locked" and gs.is_blocked(east), "확장 땅은 처음에 잠김")
-	gs.add_xp(gs.GameData.LEVEL_XP[3])
-	check(gs.level >= 4 and gs.tiles[east].ground == "locked" and not gs.expansion_open(), "Lv.4 만으로는 안 열림")
+	gs.add_xp(gs.GameData.LEVEL_XP[9])
+	check(gs.level >= 10 and gs.tiles[east].ground == "locked" and not gs.expansion_open(), "Lv.10 만으로는 안 열림")
 	var ec: int = gs.expand_chapter()
 	gs.intro_seen = true
 	gs.tutorial_over = true
@@ -337,10 +339,9 @@ func _ready() -> void:
 	var wet_tile: Vector2i = gs.tutorial_target()
 	gs.tiles[wet_tile].moisture = 60.0
 	gs.do_action(wet_tile, "plant:turnip")
-	check(gs.tutorial_step().id == "energy", "젖은 밭에 심으면 물 주기 건너뜀")
-	gs.tutorial_ok("energy")
+	check(gs.tutorial_step().id == "harvest", "젖은 밭에 심으면 물 주기 건너뜀")
 	gs.tiles[wet_tile].moisture = 0.0
-	check(gs.tutorial_step().id == "build", "흙이 말라도 물 주기 안내로 되돌아가지 않음")
+	check(gs.tutorial_step().id == "harvest", "흙이 말라도 물 주기 안내로 되돌아가지 않음")
 
 	# 코덱스 보고 3번: 호박을 다 건네서 호박 부탁이 제철 밖이 돼도, 들어준 부탁 번호가 그대로 적혀요
 	gs.reset_game()
@@ -352,51 +353,31 @@ func _ready() -> void:
 	check(gs.current_request().needs.has("pumpkin") and not gs.in_season("pumpkin"), "12월, 비축한 호박으로 호박 부탁")
 	check(gs.deliver_request() and int(gs.request_after.idx) == 4 and gs.turtle_request == 5, "호박 부탁 번호가 그대로 적힘 (다음 부탁 안 건너뜀)")
 
-	# 처음 하는 사람 안내 (새 흐름: 집과 밭만 → 심기 → 물 → 에너지 → 부엌 짓기 → 요리 → 먹기 → 수확 → 오래 걸리는 요리 → 꺼내기)
+	# 처음 하는 사람 안내 (2026-12-03 흐름: 집과 밭만 → 심기 → 물 → 수확. 요리는 Lv3 체험 '첫 요리')
 	gs.reset_game()
 	gs.intro_seen = true
 	var none := true
 	for kind in gs.GameData.BUILDINGS:
 		none = none and not gs.has_building(kind)
 	check(none and gs.build_by_shop, "새 게임은 집과 밭뿐, 건물 없음")
+	check(not gs.researched("grill") and gs.can_build("kitchen") != "", "새 게임은 굽기도 부엌도 없음 (Lv3)")
 	check(gs.tutorial_step().id == "plant" and gs.tutorial_target() != Vector2i(-1, -1), "안내 1단계: 씨 뿌리기, 화살표 칸 있음")
 	var tf: Vector2i = gs.tutorial_target()
 	gs.do_action(tf, "plant:turnip")
 	check(gs.tutorial_step().id == "water" and gs.tutorial_target() == tf, "안내 2단계: 물 주기, 심은 칸을 가리킴")
 	gs.do_action(tf, "water")
-	check(gs.tutorial_step().id == "energy" and gs.tutorial_step().get("ok", false), "안내 3단계: 에너지 이야기 (알겠네)")
-	gs.tutorial_ok("energy")
-	check(gs.tutorial_step().id == "build", "안내 4단계: 상점에서 부엌 짓기")
+	check(gs.tutorial_step().id == "harvest", "안내 3단계: 수확")
 	check(gs.can_build("market") != "" and gs.can_build("lab") != "", "Lv1 에는 공판장, 연구소를 못 지음")
-	var c1: int = gs.coins
-	check(gs.start_placing_building("kitchen") and gs.placing_building == "kitchen", "상점에서 부엌 고르기")
-	var kspot: Vector2i = gs.tutorial_target()
-	check(kspot == gs.KITCHEN_TILE, "추천 자리는 집 앞")
-	check(not gs.place_building(gs.FIELD_RECT.position), "밭 위에는 못 지음")
-	check(not gs.place_building(gs.FIELD_RECT.position, true) and gs.placing_building == "kitchen", "미리보기가 밭 위면 '여기에 짓기' 안 됨")
-	check(gs.building_spot("kitchen", kspot + Vector2i(3, 0)).x >= 0, "화면 가운데 가까운 빈자리 찾기")
-	check(gs.place_building(kspot + Vector2i(1, 1)) and gs.building_tile("kitchen") == kspot, "누른 칸 둘레 2x2 에 지음")
-	check(gs.coins == c1 - gs.GameData.BUILDING_INFO.kitchen.price and gs.placing_building == "", "부엌 값 냄")
-	check(gs.tutorial_step().id == "cook" and gs.inventory.get("turnip", 0) == 1, "안내 5단계: 요리, 할아버지가 순무 1개")
-	gs.energy = 80
-	check(gs.cook("roast_turnip") and gs.tutorial_step().id == "eat", "구운 순무 → 안내 6단계: 먹기")
-	gs.eat("roast_turnip")
-	check(gs.tutorial_step().id == "harvest", "안내 7단계: 수확")
 	gs._advance(61.0)
 	check(gs.is_ready(gs.tiles[tf]), "안내 중엔 순무가 2배 빨리 (1분)")
-	gs.act_on_tile(tf)
-	gs.inventory["turnip"] = 2
-	check(gs.tutorial_step().id == "cook_slow", "안내 8단계: 오래 걸리는 요리")
-	check(gs.cook("turnip_skewer") and gs.cooking.recipe == "turnip_skewer" and gs.tutorial_step().id == "collect", "순무 꼬치를 화덕에 → 9단계: 꺼내기")
-	gs._advance(31.0)
 	var c2: int = gs.coins
-	gs.collect_cooking()
-	check(gs.tutorial_over and gs.coins == c2 + 80 and gs.inventory.get("turnip_skewer", 0) == 1, "꺼내면 안내 완료: 80 코인")
+	gs.act_on_tile(tf)
+	check(gs.tutorial_over and gs.coins == c2 + 80, "첫 수확하면 안내 완료: 80 코인")
 	# 레벨 2: 연구소/공판장은 상점에서 짓기
 	gs.tips_done = {"daily": true, "edit": true}
 	gs.add_xp(gs.GameData.LEVEL_XP[1])
 	check(gs.level == 2 and not gs.has_building("lab"), "Lv2 가 돼도 연구소는 저절로 안 생김")
-	check(gs.trials.has("lab") and gs.trials.lab.new and gs.trial_step("lab") == "build" and gs.trials.has("market"), "Lv2: 할 일에 '첫 연구'·'첫 판매' 체험 (연구소 짓기부터)")
+	check(gs.trials.has("lab") and gs.trials.lab.new and gs.trial_step("lab") == "build" and gs.trials.has("market"), "Lv2: 할 일에 '연구소 짓기'·'첫 판매' 체험 (연구소 짓기부터)")
 	gs.trial_go("lab")
 	check(gs.current_tip().get("target", "") == "shop" and gs.current_tip().get("build", "") == "lab", "'해 보기': 상점에서 연구소 짓기를 가리킴")
 	gs.coins = 500
@@ -405,14 +386,69 @@ func _ready() -> void:
 	check(gs.has_building("lab") and gs.trial_step("lab") == "meet" and gs.tip_target() == gs.building_tile("lab") and not gs.owl_met, "연구소를 지으면 부엉이 박사 만나기 단계, 연구소를 가리킴")
 	gs.owl_met = true
 	gs.trial_event("lab", "meet")
+	check(gs.trials.lab.done and gs.trial_done_who == "owl" and gs.trial_done_text.contains("굽기"), "연구소 체험 완료: Lv3 에 굽기를 가르쳐 준다는 박사 말")
+	check(gs.can_research("grill") != "" and gs.can_research("boil") != "", "Lv2 에는 굽기·끓이기 연구 못 함")
+	# 레벨 3: 첫 요리 체험 (굽기 연구 → 부엌 짓기 → 구운 순무 → 먹기)
+	gs.add_xp(gs.GameData.LEVEL_XP[2] - gs.xp)
+	check(gs.level == 3 and gs.trials.has("cook") and gs.trial_step("cook") == "research", "Lv3: '첫 요리' 체험 (굽기 연구부터)")
 	var lc: int = gs.coins
-	check(gs.start_research("boil") and gs.researched("boil") and gs.coins == lc + int(GameData.trial_info("lab").reward.coins), "첫 연구는 박사가 공짜로 바로 끝내 줌 (2026-12-03 사용자)")
-	check(gs.trials.lab.done and gs.trial_done_who == "owl" and gs.trial_done_text.contains("시간"), "첫 연구 체험 완료: 다음부터는 시간이 걸린다는 박사 말")
+	check(gs.start_research("grill") and gs.researched("grill") and gs.coins == lc, "첫 연구 굽기는 박사가 공짜로 바로 끝내 줌")
+	check(gs.trial_step("cook") == "build" and gs.can_research("boil") != "", "다음은 부엌 짓기. 끓이기는 Lv4")
+	gs.inventory["turnip"] = 0
+	gs.start_placing_building("kitchen")
+	check(gs.place_building(gs.building_spot("kitchen")) and gs.trial_step("cook") == "cook" and gs.inventory.get("turnip", 0) == 1, "부엌을 지으면 요리 단계, 순무가 없으면 할아버지가 1개")
+	check(gs.cook("roast_turnip") and gs.trial_step("cook") == "eat", "구운 순무는 처음이어도 바로 → 먹기 단계")
+	gs.energy = 10
+	var cook_c: int = gs.coins
+	gs.eat("roast_turnip")
+	check(gs.trials.cook.done and gs.coins == cook_c + int(GameData.trial_info("cook").reward.coins) and gs.trial_done_who == "chef", "먹으면 첫 요리 체험 완료 (셰프 마무리 말)")
 	gs.save_game()
 	gs.load_game()
-	check(gs.build_by_shop and gs.has_building("lab") and gs.has_building("kitchen") and not gs.has_building("market"), "새 방식과 지은 건물이 저장됨")
+	check(gs.build_by_shop and gs.has_building("lab") and gs.has_building("kitchen") and not gs.has_building("market") and gs.researched("grill"), "새 방식과 지은 건물, 굽기 연구가 저장됨")
+	gs.research_done = {}
+	gs.save_game()
+	gs.load_game()
+	check(not gs.researched("grill"), "굽기를 안 배운 저장은 불러와도 굽기를 모름")
+	gs.research_done = {"grill": true}
 	gs.add_xp(gs.GameData.LEVEL_XP[4])
 	check(not gs.has_building("coop") and not gs.has_building("barn"), "새 방식에선 닭장/축사도 상점에서")
+
+	# 병해충 (Lv5, 2026-12-03 사용자): 벌레 체험, 쫓기, 오래 두면 한 등급 아래
+	check(gs.level >= 5 and gs.trials.has("pest"), "Lv5: '벌레 쫓기' 체험")
+	gs.trials.pest = {"step": 0, "done": false, "new": false}
+	var pf: Vector2i = gs._find_tile(func(t): return t.ground == "soil" and t.crop == "")
+	gs.tiles[pf].tilled = true
+	gs.coins += 100
+	gs.energy = 100
+	gs.do_action(pf, "plant:turnip")
+	check(gs.trial_step("pest") == "shoo", "작물을 심으면 벌레 쫓기 단계")
+	gs._advance(0.5)
+	check(gs.has_bug(gs.tiles[pf]), "체험 중엔 자라는 작물에 벌레가 바로 붙음")
+	gs.trial_go("pest")
+	check(gs.current_tip().get("target", "") == "pest" and gs.tip_target() == pf, "'해 보기': 벌레 붙은 밭을 가리킴")
+	check(not gs.needs_menu(pf), "벌레 붙은 밭을 누르면 상태 창 대신 쫓으러 감")
+	var pe: int = gs.energy
+	gs.act_on_tile(pf)
+	check(not gs.has_bug(gs.tiles[pf]) and gs.energy == pe - GameData.PEST_COST and gs.trials.pest.done, "눌러서 벌레를 쫓음 (에너지 1), 체험 완료")
+	gs.tiles[pf].bug = 0.0
+	gs.tiles[pf].bug_harm = false
+	gs._grow_pest(gs.tiles[pf], 1.0, 0.0)
+	check(not gs.has_bug(gs.tiles[pf]) and gs.tiles[pf].bug == 0.0, "배율 0 이면 벌레 안 붙음")
+	gs.tiles[pf].bug = -1.0
+	gs._grow_pest(gs.tiles[pf], 99999.0, 100.0)
+	check(not gs.has_bug(gs.tiles[pf]), "한 번 쫓은 작물엔 다시 안 붙음")
+	gs.tiles[pf].bug = 0.01
+	gs._grow_pest(gs.tiles[pf], GameData.PEST_HARM_SECONDS, 1.0)
+	var g0: int = gs.harvest_grade(gs.tiles[pf])
+	gs.tiles[pf].bug_harm = false
+	var g1: int = gs.harvest_grade(gs.tiles[pf])
+	check(g0 == maxi(0, g1 - 1), "벌레를 10분 넘게 두면 수확 등급 한 칸 아래")
+	gs.test_weather = "rain"
+	var m_rain: float = gs.pest_chance_mult(10)
+	gs.test_weather = "sunny"
+	gs.research_done["ladybug"] = true
+	check(m_rain == 2.0 and gs.pest_chance_mult(10) == 0.5, "비 온 뒤 2배, 무당벌레 연구 절반")
+	gs.test_weather = ""
 
 	# 날씨
 	legacy_reset(gs)
@@ -524,7 +560,10 @@ func _ready() -> void:
 
 	# 레벨 해금표
 	var u2: Array = gs.GameData.level_unlocks(2)
-	check("감자 씨앗" in u2 and "연구: 끓이기" in u2 and "요리: 순무 수프" in u2 and "상점에서 비료 사기" in u2 and "밭 6칸까지" in u2, "Lv2 해금표 %s" % str(u2))
+	check("감자 씨앗" in u2 and "상점에서 비료 사기" in u2 and "밭 6칸까지" in u2, "Lv2 해금표 %s" % str(u2))
+	var u4: Array = gs.GameData.level_unlocks(4)
+	check("연구: 끓이기" in u4 and "요리: 순무 수프" in u4, "Lv4 해금표: 끓이기 (2026-12-03) %s" % str(u4))
+	check("연구: 굽기" in gs.GameData.level_unlocks(3) and "요리: 구운 순무" in gs.GameData.level_unlocks(3), "Lv3 해금표: 굽기, 구운 순무")
 	check(not "동쪽 숲길 너머 새 땅" in gs.GameData.level_unlocks(4), "새 땅은 레벨업 창이 아니라 이야기로 열림")
 	legacy_reset(gs)
 	gs.coins = 100
@@ -790,7 +829,7 @@ func _ready() -> void:
 	for k in ["shop", "field", "edit", "daily", "bag", "date"]:
 		check(GameData.CONTEXT_TOURS.has(k), "필요할 때 나오는 안내 있음: " + k)
 	var news2 := GameData.levelup_news(2)
-	check(news2.crops.has("potato") and news2.dishes.size() > 0, "레벨업 창: 2레벨 새 작물 감자와 새 요리")
+	check(news2.crops.has("potato") and GameData.levelup_news(4).dishes.size() > 0, "레벨업 창: 2레벨 새 작물 감자, 4레벨 새 요리")
 	gs.tip_mark("daily")
 	gs.tip_mark("edit")
 	gs.tip_mark("fertilizer")
@@ -947,7 +986,7 @@ func _ready() -> void:
 	gs.research_done = {"grill": true, "boil": true}
 	gs.skills_seen = {}
 	gs.research_now = {"id": "", "left": 0.0}
-	gs.level = 2
+	gs.level = 3  # 통감자구이(숨은 레시피)는 Lv3
 	gs.inventory["potato"] = 3
 	gs.inventory["watermelon"] = 2
 	check(gs.knows_skill("boil") and not gs.knows_skill("steam"), "끓이기는 배웠고 찌기는 몰라요")
@@ -971,6 +1010,7 @@ func _ready() -> void:
 	gs.skill_mark_seen("boil")
 	check(gs.skill_scene_pending() == "", "연구 전에는 찌기 장면 없음")
 	gs.coins = 500
+	gs.level = 4  # 찌기 연구는 Lv4
 	gs.start_research("steam")
 	gs._advance(61.0)
 	check(gs.skill_scene_pending() == "steam", "찌기 연구를 마치면 장면")

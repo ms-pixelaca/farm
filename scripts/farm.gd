@@ -31,7 +31,7 @@ var _move_icon: Texture2D = preload("res://assets/art/icon_move.png")  # 꾸미�
 
 func _ready() -> void:
 	for name in ["tile_grass", "tile_grass2", "tile_soil", "tile_soil_wet", "tile_soil_hard", "tile_path", "tile_water",
-			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop",
+			"house", "kitchen", "market", "pine", "round_tree", "bush", "weed_small", "weed_flower", "stump", "rock", "rock_big", "bubble", "drop", "icon_bug",
 			"crop_turnip", "crop_potato", "crop_pumpkin", "item_turnip", "item_potato", "item_pumpkin",
 			"otter_idle_front", "otter_idle_back", "otter_walk_front", "otter_walk_side", "otter_walk_back", "otter_hoe_front", "otter_water_front", "otter_plant_front", "turtle_idle", "turtle_walk", "turtle_talk", "ox_idle", "coop", "barn", "lab", "chicken_idle", "cow_idle", "chicken_walk", "cow_walk", "ox_walk", "ox_plow", "otter_cook_front", "otter_fish_front", "item_egg", "item_milk", "icon_seed", "raccoon_idle", "chef_idle", "chef_talk", "beaver_idle", "squirrel_idle", "beaver_talk", "squirrel_talk"]:
 		_tex[name] = load("res://assets/art/%s.png" % name)
@@ -399,6 +399,10 @@ func _tap(mouse: Vector2) -> void:
 	var bt := _bubble_tile(mouse)
 	if bt.x > -999 and not GameState.edit_mode and GameState.placing_deco == "" and not GameState.placing_field and GameState.placing_building == "":
 		get_viewport().set_input_as_handled()
+		if GameState.has_bug(GameState.get_tile(bt)):
+			player.go_and_act(bt, "shoo")  # 벌레 말풍선: 걸어가서 쫓아요
+			Sfx.play("click", -10.0)
+			return
 		if GameState.brush == "":
 			player.go_and_act(bt, "harvest")
 			Sfx.play("click", -10.0)
@@ -480,7 +484,7 @@ func _bubble_tile(world: Vector2) -> Vector2i:
 		for dx in range(-2, 3):
 			var p := g + Vector2i(dx, dy)
 			var t = GameState.get_tile(p)
-			if t == null or t.ground != "soil" or t.crop == "" or not GameState.is_ready(t):
+			if t == null or t.ground != "soil" or t.crop == "" or not (GameState.is_ready(t) or GameState.has_bug(t)):
 				continue
 			var d := world.distance_to(Iso.tile_center(p) - Vector2(0, BUBBLE_UP))
 			if d < best_d:
@@ -1158,7 +1162,15 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 		draw_texture_rect_region(sheet, Rect2(c - Vector2(48, 80), Vector2(96, 96)),
 				Rect2(stage * 96, 0, 96, 96))
 	var bob := sin(_time * 3.0 + p.x) * 4.0
-	if stage == 3:
+	if GameState.has_bug(t):
+		# 벌레 말풍선 (눌러서 쫓아요). 다 자란 작물이면 작물 말풍선 대신
+		var b := c + Vector2(-34, -132 + bob)
+		var wig := sin(_time * 9.0 + p.y) * 0.08
+		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
+		draw_set_transform(b + Vector2(34, 30), wig, Vector2.ONE)
+		draw_texture_rect(_tex.icon_bug, Rect2(Vector2(-27, -27), Vector2(54, 54)), false)
+		draw_set_transform(Vector2.ZERO)
+	elif stage == 3:
 		# 다 자란 작물 위 말풍선
 		var b := c + Vector2(-34, -132 + bob)
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)

@@ -2417,8 +2417,8 @@ func _update_shop() -> void:
 		b.text = "완료" if built else "%d 코인" % bi.price
 		b.disabled = built
 		b.modulate.a = 1.0 if GameState.can_build(kind) == "" else 0.5
-		# 처음 안내 중엔 지을 건물 줄을 반짝여요
-		var hot: bool = kind == "kitchen" and GameState.tutorial_step().get("id", "") == "build"
+		# 체험 퀘스트가 짓기를 가리키면 그 건물 줄을 반짝여요
+		var hot: bool = kind == str(GameState.current_tip().get("build", ""))
 		b.modulate = Color(1, 1, 1, b.modulate.a).lerp(Color(1.5, 1.35, 0.6, 1), (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)) if hot else 0.0)
 	for kind in GameData.UPGRADE_ORDER:
 		var u: Dictionary = GameState.next_upgrade(kind)
@@ -3517,7 +3517,7 @@ func _update_guide(delta: float) -> void:
 			# 방금 다 끝냈어요: 할아버지와 셰프가 마지막 인사를 해요 (건너뛰었으면 짧게)
 			_tutorial_running = false
 			_set_guide_who("turtle")
-			if GameState.tutorial_done.get("collect", false) and not _story.visible:
+			if GameState.tutorial_done.get("harvest", false) and not _story.visible:
 				play_talk(NpcData.TUTORIAL_END, "")
 			else:
 				_guide_text.text = _keep_words(GameData.TUTORIAL_DONE_TEXT)
@@ -3608,6 +3608,10 @@ func _maybe_context_tour(busy: bool, step: Dictionary, delta: float) -> void:
 		if not seen.has("shop"):
 			ids.append("shop")
 		start_context_tour(ids, {"fields": GameState.field_limit()})
+	elif str(GameState.current_tip().get("build", "")) != "" and not seen.has("shop"):
+		start_context_tour(["shop"])  # 체험 퀘스트가 처음으로 상점에서 건물을 지으라고 할 때 (연구소, Lv2)
+	elif GameState.trial_step("cook") == "eat" and not seen.has("bag"):
+		start_context_tour(["bag"])  # 첫 요리 체험: 먹기
 	elif GameState.last_built != "" and _built_wait > 2.5 and not seen.has("edit"):
 		start_context_tour(["edit"], {"building": GameData.bname(GameState.last_built)})
 	elif GameState.daily_alert() and not seen.has("daily"):

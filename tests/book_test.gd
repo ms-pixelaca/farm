@@ -39,6 +39,8 @@ func _ready() -> void:
 	check(int(gs.book_entry("crop", "turnip").g) == gs.last_harvest_grade, "가장 좋은 등급 기록")
 	# 요리 (바로 되는 구운 순무)
 	gs.inventory["turnip"] = 5
+	gs.level = maxi(gs.level, 3)  # 부엌과 굽기는 Lv3 (2026-12-03)
+	gs.research_done["grill"] = true
 	gs.cook("roast_turnip")
 	check(gs.book_has("dish", "roast_turnip"), "요리를 만들면 등록")
 	# 이웃, 동물

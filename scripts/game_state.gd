@@ -101,11 +101,12 @@ var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
 var tutorial_done := {}    # 끝낸 안내 단계 {"plant": true, ...}
 var tutorial_over := false # 안내를 다 마쳤거나 건너뛰었는지
+const STORY_ORDER := 2     # 이야기 순서 판 (2: 숲 너머를 Lv10 으로 옮긴 순서, 2026-12-03)
 var story_chapter := 0     # 지금 이야기 장 (GameData.STORY 의 번호). 끝까지 가면 STORY.size()
 var story_seen := false    # 지금 장의 장면을 봤는지 (봐야 목표를 세기 시작해요)
 var story_have := 0        # 지금 장 목표를 얼마나 했는지
 var skills_seen := {}       # 연구를 마치고 장면을 봤는지 {"steam": true}
-var research_done := {"grill": true}  # 마친 연구 (요리 기술 포함)
+var research_done := {}  # 마친 연구 (요리 기술 포함). 굽기도 Lv3 에 연구소에서 배워요 (2026-12-03 사용자)
 var research_now := {"id": "", "left": 0.0}  # 연구소에서 지금 하는 연구
 var _sprinkler_timer := 0.0
 var cooked := {}            # 한 번이라도 만들어 본 요리 {"turnip_soup": true} (처음 만드는 요리는 5분)
@@ -253,6 +254,7 @@ func _advance(seconds: float, clock := -1.0, away := false) -> void:
 	# 날짜가 바뀌면 날씨와 기온도 바뀌니까 (오래 꺼 둔 뒤에도) 하루씩 잘라서 흘려요.
 	# [임시 결정] 다 자란 작물은 시들지 않고 수확할 때까지 기다려요.
 	_grow_fields(total_seconds - seconds, seconds)
+	_pest_trial_bug()
 	if _ripened:
 		_ripened = false
 		_roll_giants()
@@ -278,6 +280,8 @@ func _grow_fields(start: float, seconds: float) -> void:
 		var step := minf(left, maxf(minf(chunk_min, to_next), 0.01))
 		var temp := temperature_of_day(d)
 		var rate := moisture_rate(d) / GameData.SECONDS_PER_DAY  # 1초에 바뀌는 수분
+		var pest_on := pests_open()
+		var pest_mult := pest_chance_mult(d) if pest_on else 0.0
 		_run_sprinklers(step, sprinkled)  # 꺼 둔 동안에도 조각마다 스프링클러가 물을 줘요
 		var dm := rate * step
 		for t in soil:
@@ -294,6 +298,8 @@ func _grow_fields(start: float, seconds: float) -> void:
 			t.grown = float(t.get("grown", 0.0)) + step
 			if condition_good(t, temp):
 				t.good = float(t.get("good", 0.0)) + step
+			if pest_on:
+				_grow_pest(t, step, pest_mult)
 		if done:
 			growing = growing.filter(func(t): return t.crop != "" and not is_ready(t))
 		clock += step
@@ -603,6 +609,9 @@ func act_on_tile(p: Vector2i) -> void:
 		return
 	if t.ground != "soil":
 		return
+	if has_bug(t):
+		shoo_bug(p)
+		return
 	if is_ready(t):
 		harvest(p)
 	else:
@@ -736,7 +745,7 @@ func sea_tile() -> Vector2i:
 func needs_menu(p: Vector2i) -> bool:
 	## 이 칸을 누르면 걸어가지 않고 바로 선택지/상태 창을 여나요?
 	var t = tiles.get(p)
-	return t != null and t.ground == "soil" and t.obstacle == "" and not is_ready(t)
+	return t != null and t.ground == "soil" and t.obstacle == "" and not is_ready(t) and not has_bug(t)
 
 
 func brush_ok(p: Vector2i, action: String) -> bool:
@@ -778,6 +787,8 @@ func do_action(p: Vector2i, action: String) -> void:
 		pick_up_field(p)
 	elif action == "push_tree":
 		push_tree(p)
+	elif action == "shoo":
+		shoo_bug(p)
 	elif action.begins_with("plant:"):
 		var tt = tiles.get(p)
 		if tt != null and tt.ground == "soil" and tt.crop == "" and not tt.tilled and brush != "":
@@ -787,6 +798,69 @@ func do_action(p: Vector2i, action: String) -> void:
 		var th = tiles.get(p)
 		if th != null and th.ground == "soil" and is_ready(th):
 			harvest(p)
+
+
+# ---------------- 병해충 (2026-12-03 사용자: 가볍게) ----------------
+# 자라는 작물에 가끔 벌레가 붙어요 (bug > 0: 붙은 지 몇 초, -1: 이번 작물은 이미 쫓음).
+# 작물은 안 죽고, 오래 두면 bug_harm 이 켜져서 수확 등급이 한 칸 내려가요.
+
+func pests_open() -> bool:
+	return level >= GameData.PEST_LEVEL and tutorial_over
+
+
+func pest_chance_mult(d: int) -> float:
+	## 그날 벌레가 붙는 배율: 비 온 날과 그다음 날 2배, 무당벌레 연구 0.5배
+	var m := 1.0
+	if weather_of_day(d) == "rain" or weather_of_day(d - 1) == "rain":
+		m *= GameData.PEST_RAIN_MULT
+	if researched("ladybug"):
+		m *= GameData.PEST_LADYBUG_MULT
+	return m
+
+
+func has_bug(t) -> bool:
+	return t != null and t.ground == "soil" and t.crop != "" and float(t.get("bug", 0.0)) > 0.0
+
+
+func _grow_pest(t: Dictionary, step: float, mult: float) -> void:
+	var b := float(t.get("bug", 0.0))
+	if b < 0.0:
+		return  # 이번 작물은 이미 한 번 쫓았어요
+	if b > 0.0:
+		t.bug = b + step
+		if t.bug >= GameData.PEST_HARM_SECONDS:
+			t.bug_harm = true
+		return
+	if int(t.get("giant", 0)) > 0:
+		return
+	var chance := 1.0 - pow(1.0 - GameData.PEST_CHANCE_PER_HOUR, step / 3600.0)
+	if randf() < chance * mult:
+		t.bug = 0.01
+
+
+func shoo_bug(p: Vector2i) -> void:
+	var t = tiles.get(p)
+	if not has_bug(t):
+		return
+	if not try_spend(GameData.PEST_COST):
+		return
+	t.bug = -1.0
+	Sfx.play("click")
+	message.emit("벌레를 쫓았어요!" if not t.get("bug_harm", false) else "벌레를 쫓았어요. 너무 오래 둬서 이번 수확은 한 등급 떨어져요")
+	tile_event.emit(p, "clear", "+%d XP" % GameData.PEST_XP)
+	trial_event("pest", "shoo")
+	add_xp(GameData.PEST_XP)
+
+
+func _pest_trial_bug() -> void:
+	## 벌레 쫓기 체험 중인데 벌레가 없으면 자라는 작물 하나에 붙여요 (기다리지 않게)
+	if trial_step("pest") != "shoo":
+		return
+	if _find_tile(func(t): return has_bug(t)).x >= 0:
+		return
+	var p := _find_tile(func(t): return t.ground == "soil" and t.crop != "" and not is_ready(t) and int(t.get("giant", 0)) == 0, true)
+	if p.x >= 0:
+		tiles[p].bug = 0.01
 
 
 func harvest(p: Vector2i) -> void:
@@ -816,6 +890,8 @@ func harvest(p: Vector2i) -> void:
 	t.elapsed = 0.0
 	t.grown = 0.0
 	t.good = 0.0
+	t.bug = 0.0
+	t.bug_harm = false
 	t.tilled = false  # 수확하면 흙이 굳어서 다시 갈아야 해요
 	t.nutrient = max(0, t.nutrient - crop.nutrient_use)
 	_after_harvest(t, cid)
@@ -1007,9 +1083,12 @@ func plant(p: Vector2i, crop_id: String) -> void:
 		t.elapsed = 0.0
 		t.giant = 0
 		t.gchk = false
+		t.bug = 0.0
+		t.bug_harm = false
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
 		tile_event.emit(p, "plant", "+1 XP")
 		tutorial_mark("plant")
+		trial_event("pest", "plant")
 		quest_event("plant")
 		add_xp(1)
 
@@ -1141,11 +1220,14 @@ func grade_counts(crop_id: String) -> Array:
 func harvest_grade(t: Dictionary) -> int:
 	## 키우는 동안 온도·물·영양분이 알맞았던 비율로 등급: 상 2, 중 1, 하 0
 	var r := good_ratio(t)
+	var g := 0
 	if r >= GameData.GRADE_HIGH_RATIO:
-		return 2
-	if r >= GameData.GRADE_MID_RATIO:
-		return 1
-	return 0
+		g = 2
+	elif r >= GameData.GRADE_MID_RATIO:
+		g = 1
+	if t.get("bug_harm", false):
+		g = maxi(0, g - 1)  # 벌레를 오래 둔 작물: 한 등급 아래
+	return g
 
 
 func base_sell_price(crop_id: String) -> float:
@@ -1429,11 +1511,9 @@ func tutorial_step() -> Dictionary:
 	if tutorial_over:
 		return {}
 	for step in GameData.TUTORIAL:
-		if step.id == "build" and has_building("kitchen"):
-			continue  # 부엌이 이미 있으면 (옛 저장) 짓기는 건너뛰어요
 		if step.id == "water" and tutorial_done.get("plant", false) and not tutorial_done.get("water", false) \
 				and (_find_tile(func(t): return t.crop != "" and t.moisture <= 0.0 and not is_ready(t)).x < 0 \
-					or tutorial_done.get("energy", false) or tutorial_done.get("build", false)):
+					or tutorial_done.get("harvest", false)):
 			# 비가 와서(또는 젖은 밭에 심어서) 심은 밭이 다 젖었으면 물 주기는 건너뛰고 끝낸 것으로 적어 둬요.
 			# 그래야 나중에 흙이 말라도 물 주기 안내로 되돌아가지 않아요.
 			tutorial_done["water"] = true
@@ -1447,10 +1527,6 @@ func tutorial_mark(id: String) -> void:
 	if tutorial_over or tutorial_done.get(id, false):
 		return
 	tutorial_done[id] = true
-	if id == "build" and int(inventory.get("turnip", 0)) == 0:
-		# 첫 요리 선물: 밭의 순무가 아직 크는 중이니 할아버지가 하나 줘요
-		inventory["turnip"] = GameData.TUTORIAL_GIFT_TURNIPS
-		message.emit("거북 할아버지가 순무 %d개를 줬어요. 부엌에서 구워 봐요" % GameData.TUTORIAL_GIFT_TURNIPS)
 	if tutorial_step().is_empty():
 		finish_tutorial(true)
 
@@ -1640,6 +1716,9 @@ func trials_check() -> void:
 	if not tutorial_over:
 		return
 	for t in GameData.TRIALS:
+		if trials.has(t.id) and not trials[t.id].done and int(trials[t.id].step) >= t.steps.size():
+			trials[t.id].done = true  # 단계가 줄어든 체험 (연구소 짓기 2026-12-03): 이미 다 했으면 끝
+			trials[t.id].new = false
 		if level < int(t.level) or trials.has(t.id):
 			continue
 		if t.id == "book" and book_total() == 0:
@@ -1657,11 +1736,17 @@ func _trial_prefill(id: String) -> int:
 		"book":
 			return 1 if tours_seen.get("book", false) else 0
 		"lab":
-			if research_done.keys().any(func(k): return k != "grill") or str(research_now.get("id", "")) != "":  # 굽기는 처음부터 알아요
-				return 3
 			if owl_met and has_building("lab"):
 				return 2
 			return 1 if has_building("lab") else 0
+		"cook":
+			if not cooked.is_empty():
+				return 4  # 옛 저장: 이미 요리해 봤으면 끝
+			if has_building("kitchen"):
+				return 2 if researched("grill") else 0
+			return 1 if researched("grill") else 0
+		"pest":
+			return 1 if _find_tile(func(t): return t.ground == "soil" and t.crop != "" and not is_ready(t)).x >= 0 else 0
 		"market":
 			return 1 if has_building("market") else 0
 		"coop", "barn":
@@ -1707,6 +1792,10 @@ func trial_event(id: String, step_id: String) -> void:
 	if idx < t.step:
 		return
 	t.step = idx + 1
+	if id == "cook" and trial_step("cook") == "cook" and int(inventory.get("turnip", 0)) == 0 and cooking.recipe == "":
+		# 첫 요리 선물: 순무가 하나도 없으면 할아버지가 하나 줘요
+		inventory["turnip"] = GameData.TUTORIAL_GIFT_TURNIPS
+		message.emit("거북 할아버지가 순무 %d개를 줬어요. 부엌에서 구워 봐요" % GameData.TUTORIAL_GIFT_TURNIPS)
 	if t.step >= steps.size():
 		_trial_finish(id)
 	save_game()
@@ -1768,6 +1857,8 @@ func _trial_help(id: String) -> Dictionary:
 	var text: String = s.text
 	if t.step == 0:
 		text = str(info.intro) + " " + text
+	if sid == "eat" and energy >= food_cap():
+		text += "\n(배가 불러서 못 먹어요. 일을 좀 하고 와요)"
 	var out := {"id": "trial_%s_%d" % [id, t.step], "target": s.target, "text": text}
 	if s.has("build"):
 		out["build"] = s.build  # 상점을 열면 건물 칸부터
@@ -1789,6 +1880,8 @@ func tip_target() -> Vector2i:
 			return pond_tile()
 		"sea":
 			return sea_tile()
+		"pest":
+			return _find_tile(func(t): return has_bug(t))
 	return Vector2i(-1, -1)
 
 
@@ -1808,12 +1901,6 @@ func tutorial_target() -> Vector2i:
 			return _find_tile(func(t): return t.obstacle == "weed", true)
 		"harvest":
 			return _find_tile(func(t): return t.crop != "")
-		"build":
-			return Vector2i(-1, -1)  # 상점 버튼이 반짝여요
-		"energy":
-			return Vector2i(-1, -1)
-		"cook", "eat", "cook_slow", "collect":
-			return building_tile("kitchen") if has_building("kitchen") else Vector2i(-1, -1)
 		"sell":
 			return building_tile("market") if has_building("market") else Vector2i(-1, -1)
 	return Vector2i(-1, -1)
@@ -2339,8 +2426,15 @@ func claim_story() -> bool:
 	story_chapter += 1
 	story_seen = false
 	story_have = 0
+	_skip_done_east()
 	save_game()
 	return true
+
+
+func _skip_done_east() -> void:
+	## 옛 저장에서 숲 너머를 이미 해서 땅이 열려 있으면, 9장 뒤로 옮긴 숲 너머는 건너뛰어요
+	if story_chapter == expand_chapter() and not story_seen and expansion_open():
+		story_chapter += 1
 
 
 # ---------------- 계절 축제 ----------------
@@ -3009,12 +3103,11 @@ func start_research(id: String) -> bool:
 	message.emit("부엉이 박사가 %s 를 연구하기 시작했어요" % r.name)
 	tip_mark("lab")
 	tip_mark(id)
-	if trial_step("lab") == "research":
-		# 첫 연구 체험: 박사가 처음 한 번은 공짜로 금방 끝내 줘요 (2026-12-03 사용자)
+	if trial_step("cook") == "research" and research_done.is_empty():
+		# 첫 연구(굽기): 박사가 처음 한 번은 공짜로 금방 끝내 줘요 (2026-12-03 사용자)
 		coins += research_cost(id)
 		research_now.left = 0.0
 		message.emit("부엉이 박사: 처음이니 내가 도와주지, 부엉! %s 연구 끝!" % r.name)
-		trial_event("lab", "research")
 	if float(r.seconds) <= 0.0 or float(research_now.left) <= 0.0:
 		_finish_research()
 	save_game()
@@ -3029,6 +3122,8 @@ func _finish_research() -> void:
 	research_now = {"id": "", "left": 0.0}
 	if id in ["sprinkler", "ox"]:
 		trial_event(id, "research")
+	if id == "grill":
+		trial_event("cook", "research")
 	quest_event("research")
 	Sfx.play("chime")
 	# 큰 창 대신 날씨 밑 '연구가 다 되었어요' 알림과 연구소 위 느낌표로 알려요 (hud._update_lab_notice)
@@ -3193,9 +3288,7 @@ func cook(recipe_id: String) -> bool:
 	if first and recipe_id != "roast_turnip":
 		note_recent("cook", recipe_id)
 	Sfx.play("cook")
-	tutorial_mark("cook")
-	if recipe_id == "turnip_skewer":
-		tutorial_mark("cook_slow")
+	trial_event("cook", "cook")
 	quest_event("cook")
 	quest_event("cook_" + recipe_id)
 	if secs <= 0.0:
@@ -3239,7 +3332,6 @@ func collect_cooking() -> void:
 		message.emit("%s 완성! 가방에 넣었어요" % r.name)
 		book_add("dish", id)
 		tile_event.emit(building_tile("kitchen"), "harvest", "+%d XP" % r.xp)
-		tutorial_mark("collect")
 		add_xp(r.xp)
 
 
@@ -3260,7 +3352,7 @@ func eat(recipe_id: String) -> void:
 		message.emit("%s 냠냠! 에너지 +%d (배가 불러서 %d 까지만 찼어요)" % [r.name, energy - before, food_cap()])
 	else:
 		message.emit("%s 냠냠! 에너지 +%d" % [r.name, gain])
-	tutorial_mark("eat")
+	trial_event("cook", "eat")
 	quest_event("eat")
 	Sfx.play("eat")
 
@@ -3494,7 +3586,7 @@ func new_game() -> void:
 	story_seen = false
 	story_have = 0
 	skills_seen = {}
-	research_done = {"grill": true}
+	research_done = {}
 	research_now = {"id": "", "left": 0.0}
 	discovered = {}
 	cooked = {}
@@ -3786,8 +3878,8 @@ func place_building(p: Vector2i, exact := false) -> bool:
 	var bk := GameData.bkind(kind)
 	if bk in ["lab", "market", "coop", "barn"]:
 		trial_event(bk, "build")
-	if kind == "kitchen":
-		tutorial_mark("build")
+	if bk == "kitchen":
+		trial_event("cook", "build")
 	save_game()
 	return true
 
@@ -4371,7 +4463,7 @@ func _new_tile(ground: String, obstacle: String) -> Dictionary:
 	# last/streak/rot: 예전 돌려짓기 칸 (지금은 안 써요, 저장 모양 유지). giant: 거대 작물 네 칸 중 몇째 (0 아님, 1~4). gchk: 거대 작물 확인 끝
 	return {"ground": ground, "obstacle": obstacle, "crop": "", "elapsed": 0.0,
 			"moisture": 0.0, "tilled": false, "nutrient": 100, "grown": 0.0, "good": 0.0,
-			"last": "", "streak": 0, "rot": "", "giant": 0, "gchk": false}
+			"last": "", "streak": 0, "rot": "", "giant": 0, "gchk": false, "bug": 0.0, "bug_harm": false}
 
 
 # ---------------- 저장/불러오기 ----------------
@@ -4425,6 +4517,7 @@ func save_game() -> void:
 		"tours_seen": tours_seen,
 		"story_chapter": story_chapter,
 		"story_seen": story_seen,
+		"story_order": STORY_ORDER,
 		"story_have": story_have,
 		"skills_seen": skills_seen,
 		"research_done": research_done,
@@ -4556,10 +4649,17 @@ func load_game() -> bool:
 	story_chapter = clampi(int(data.get("story_chapter", 0)), 0, GameData.STORY.size())
 	story_seen = bool(data.get("story_seen", false))
 	story_have = int(data.get("story_have", 0))
+	if int(data.get("story_order", 1)) < STORY_ORDER:
+		# 옛 순서 (숲 너머가 4장): 숲 너머가 9장 뒤로 갔어요. 달걀~김장(옛 5~9장)은 한 칸씩 앞으로
+		if story_chapter == 3:
+			story_seen = false  # 숲 너머를 하던 중: 그 장은 Lv10 에 다시 와요 (땅이 이미 열렸으면 그때 건너뛰어요)
+			story_have = 0
+		elif story_chapter >= 4 and story_chapter <= 8:
+			story_chapter -= 1
 	skills_seen = {}
 	for k in data.get("skills_seen", {}):
 		skills_seen[k] = bool(data.skills_seen[k])
-	research_done = {"grill": true}
+	research_done = {}  # 옛 저장에는 처음부터 알던 굽기가 이미 들어 있어요
 	if data.has("research_done"):
 		for k in data.research_done:
 			if not research_info(str(k)).is_empty():  # 없앤 연구(황금 괭이 등)는 버려요
@@ -4722,6 +4822,7 @@ func load_game() -> bool:
 	if not expansion_open() and (story_chapter > ec or (story_chapter == ec and story_seen)):
 		open_expansion()
 	elif expansion_open():
+		_skip_done_east()
 		for g in GATE_TILES:  # 예전에 2칸으로 열린 숲길을 4칸으로 넓혀요
 			if tiles.has(g) and tiles[g].ground == "forest":
 				tiles[g].ground = "path"
