@@ -121,6 +121,10 @@ var raccoon_visit := -1    # 너구리가 몇 번째로 온 건지 (바뀌면 �
 var raccoon_sold := {}     # 이번에 너구리에게서 산 개수 {"energy_candy": 1}
 var raccoon_bought := 0    # 이번에 너구리가 사 간 찾는 물건 개수
 var tips_done := {}        # 끝낸 새 기능 안내 {"coop": true, ...}
+var tips_shown := {}       # 안내가 열린 순번 {id: n} (나중에 열린 안내가 먼저 나와요)
+var trials := {}           # 체험 퀘스트 {"fishing": {"step": 0, "done": false, "new": true}} (GameData.TRIALS)
+var trial_done_text := ""  # 방금 끝낸 체험 퀘스트의 할아버지 마무리 말 (hud 가 보여 주고 비워요)
+var fish_free_cast := false # 첫 낚시 체험 중 놓치면 다음 한 번은 에너지 없이 던져요 (저장 안 함)
 var tours_seen := {}       # 본 상황 안내 {"shop": true, ...} (GameData.CONTEXT_TOURS)
 var help_goal := ""        # 할 일 창에서 '어떻게?'를 누른 목표 (할아버지가 방법을 알려 줘요, 저장 안 함)
 var last_built := ""       # 방금 지은 건물 (꾸미기 안내에서 이름을 불러요, 저장 안 함)
@@ -498,6 +502,7 @@ func add_xp(amount: int) -> void:
 			_unlock_buildings()
 		note_recent("level", "")
 		leveled_up.emit(level, unlock)
+	trials_check()
 
 
 func xp_progress() -> Vector2:
@@ -621,6 +626,7 @@ func start_fishing(p: Vector2i) -> void:
 		message.emit("Lv.%d 이 되면 거북 할아버지가 낚싯대를 줘요" % GameData.FISH_LEVEL)
 		return
 	fishing = {"tile": p, "phase": "ready", "t": 0.0, "where": "sea" if tiles[p].ground == "sea" else "fresh"}
+	trial_event("fishing", "go")
 	open_place.emit("fish")
 
 
@@ -678,9 +684,11 @@ func fish_roll(r: float) -> String:
 
 func fish_cast() -> String:
 	## 찌를 던져요: 에너지를 내고 무는 물고기를 정해요. 에너지가 없으면 ""
-	if not try_spend(GameData.FISH_COST):
+	if fish_free_cast:
+		fish_free_cast = false  # 첫 낚시 체험: 놓친 뒤 한 번은 에너지 없이
+	elif not try_spend(GameData.FISH_COST):
 		return ""
-	tip_mark("fishing")
+	trial_event("fishing", "cast")  # 던지기만으로는 체험이 끝나지 않아요 (물고기를 잡고 도감까지)
 	Sfx.play("water", -4.0)
 	return fish_roll(randf())
 
@@ -706,6 +714,9 @@ func fish_catch(id: String, size_cm: int) -> Dictionary:
 	quest_event("fish")
 	if first and not f.get("junk", false):
 		note_recent("fish", id)
+	if not f.get("junk", false):
+		fish_free_cast = false
+		trial_event("fishing", "catch")  # 조개 투자 증서는 도감에만, 첫 물고기 목표는 남아요
 	Sfx.play("coin" if f.get("junk", false) else "harvest")
 	save_game()
 	return {"first": first, "record": record}
@@ -1458,6 +1469,9 @@ func current_tip() -> Dictionary:
 		if not asked.is_empty():
 			return asked  # 할 일 창에서 '어떻게?'를 눌렀어요
 		help_goal = ""
+	# 가장 늦게 열린 안내부터 (같이 열린 것끼리는 목록 순서)
+	# (2026-12-03 플레이 테스트: 남겨 둔 Lv2 연구소 안내가 뒤에 열린 기능을 가렸어요)
+	var open_now := []
 	for tip in GameData.FEATURE_TIPS:
 		if level >= tip.level and not tips_done.get(tip.id, false):
 			if tip.target in GameData.BUILDINGS and not has_building(tip.target):
@@ -1472,7 +1486,17 @@ func current_tip() -> Dictionary:
 			if tip.has("build") and has_building(tip.build):
 				tips_done[tip.id] = true  # 이미 지었으면 '지어 보게' 안내는 끝
 				continue
-			return tip
+			open_now.append(tip)
+	var fresh := open_now.filter(func(t): return not tips_shown.has(t.id))
+	fresh.reverse()  # 같이 열린 것 중 목록 앞쪽이 가장 큰 순번
+	for t in fresh:
+		tips_shown[t.id] = tips_shown.size() + 1
+	var best := {}
+	for t in open_now:
+		if best.is_empty() or int(tips_shown[t.id]) > int(tips_shown[best.id]):
+			best = t
+	if not best.is_empty():
+		return best
 	# 이야기 목표에 건물이나 동물이 필요한데 없으면, 할아버지가 먼저 알려 줘요 (단계마다 한 번)
 	var c := story_current()
 	if story_seen and not c.is_empty() and not story_ready():
@@ -1485,6 +1509,8 @@ func current_tip() -> Dictionary:
 func goal_help(goal: String) -> Dictionary:
 	## 할 일/이야기 목표를 하려면 무엇을 어디서 해야 하는지. 거북 할아버지 말 + 가리킬 곳(target).
 	## auto: 건물이나 동물이 없어서 못 하는 상태 (이야기 목표면 먼저 알려 줘요)
+	if goal.begins_with("trial:"):
+		return _trial_help(goal.substr(6))
 	match goal:
 		"sell":
 			if not has_building("market"):
@@ -1600,6 +1626,107 @@ func tip_mark(id: String) -> void:
 		return
 	tips_done[id] = true
 	save_game()
+
+
+# ---------------- 체험 퀘스트 (2026-12-03 사용자) ----------------
+
+func trials_check() -> void:
+	## 레벨이 된 체험 퀘스트를 '할 일'에 넣어요 (한 번씩만). 이미 해 본 행동은 완료로 쳐요
+	if not tutorial_over:
+		return
+	for t in GameData.TRIALS:
+		if level >= int(t.level) and not trials.has(t.id):
+			trials[t.id] = {"step": 0, "done": false, "new": true}
+			if t.id == "fishing":
+				for f in GameData.FISH_ORDER:
+					if not GameData.FISH[f].get("junk", false) and book_has("fish", f):
+						trial_event("fishing", "catch")  # 이미 낚아 봤으면 도감 보기만 남아요
+						break
+
+
+func trial_step(id: String) -> String:
+	## 지금 해야 할 단계 id ("" = 없거나 끝남)
+	var t = trials.get(id)
+	if t == null or t.done:
+		return ""
+	var steps: Array = GameData.trial_info(id).steps
+	return str(steps[t.step].id) if t.step < steps.size() else ""
+
+
+func trial_event(id: String, step_id: String) -> void:
+	## 그 단계를 했어요. 뒤 단계를 먼저 했으면 앞 단계도 한 걸로 쳐요
+	var t = trials.get(id)
+	if t == null or t.done:
+		return
+	var steps: Array = GameData.trial_info(id).steps
+	var idx := -1
+	for i in steps.size():
+		if steps[i].id == step_id:
+			idx = i
+	if idx < t.step:
+		return
+	t.step = idx + 1
+	if t.step >= steps.size():
+		_trial_finish(id)
+	save_game()
+
+
+func _trial_finish(id: String) -> void:
+	var info := GameData.trial_info(id)
+	var t: Dictionary = trials[id]
+	t.done = true
+	t.new = false
+	fish_free_cast = false
+	if help_goal == "trial:" + id:
+		help_goal = ""
+	_give(info.reward)
+	message.emit("체험 완료! %s (%s)" % [info.title, GameData.reward_text(info.reward)])
+	trial_done_text = str(info.get("done", ""))
+
+
+func trials_open() -> Array:
+	## 아직 안 끝낸 체험 퀘스트 id (열린 순서)
+	var out := []
+	for t in GameData.TRIALS:
+		if trials.has(t.id) and not trials[t.id].done:
+			out.append(t.id)
+	return out
+
+
+func trial_new() -> String:
+	## 아직 알림을 안 본 체험 퀘스트 (작은 알림으로 알려요)
+	for id in trials_open():
+		if trials[id].new:
+			return id
+	return ""
+
+
+func trial_later(id: String) -> void:
+	## '나중에': 알림만 닫아요. 퀘스트는 할 일에 그대로
+	if trials.has(id):
+		trials[id].new = false
+		save_game()
+
+
+func trial_go(id: String) -> void:
+	## '해 보기': 거북 할아버지가 지금 단계의 갈 곳을 짚어 줘요
+	if trials.has(id):
+		trials[id].new = false
+		help_goal = "trial:" + id
+		save_game()
+
+
+func _trial_help(id: String) -> Dictionary:
+	var sid := trial_step(id)
+	if sid == "":
+		return {}
+	var info := GameData.trial_info(id)
+	var t: Dictionary = trials[id]
+	var s: Dictionary = info.steps[t.step]
+	var text: String = s.text
+	if t.step == 0:
+		text = str(info.intro) + " " + text
+	return {"id": "trial_%s_%d" % [id, t.step], "target": s.target, "text": text}
 
 
 func tip_target() -> Vector2i:
@@ -2045,7 +2172,7 @@ func claim_attendance() -> bool:
 
 func daily_alert() -> bool:
 	## 받을 보상이 있으면 true (버튼에 빨간 점)
-	return story_ready() or attend_ready() or bonus_ready() or quests.any(func(q): return not q.claimed and q.have >= q.need)
+	return story_ready() or attend_ready() or bonus_ready() or quests.any(func(q): return not q.claimed and q.have >= q.need) or trial_new() != ""
 
 
 # ---------------- 해달 이야기 ----------------
@@ -3293,6 +3420,10 @@ func new_game() -> void:
 	intro_seen = false
 	tutorial_done = {}
 	tips_done = {}
+	tips_shown = {}
+	trials = {}
+	trial_done_text = ""
+	fish_free_cast = false
 	tours_seen = {}
 	last_built = ""
 	story_chapter = 0
@@ -4219,6 +4350,8 @@ func save_game() -> void:
 		"build_by_shop": build_by_shop,
 		"owl_met": owl_met,
 		"tips_done": tips_done,
+		"trials": trials,
+		"tips_shown": tips_shown,
 		"tours_seen": tours_seen,
 		"story_chapter": story_chapter,
 		"story_seen": story_seen,
@@ -4337,6 +4470,19 @@ func load_game() -> bool:
 	var tdn = data.get("tips_done", {})
 	for k in tdn:
 		tips_done[k] = bool(tdn[k])
+	tips_shown = {}
+	var tsh = data.get("tips_shown", {})
+	if typeof(tsh) == TYPE_DICTIONARY:
+		for k in tsh:
+			tips_shown[str(k)] = int(tsh[k])
+	trials = {}
+	var trd = data.get("trials", {})
+	if typeof(trd) == TYPE_DICTIONARY:
+		for k in trd:
+			var v = trd[k]
+			if typeof(v) == TYPE_DICTIONARY and not GameData.trial_info(str(k)).is_empty():
+				trials[str(k)] = {"step": int(v.get("step", 0)), "done": bool(v.get("done", false)), "new": bool(v.get("new", false))}
+	fish_free_cast = false
 	story_chapter = clampi(int(data.get("story_chapter", 0)), 0, GameData.STORY.size())
 	story_seen = bool(data.get("story_seen", false))
 	story_have = int(data.get("story_have", 0))
@@ -4712,6 +4858,7 @@ func _load_book(data: Dictionary) -> void:
 	book_free = {}
 	for k in data.get("book_free", {}):
 		book_free[str(k)] = true
+	trials_check()  # 옛 저장: 이미 Lv7 이 넘었으면 첫 낚시 체험이 생겨요 (해 본 건 완료로)
 	book_sync(true)  # 옛 저장: 이미 거둔 작물, 만든 요리, 있는 동물, 만난 이웃을 채워요
 
 

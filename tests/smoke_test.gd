@@ -792,8 +792,7 @@ func _ready() -> void:
 	gs.feed_animals("coop")
 	check(not gs.tips_done.get("coop", false) or gs.current_tip().id != "coop", "닭 먹이를 주면 닭장 안내 끝")
 	gs.tip_mark("coop")
-	check(gs.current_tip().id == "fishing" and gs.tip_target() == gs.pond_tile(), "Lv3 낚싯대 안내가 연못을 가리킴")
-	gs.tip_mark("fishing")
+	check(gs.current_tip().get("id", "") != "fishing", "낚시는 기능 안내 대신 할 일의 체험 퀘스트로 (2026-12-03)")
 	gs.save_game()
 	gs.load_game()
 	check(gs.tips_done.get("coop", false) and gs.current_tip().get("id", "") != "coop", "안내 진행이 저장됨")
@@ -1209,6 +1208,54 @@ func _ready() -> void:
 	check(gs.tiles.size() == gs.MAP_W * gs.MAP_H and gs.tiles[Vector2i(6, gs.LAND_H - 1)].ground == "sand", "옛 저장에도 바닷가가 생겨요")
 	for id in GameData.FISH_ORDER:
 		check(ResourceLoader.exists("res://assets/art/item_%s.png" % id), "%s 그림" % id)
+	# ----- 체험 퀘스트: 첫 낚시 (2026-12-03 사용자) -----
+	gs.reset_game()
+	gs.tutorial_over = true
+	gs.intro_seen = true
+	gs.test_weather = "sunny"
+	gs.total_seconds = 100.0
+	gs.level = 2
+	gs.xp = GameData.LEVEL_XP[1]
+	check(gs.current_tip().id == "build_lab", "Lv2: 연구소 짓기 안내")
+	gs.xp = GameData.LEVEL_XP[5]  # Lv6, 연구소 안내는 남겨 둔 채
+	gs.level = 6
+	gs.trials_check()
+	check(gs.trials_open().is_empty(), "Lv6 에는 첫 낚시 체험이 없음")
+	var tip6: Dictionary = gs.current_tip()
+	check(tip6.id != "build_lab" and int(tip6.level) >= 5, "남겨 둔 Lv2 안내보다 뒤에 열린 안내가 먼저: " + str(tip6.id))
+	gs.add_xp(GameData.LEVEL_XP[6] - gs.xp)
+	check(gs.level == 7 and gs.trial_new() == "fishing" and gs.trial_step("fishing") == "go", "Lv7 이 되면 할 일에 첫 낚시 체험 + 새 알림")
+	check(gs.daily_alert(), "새 체험이 생기면 할 일 버튼에 빨간 점")
+	gs.trial_later("fishing")
+	check(gs.trial_new() == "" and gs.trials_open() == ["fishing"], "'나중에'는 알림만 닫고 퀘스트는 남음")
+	gs.trial_go("fishing")
+	var th: Dictionary = gs.current_tip()
+	check(th.get("target", "") == "pond" and gs.tip_target() == gs.pond_tile() and str(th.text).contains("낚싯대"), "'해 보기': 할아버지가 개울을 가리킴")
+	gs.act_on_tile(gs.pond_tile())
+	check(gs.trial_step("fishing") == "cast", "개울에 가면 '찌 던지기' 단계")
+	gs.energy = 50
+	gs.fish_cast()
+	check(gs.trial_step("fishing") == "catch" and gs.energy == 50 - GameData.FISH_COST, "던지기만으로는 끝나지 않음 (물고기를 잡아야)")
+	gs.fish_free_cast = true  # 놓쳤을 때 낚시 창이 켜 줘요
+	gs.fish_cast()
+	check(gs.energy == 50 - GameData.FISH_COST and not gs.fish_free_cast, "첫 체험 중 놓치면 다시 던질 때 에너지를 안 씀")
+	gs.fish_catch("shell_bond", 0)
+	check(gs.trial_step("fishing") == "catch" and gs.book_has("fish", "shell_bond"), "조개 투자 증서는 도감에만, 첫 물고기 목표는 남음")
+	gs.fish_catch("crucian", 20)
+	check(gs.trial_step("fishing") == "book" and gs.current_tip().get("target", "") == "book", "물고기를 잡으면 '도감 보기' 단계, 도감 버튼을 가리킴")
+	gs.tip_mark(gs.current_tip().id)
+	check(gs.help_goal == "" and gs.trial_step("fishing") == "book", "'알겠네'를 눌러도 체험은 끝나지 않음")
+	gs.save_game()
+	gs.load_game()
+	check(gs.trial_step("fishing") == "book" and gs.trials.fishing.step == 3, "체험 진행이 저장됨")
+	var coins_t: int = gs.coins
+	gs.trial_event("fishing", "book")
+	check(gs.trials.fishing.done and gs.trials_open().is_empty() and gs.coins == coins_t + int(GameData.trial_info("fishing").reward.coins), "도감에서 기록을 보면 체험 완료 + 보상")
+	check(gs.trial_done_text != "", "완료하면 할아버지 마무리 말")
+	# 이미 낚아 본 옛 저장은 도감 보기만 남아요
+	gs.trials = {}
+	gs.trials_check()
+	check(gs.trial_step("fishing") == "book", "먼저 해 본 행동은 완료로 인정 (낚아 봤으면 도감 보기만)")
 	# ----- 농사 깊이: 돌려짓기, 거대 작물, 품평회 (2026-12-02) -----
 	gs.reset_game()
 	gs.tutorial_over = true

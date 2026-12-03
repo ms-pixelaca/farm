@@ -12,6 +12,8 @@ const INK := Color(0.29, 0.18, 0.13)
 var _date_label: Label
 var _weather_icon: TextureRect
 var _lab_notice: Button          # 날씨 밑 '연구가 다 되었어요' 알림
+var _trial_notice: PanelContainer  # 날씨 밑 '새 체험: 첫 낚시  해 보기 / 나중에' 알림 (2026-12-03 사용자)
+var _trial_notice_label: Label
 var _level_label: Label
 var _xp_bar: ProgressBar
 var _energy_label: Label
@@ -419,6 +421,52 @@ func _ready() -> void:
 		_open_lab())
 	_main_hud.add_child(_lab_notice)
 	_lab_notice.visible = false
+
+	# ----- 날씨 밑: 새 체험 퀘스트 알림 (메인 이야기 중에도 작게 알려 줘요) -----
+	_trial_notice = PanelContainer.new()
+	var tnb := _round_style(Color("#eaf6dc"), Color("#7cc650"), 3, 25)
+	tnb.content_margin_left = 12
+	tnb.content_margin_right = 10
+	tnb.content_margin_top = 4
+	tnb.content_margin_bottom = 4
+	_trial_notice.add_theme_stylebox_override("panel", tnb)
+	_trial_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_trial_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_trial_notice.position.y = 72
+	var tnr := HBoxContainer.new()
+	tnr.add_theme_constant_override("separation", 10)
+	_trial_notice.add_child(tnr)
+	var tnf := TextureRect.new()
+	tnf.texture = _story_face_texture("turtle")
+	tnf.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tnf.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tnf.custom_minimum_size = Vector2(44, 44)
+	tnr.add_child(tnf)
+	_trial_notice_label = _ink_label("", 22)
+	_trial_notice_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tnr.add_child(_trial_notice_label)
+	var tn_go := _shop_button("해 보기")
+	tn_go.custom_minimum_size = Vector2(96, 44)
+	tn_go.pressed.connect(func():
+		var id := GameState.trial_new()
+		_close_tile_menu()
+		GameState.trial_go(id))
+	tnr.add_child(tn_go)
+	var tn_later := _shop_button("나중에")
+	tn_later.custom_minimum_size = Vector2(90, 44)
+	var tlst := _round_style(Color("#e8d4b0"), Color.WHITE, 3, 26)
+	tn_later.add_theme_stylebox_override("normal", tlst)
+	tn_later.add_theme_stylebox_override("hover", tlst)
+	tn_later.add_theme_color_override("font_color", INK)
+	tn_later.add_theme_color_override("font_hover_color", INK)
+	tn_later.add_theme_color_override("font_pressed_color", INK)
+	tn_later.add_theme_constant_override("outline_size", 0)
+	tn_later.pressed.connect(func():
+		GameState.trial_later(GameState.trial_new())
+		show_message("'할 일'에 남겨 뒀어요. 언제든 해 봐요"))
+	tnr.add_child(tn_later)
+	_main_hud.add_child(_trial_notice)
+	_trial_notice.visible = false
 
 	# ----- 알림 메시지 -----
 	_toast = Label.new()
@@ -2688,7 +2736,7 @@ func _open_daily() -> void:
 
 func _daily_sig() -> String:
 	return "%s|%s|%s|%d|%d|%s|%d" % [GameState.quest_date, str(GameState.quests), GameState.quest_bonus_claimed, GameState.attend_count,
-			GameState.story_chapter, GameState.story_seen, GameState.story_progress()]
+			GameState.story_chapter, GameState.story_seen, GameState.story_progress()] + str(GameState.trials)
 
 
 func _fill_daily() -> void:
@@ -2696,6 +2744,7 @@ func _fill_daily() -> void:
 	for c in _daily_box.get_children():
 		c.queue_free()
 	_fill_story_row()
+	_fill_trial_rows()
 	# ----- 출석 -----
 	_daily_box.add_child(_ink_label("출석 보상 (하루에 한 번)", 24))
 	var cells := HBoxContainer.new()
@@ -2851,6 +2900,47 @@ func _fill_story_row() -> void:
 			_daily_layer.visible = false
 			show_story())
 		h.add_child(again)
+
+
+func _fill_trial_rows() -> void:
+	## 체험 퀘스트: 새 기능이 열리면 한 번씩. 단계 표시 + '해 보기'(할아버지가 갈 곳을 짚어 줘요)
+	for id in GameState.trials_open():
+		var info := GameData.trial_info(id)
+		var t: Dictionary = GameState.trials[id]
+		var row := PanelContainer.new()
+		var sb := _round_style(Color("#eaf6dc"), Color("#7cc650") if t.new else Color(0, 0, 0, 0), 3, 16)
+		sb.set_content_margin_all(10)
+		row.add_theme_stylebox_override("panel", sb)
+		_daily_box.add_child(row)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		row.add_child(h)
+		var face := TextureRect.new()
+		face.texture = _story_face_texture(str(info.get("who", "turtle")))
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		face.custom_minimum_size = Vector2(70, 70)
+		h.add_child(face)
+		var left := VBoxContainer.new()
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(left)
+		left.add_child(_ink_label("체험 · %s%s  (보상 %s)" % [info.title, "  NEW" if t.new else "", GameData.reward_text(info.reward)], 22))
+		var parts := []
+		for i in info.steps.size():
+			var nm: String = info.steps[i].name
+			parts.append(("✓ " + nm) if i < t.step else (("▶ " + nm) if i == t.step else nm))
+		var st := _ink_label(" → ".join(parts), 18)
+		st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		st.custom_minimum_size = Vector2(480, 0)
+		left.add_child(st)
+		var b := _shop_button("해 보기")
+		b.add_theme_stylebox_override("normal", _round_style(Color("#5aa0e0"), Color.WHITE, 3, 18))
+		b.add_theme_stylebox_override("hover", _round_style(Color("#6ab0f0"), Color.WHITE, 3, 18))
+		var tid: String = id
+		b.pressed.connect(func():
+			GameState.trial_go(tid)
+			_daily_layer.visible = false)
+		h.add_child(b)
 
 
 func _add_help_button(h: Control, goal: String) -> void:
@@ -3431,6 +3521,12 @@ func _update_guide(delta: float) -> void:
 			else:
 				_guide_text.text = _keep_words(GameData.TUTORIAL_DONE_TEXT)
 				_guide_done_time = 6.0
+		if GameState.trial_done_text != "" and not busy and not tool_busy:
+			# 체험 퀘스트를 마쳤어요: 할아버지 마무리 한마디
+			_set_guide_who("turtle")
+			_guide_text.text = _keep_words(GameState.trial_done_text)
+			GameState.trial_done_text = ""
+			_guide_done_time = 7.0
 		if _guide_done_time > 0.0:
 			_guide_done_time -= delta
 			_guide_tip = ""
@@ -6318,8 +6414,25 @@ func _update_lab_notice() -> void:
 		_lab_notice.modulate.a = 0.85 + 0.15 * sin(Time.get_ticks_msec() / 250.0)
 	else:
 		_lab_notice.visible = false
+	# 새 체험 퀘스트 알림 (연구 알림이 있으면 그 밑에)
+	var tid := GameState.trial_new()
+	var tshow := tid != "" and not (_levelup.visible or _story.visible or _intro.visible or _title.visible or _talk_layer.visible or _tour_layer.visible or _fishing.visible or _result_layer.visible)
+	if tshow:
+		var tt := "새 체험 · %s" % GameData.trial_info(tid).title
+		if _trial_notice_label.text != tt:
+			_trial_notice_label.text = tt
+		_trial_notice.position.y = 130.0 if _lab_notice.visible else 72.0
+		if not _trial_notice.visible:
+			_trial_notice.visible = true
+			_trial_notice.reset_size()
+			_trial_notice.pivot_offset = _trial_notice.size / 2.0
+			_trial_notice.scale = Vector2(0.6, 0.6)
+			create_tween().tween_property(_trial_notice, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		_trial_notice.visible = false
 	# 알림이 있으면 짧은 글 알림은 그 밑으로 내려요
-	_toast.position.y = 150 if _lab_notice.visible and _main_hud.visible else 76
+	var notices := int(_lab_notice.visible) + int(_trial_notice.visible)
+	_toast.position.y = (76 + 64 * notices + (10 if notices > 0 else 0)) if _main_hud.visible else 76
 
 
 func show_message(text: String) -> void:
@@ -6833,6 +6946,8 @@ func _open_book() -> void:
 			if GameState.book_can_claim(tab) or GameState.book_new_count(tab) > 0:
 				_book_tab = tab
 				break
+	if GameState.trial_step("fishing") == "book":
+		_book_tab = "fish"  # 첫 낚시 체험: 방금 낚은 물고기 칸부터
 	_book_sel = ""
 	_fill_book()
 	_book_layer.visible = true
@@ -6906,6 +7021,8 @@ func _fill_book() -> void:
 					break
 		if _book_sel == "":
 			_book_sel = ids[0]
+	if tab == "fish" and GameState.book_has("fish", _book_sel) and not GameData.FISH[_book_sel].get("junk", false):
+		GameState.trial_event("fishing", "book")  # 첫 낚시 체험: 도감에서 기록을 봤어요
 	for id in ids:
 		_book_grid.add_child(_book_card(tab, id))
 	if tab == "dish":

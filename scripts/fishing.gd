@@ -198,6 +198,10 @@ func _catch(skill: float) -> void:
 
 func _miss(text: String) -> void:
 	miss_text = text
+	if GameState.trial_step("fishing") in ["cast", "catch"]:
+		# 첫 낚시 체험 중엔 놓쳐도 에너지 없이 한 번 더 (2026-12-03 사용자)
+		GameState.fish_free_cast = true
+		miss_text += "\n거북 할아버지: 괜찮네, 처음엔 다 그래. 이번엔 에너지 없이 다시 던져 보게!"
 	Sfx.play("nope", -6.0)
 	_set_phase("miss")
 
@@ -251,7 +255,7 @@ func _refresh() -> void:
 	var show_btns := phase in ["ready", "got", "miss"]
 	_btn_cast.visible = show_btns
 	_btn_stop.visible = true
-	_btn_cast.text = ("던지기" if phase == "ready" else "또 던지기") + " (에너지 %d)" % GameData.FISH_COST
+	_btn_cast.text = ("던지기" if phase == "ready" else "또 던지기") + (" (무료)" if GameState.fish_free_cast else " (에너지 %d)" % GameData.FISH_COST)
 	_btn_cast.size = Vector2(300, 58)
 	_btn_cast.position = Vector2(PANEL_W - 300 - 180 - 30, _panel_h() - 72)
 	_btn_stop.size = Vector2(170, 58)
@@ -267,6 +271,8 @@ func _refresh() -> void:
 			_hint.text = "지금 %s 사는 물고기 (%s). 계절, 밤낮, 비에 따라 달라져요" % ["바다에" if sea else "개울과 연못에", when]
 			for id in GameState.fish_now():
 				_row.add_child(_fish_slot(id))
+			if GameState.trial_step("fishing") in ["cast", "catch"]:
+				_hint.text = "거북 할아버지: '던지기'를 눌러 보게! 찌가 쏙 잠기면 톡, 바늘이 초록 칸에 오면 또 톡!"
 		"wait":
 			_title.text = "찌를 보고 있어요..."
 			_hint.text = "찌가 쏙 잠기면 화면을 톡! 너무 일찍 누르면 도망가요"
@@ -287,7 +293,9 @@ func _refresh() -> void:
 				var size_text := "%dcm" % result.size
 				_title.text = "%s 낚았다! %s" % [GameData.item_name(result.id), size_text]
 				var lines := []
-				if result.first:
+				if GameState.trial_step("fishing") == "book":
+					lines.append("거북 할아버지: 잘했네! '그만하기'를 누르고 도감에서 기록을 보게")
+				elif result.first:
 					lines.append("처음 낚은 물고기예요! 도감에 새로 기록했어요")
 				elif result.record:
 					lines.append("최고 기록이에요!")
