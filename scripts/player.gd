@@ -170,6 +170,9 @@ func go_and_act(tile: Vector2i, action := "") -> void:
 	_plan_path()
 
 
+var guide_lift := 0.0    # 안내 상자를 피해 화면을 내릴 만큼 (월드 픽셀)
+var lift_applied := 0.0  # 지금 실제로 내려간 만큼 (부드럽게 따라가요)
+var _fish_off := 0.0     # 낚시 중 화면 내리기
 var _path: Array[Vector2] = []   # 목표까지 돌아가는 길 (칸 가운데들). 나무나 건물이 막고 있으면 돌아서 가요
 
 
@@ -340,7 +343,10 @@ func _process(delta: float) -> void:
 
 	position = Iso.to_screen(grid_pos)
 	# 낚시 중에는 화면을 조금 내려서 아래 낚시 창 위로 해달과 연못이 보이게 해요
-	camera.offset.y = lerpf(camera.offset.y, 150.0 if GameState.fishing.phase != "" else 0.0, minf(1.0, delta * 6.0))
+	_fish_off = lerpf(_fish_off, 150.0 if GameState.fishing.phase != "" else 0.0, minf(1.0, delta * 6.0))
+	# 처음 안내 중 아래 안내 상자가 가리킬 밭을 덮으면 화면을 조금 내려서 밭이 상자 위로 보이게 해요 (hud 가 guide_lift 를 정해요)
+	lift_applied = lerpf(lift_applied, guide_lift, minf(1.0, delta * 4.0))
+	camera.offset.y = _fish_off + lift_applied
 	_update_anim(delta, dir)
 	farm.cursor_tile = _target if _has_target else facing_tile()
 

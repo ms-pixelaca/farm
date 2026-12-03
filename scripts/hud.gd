@@ -97,6 +97,9 @@ var _talk_gift_box: HFlowContainer
 var _guide: Control
 var _guide_text: Label
 var _guide_done_time := 0.0
+var _end_wait := 0.0       # 첫 수확 뒤 마무리 인사까지 기다린 시간 (수확 뱃지와 +XP 를 먼저 보게)
+var _story_rest := 0.0     # 대화가 끝난 뒤 이야기 장면을 바로 잇지 않고 쉬는 시간
+const END_TALK_DELAY := 2.5
 var _place_done: Button      # 놓기 막대의 '다 했어요/그만두기' 버튼
 var _place_build: Button     # 놓기 막대의 '여기에 짓기' 버튼 (상점에서 산 건물)
 var _guide_ok := ""          # 지금 안내가 "알겠네" 로 넘기는 단계면 그 id
@@ -738,6 +741,7 @@ func _process(delta: float) -> void:
 	_update_tile_menu()
 	_update_guide(delta)
 	_update_stick()
+	_update_guide_lift()
 	_fit_windows()
 	_update_title()
 	var turtle = get_node_or_null("../Turtle")
@@ -1969,8 +1973,9 @@ func _pick_choice(more: Array) -> void:
 
 func _maybe_show_story() -> void:
 	# 연구 완료 장면은 저절로 띄우지 않아요. 연구소(또는 날씨 밑 알림)를 누르면 부엉이 박사가 설명해요
-	if _story.visible or not GameState.story_scene_pending():
-		return
+	_story_rest = maxf(0.0, _story_rest - get_process_delta_time())
+	if _story.visible or not GameState.story_scene_pending() or _story_rest > 0.0 or _tutorial_running:
+		return  # _tutorial_running: 첫 수확 뒤 할아버지 마무리 인사가 먼저예요
 	if _guide_done_time > 0.0:
 		return  # 안내를 막 마쳤으면 할아버지 마지막 인사를 먼저 읽게 해요
 	if _intro.visible or _title.visible or _tour_layer.visible or _levelup.visible or _fest_layer.visible or _raccoon_layer.visible or _talk_layer.visible or _shop_layer.visible or _kitchen_layer.visible \
@@ -3428,6 +3433,27 @@ func _update_stick() -> void:
 	_stick.position = Vector2(sx, bottom - _stick.size.y)
 
 
+func _update_guide_lift() -> void:
+	## 처음 안내(심기·물·수확) 중 아래 안내 상자가 가리키는 밭을 덮으면 화면을 내려서 밭이 상자 위로 보이게 해요
+	## (플레이 평가 2026-12-03: 첫 안내창이 아래쪽 밭을 가렸어요)
+	var player = get_node_or_null("../Player")
+	if player == null:
+		return
+	var lift := 0.0
+	if _guide.visible and _tutorial_running and GameState.placing_building == "":
+		var tt := GameState.tutorial_target()
+		if tt.x >= 0:
+			var zoom: float = player.camera.zoom.y
+			var screen: Vector2 = _to_ui(get_viewport().get_canvas_transform() * Iso.tile_center(tt))
+			# 지금 내려간 만큼을 빼고 원래 자리를 구해요
+			var y0: float = screen.y + player.lift_applied * zoom / _ui_scale
+			var guide_top: float = _guide.position.y
+			var need: float = y0 + 90.0 - guide_top  # 밭과 작물 말풍선까지 보이게 조금 여유
+			if need > 0.0:
+				lift = need * _ui_scale / zoom
+	player.guide_lift = lift
+
+
 func _build_guide(root: Control) -> void:
 	## 화면 아래 가운데 안내 상자: 큰 얼굴 + 이름 + 지금 할 일 + 건너뛰기 (이웃과 대화하는 상자와 같은 모양)
 	_guide = PanelContainer.new()
@@ -3513,15 +3539,32 @@ func _update_guide(delta: float) -> void:
 	var tool_step: bool = not step.is_empty() and (step.id in ["plant", "water", "harvest"] or (step.id == "build" and GameState.placing_building != ""))
 	_maybe_context_tour(busy or tool_busy, step, delta)
 	if step.is_empty():
+		if _tutorial_running and GameState.tutorial_done.get("harvest", false) and _end_wait < END_TALK_DELAY:
+			# 첫 수확 순간(등급 뱃지, +XP)을 먼저 보고 나서 인사해요 (플레이 평가 2026-12-03: 수확 화면을 덮었어요)
+			_end_wait += delta
+			_guide.visible = false
+			return
 		if _tutorial_running:
 			# 방금 다 끝냈어요: 할아버지와 셰프가 마지막 인사를 해요 (건너뛰었으면 짧게)
 			_tutorial_running = false
 			_set_guide_who("turtle")
 			if GameState.tutorial_done.get("harvest", false) and not _story.visible:
-				play_talk(NpcData.TUTORIAL_END, "")
+				# 인사가 끝나면 잠깐 쉬었다가 이야기 1장과 다른 안내가 하나씩 나와요 (겹치지 않게)
+				play_talk(NpcData.TUTORIAL_END, "", func():
+					_story_rest = 4.0
+					_tour_rest = maxf(_tour_rest, 8.0))
 			else:
 				_guide_text.text = _keep_words(GameData.TUTORIAL_DONE_TEXT)
 				_guide_done_time = 6.0
+		if GameState.snack_pending and not busy:
+			# 부엌 전 에너지가 처음 바닥났어요: 할아버지가 구운 순무를 나눠 주고, 가방에서 먹는 법을 짚어 줘요
+			GameState.snack_pending = false
+			GameState.brush = ""
+			get_node("../Player").queue.clear()
+			play_talk(NpcData.SNACK_TALK, "", func():
+				if not GameState.tours_seen.has("bag"):
+					start_context_tour(["bag"]))
+			return
 		if GameState.trial_done_text != "" and not busy and not tool_busy:
 			# 체험 퀘스트를 마쳤어요: 할아버지 마무리 한마디
 			_set_guide_who(GameState.trial_done_who)
@@ -3548,6 +3591,8 @@ func _update_guide(delta: float) -> void:
 		return
 	_tutorial_running = true
 	var tt_talk: Dictionary = NpcData.TUTORIAL_TALK.get(step.id, {})
+	if step.id == "harvest" and GameState.tutorial_done.get("water_by_rain", false):
+		tt_talk = NpcData.TUTORIAL_TALK.harvest_rain  # 물 주기를 비가 대신했어요
 	_set_guide_who(str(tt_talk.get("who", "turtle")))
 	if not busy and not tool_busy and not tt_talk.is_empty() and not GameState.tutorial_talked.get(step.id, false):
 		# 이 단계를 시작하기 전에 대화부터 나눠요 (한 번만)
@@ -3588,6 +3633,8 @@ func _maybe_context_tour(busy: bool, step: Dictionary, delta: float) -> void:
 	if GameState.last_built != "" and GameState.tutorial_over:
 		_built_wait += delta
 	if busy or GameState.placing_building != "" or not GameState.intro_seen:
+		# 창이나 대화가 닫히자마자 다른 안내가 덮치지 않게 잠깐 쉬어요 (플레이 평가 2026-12-03: 첫 수확 대화 위로 '할 일' 안내)
+		_tour_rest = maxf(_tour_rest, 2.0)
 		return
 	_tour_rest = maxf(0.0, _tour_rest - delta)
 	var seen: Dictionary = GameState.tours_seen
@@ -5793,6 +5840,13 @@ func _on_menu_pick(action: String, dimmed: bool) -> void:
 	if dimmed:
 		GameState.do_action(tile, action)  # 걸어가지 않고 안 되는 이유만 알려 줘요
 	else:
+		if action.begins_with("plant:"):
+			# '뿌리기'를 누르면 그 밭은 바로 심어져요. 해달이는 걸어가서 씨 뿌리는 동작만 해요
+			# (플레이 평가 2026-12-03: 뿌리기를 눌렀는데 아직 안 심어져서 밭을 또 눌렀어요)
+			GameState.do_action(tile, action)
+			var pt = GameState.get_tile(tile)
+			if pt == null or pt.crop == "":
+				return  # 못 심었어요 (에너지·코인 부족 등). 이유는 알림으로 나와요
 		get_node("../Player").go_and_act(tile, action)
 		if action.begins_with("plant:") or action in ["water", "till", "fertilize"]:
 			GameState.brush = action  # 이어서 다른 밭을 누르거나 쭉 끌면 같은 일을 해요

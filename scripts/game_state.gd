@@ -89,6 +89,8 @@ var turtle_request := 0    # 몇 번째 부탁인지
 var friends := {}           # 이웃과 친한 정도 {"turtle": {"pts": 0, "talk": 날짜, "gift": 날짜, "scene": 본 하트 이야기 수, "heard": 들은 소식}}
 var tutorial_talked := {}   # 처음 안내에서 대화를 나눈 단계 {"plant": true}
 var chef_met := false       # 펠 셰프와 인사했는지
+var snack_given := false    # 부엌이 생기기 전 에너지가 처음 바닥났을 때 할아버지 간식을 받았는지
+var snack_pending := false  # 방금 간식을 받았어요 (hud 가 할아버지 대화를 보여 주고 끄요, 저장 안 함)
 var recent := {}            # 해달이 최근에 한 일 {"kind": "harvest", "item": "pumpkin", "day": 12} (이웃이 이야기해요)
 var firsts := {}            # 처음 거둔 작물 {"pumpkin": true}
 var request_after := {"idx": -1, "day": -1}  # 마지막으로 들어준 부탁 (다음 날 뒷이야기)
@@ -96,6 +98,7 @@ var cooking := {"recipe": "", "left": 0.0}  # 화덕에서 끓는 요리. left 0
 var cooking2 := {"recipe": "", "left": 0.0}  # 두 번째 화덕 (부엌 업그레이드 '화덕 하나 더')
 var building_upgrades := {}  # 건물 업그레이드 단계 {"kitchen": 1, "coop": 2} (GameData.UPGRADES)
 var bought_fields := 0       # Lv20 부터 코인으로 더 산 밭 칸 수 (한도가 그만큼 늘어요)
+var bag_field_soil: Array = [] # 거둬서 가방에 넣은 밭의 영양분 (다시 놓으면 그대로 돌아와요. 밭을 옮겨 영양분을 채우는 꼼수 막기)
 var time_scale := 1.0      # 테스트용 배속 (설정의 1~64배, F9 는 60배). 저장하지 않아서 다시 켜면 1배
 var tiles := {}            # Vector2i -> 칸 정보 Dictionary
 var intro_seen := false    # 처음 이야기 소개를 봤는지
@@ -490,9 +493,24 @@ func food_cap() -> int:
 func try_spend(cost: int) -> bool:
 	if energy < cost:
 		Sfx.play("nope")
+		if _give_snack():
+			return false
 		message.emit("에너지가 부족해요 (%d 필요). 요리를 하거나 조금 쉬어요." % cost)
 		return false
 	energy -= cost
+	return true
+
+
+func _give_snack() -> bool:
+	## 부엌이 생기기 전(요리를 못 할 때) 에너지가 처음 바닥나면 거북 할아버지가 구운 순무를 나눠 줘요 (한 번만)
+	## (플레이 평가 2026-12-03: 에너지가 모자란데 요리는 Lv3 에야 열려서 기다리는 수밖에 없었어요)
+	if snack_given or not tutorial_over or has_building("kitchen"):
+		return false
+	snack_given = true
+	snack_pending = true
+	inventory[GameData.SNACK_ITEM] = inventory.get(GameData.SNACK_ITEM, 0) + GameData.SNACK_COUNT
+	message.emit("에너지가 바닥났어요! 거북 할아버지가 %s %d개를 줬어요" % [GameData.RECIPES[GameData.SNACK_ITEM].name, GameData.SNACK_COUNT])
+	save_game()
 	return true
 
 
@@ -1475,7 +1493,8 @@ func place_field(p: Vector2i) -> bool:
 	var t: Dictionary = tiles[p]
 	t.ground = "soil"
 	t.tilled = false
-	t.nutrient = 100
+	# 거뒀던 밭이면 그때 영양분 그대로, 새 밭이면 100
+	t.nutrient = int(bag_field_soil.pop_back()) if not bag_field_soil.is_empty() else 100
 	t.moisture = 0.0
 	inventory.field -= 1
 	if inventory.field <= 0 and not _refill_field():
@@ -1499,6 +1518,8 @@ func pick_up_field(p: Vector2i) -> void:
 	t.ground = "grass"
 	t.tilled = false
 	t.moisture = 0.0
+	bag_field_soil.append(int(t.nutrient))
+	t.nutrient = 100  # 풀밭으로 돌아간 자리는 새 땅
 	inventory["field"] = inventory.get("field", 0) + 1
 	message.emit("밭을 가방에 넣었어요")
 	Sfx.play("click")
@@ -1517,6 +1538,8 @@ func tutorial_step() -> Dictionary:
 			# 비가 와서(또는 젖은 밭에 심어서) 심은 밭이 다 젖었으면 물 주기는 건너뛰고 끝낸 것으로 적어 둬요.
 			# 그래야 나중에 흙이 말라도 물 주기 안내로 되돌아가지 않아요.
 			tutorial_done["water"] = true
+			if not tutorial_done.get("harvest", false):
+				tutorial_done["water_by_rain"] = true  # 할아버지가 "비가 물을 줬구먼" 하고 말해요
 			continue
 		if not tutorial_done.get(step.id, false):
 			return step
@@ -3553,6 +3576,7 @@ func new_game() -> void:
 	cooking2 = {"recipe": "", "left": 0.0}
 	building_upgrades = {}
 	bought_fields = 0
+	bag_field_soil = []
 	animals = []
 	next_animal_id = 1
 	building_flip = {}
@@ -3566,6 +3590,8 @@ func new_game() -> void:
 	breeding = []
 	tutorial_talked = {}
 	chef_met = false
+	snack_given = false
+	snack_pending = false
 	recent = {}
 	firsts = {}
 	book = {}
@@ -4492,6 +4518,7 @@ func save_game() -> void:
 		"cooking2": cooking2,
 		"building_upgrades": building_upgrades,
 		"bought_fields": bought_fields,
+		"bag_field_soil": bag_field_soil,
 		"animals": animals,
 		"next_animal_id": next_animal_id,
 		"building_flip": building_flip,
@@ -4503,6 +4530,7 @@ func save_game() -> void:
 		"breeding": breeding,
 		"tutorial_talked": tutorial_talked,
 		"chef_met": chef_met,
+		"snack_given": snack_given,
 		"recent": recent,
 		"firsts": firsts,
 		"request_after": request_after,
@@ -4793,6 +4821,8 @@ func load_game() -> bool:
 		tutorial_talked[k] = true
 	# 옛 저장: 이미 부엌이 있으면 셰프는 부엌을 처음 열 때 인사해요
 	chef_met = bool(data.get("chef_met", false))
+	snack_given = bool(data.get("snack_given", false))
+	snack_pending = false
 	var rc = data.get("recent", {})
 	recent = {} if rc.is_empty() else {"kind": str(rc.get("kind", "")), "item": str(rc.get("item", "")), "day": int(rc.get("day", 0))}
 	firsts = {}
@@ -4814,6 +4844,11 @@ func load_game() -> bool:
 	for k in bu:
 		building_upgrades[str(k)] = int(bu[k])
 	bought_fields = int(data.get("bought_fields", 0))
+	bag_field_soil = []
+	for v in data.get("bag_field_soil", []):
+		bag_field_soil.append(int(v))
+	while bag_field_soil.size() > int(inventory.get("field", 0)):
+		bag_field_soil.pop_front()
 	_load_book(data)  # 도감 (옛 저장은 이미 한 것으로 채워요)
 	# 꺼둔 동안 흐른 시간은 다음 _process 에서 한 번에 반영돼요.
 	_last_tick_unix = float(data.saved_at)

@@ -1,5 +1,6 @@
 extends Node
 const GameData = preload("res://scripts/game_data.gd")
+const NpcData = preload("res://scripts/npc_data.gd")
 ## 자동 점검: Godot 에서 tests/smoke_test.tscn 을 실행하면 핵심 규칙이 맞는지 확인해요.
 ## 명령줄: godot --headless --path . res://tests/smoke_test.tscn
 
@@ -1443,6 +1444,49 @@ func _ready() -> void:
 	check(not gs.contest_enter("turnip"), "금상을 받으면 더 못 냄")
 	# 해금 늦추기
 	check(GameData.BUILDING_INFO.coop.level == 5 and GameData.BUILDING_INFO.barn.level == 6 and GameData.FISH_LEVEL == 7, "닭장 Lv5, 축사 Lv6, 낚시 Lv7")
+	# 플레이 평가 고침 (2026-12-03): 밭 다시 놓기, 비 온 날 안내, 부엌 전 간식
+	gs.reset_game()
+	gs.tutorial_over = true
+	var fp := Vector2i(-1, -1)
+	for p in gs.tiles:
+		if gs.can_place_field(p):
+			fp = p
+			break
+	gs.inventory["field"] = 1
+	check(gs.place_field(fp) and int(gs.tiles[fp].nutrient) == 100, "새 밭은 영양분 100")
+	gs.tiles[fp].nutrient = 60
+	gs.pick_up_field(fp)
+	var fp2 := Vector2i(-1, -1)
+	for p in gs.tiles:
+		if p != fp and gs.can_place_field(p):
+			fp2 = p
+			break
+	check(gs.place_field(fp2) and int(gs.tiles[fp2].nutrient) == 60, "거뒀다 다시 놓은 밭은 영양분 그대로 (60)")
+	gs.tiles[fp2].nutrient = 40
+	gs.pick_up_field(fp2)
+	gs.save_game()
+	gs.load_game()
+	check(gs.bag_field_soil == [40], "가방 속 밭 영양분은 저장돼요")
+	check(gs.place_field(fp) and int(gs.tiles[fp].nutrient) == 40, "같은 자리에 다시 놓아도 영양분 그대로")
+	gs.reset_game()
+	gs.tutorial_done = {"plant": true}
+	var rp := Vector2i(-1, -1)
+	for p in gs.tiles:
+		if gs.tiles[p].ground == "soil":
+			rp = p
+			break
+	gs.tiles[rp].crop = "turnip"
+	gs.tiles[rp].moisture = 50.0
+	check(gs.tutorial_step().get("id", "") == "harvest" and gs.tutorial_done.get("water_by_rain", false), "비로 물 주기를 건너뛰면 할아버지가 비 이야기를 해요")
+	check(NpcData.TUTORIAL_TALK.has("harvest_rain"), "비 온 날 대사 있음")
+	gs.reset_game()
+	gs.tutorial_over = true
+	gs.energy = 0
+	check(not gs.try_spend(4) and gs.snack_given and gs.snack_pending and gs.inventory.get(GameData.SNACK_ITEM, 0) == GameData.SNACK_COUNT, "부엌 전 에너지가 바닥나면 할아버지 간식")
+	gs.snack_pending = false
+	check(not gs.try_spend(4) and gs.inventory.get(GameData.SNACK_ITEM, 0) == GameData.SNACK_COUNT and not gs.snack_pending, "간식은 한 번만")
+	gs.eat(GameData.SNACK_ITEM)
+	check(gs.energy == GameData.RECIPES[GameData.SNACK_ITEM].energy or gs.energy > 0, "간식을 먹으면 에너지가 차요")
 	gs.reset_game()
 	gs.save_game()
 
