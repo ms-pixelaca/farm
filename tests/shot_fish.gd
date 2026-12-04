@@ -15,7 +15,7 @@ func _ready() -> void:
 	gs.turtle_met = true
 	gs.chef_met = true
 	gs.owl_met = true
-	gs.add_xp(GameData.LEVEL_XP[4])
+	gs.add_xp(GameData.LEVEL_XP[GameData.FISH_LEVEL - 1])
 	gs._place_buildings()
 	gs.test_weather = "sunny"
 	for k in GameData.FEATURE_TIPS:
