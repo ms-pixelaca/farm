@@ -1298,7 +1298,7 @@ func _ready() -> void:
 	gs.fish_catch("crucian", 20)
 	check(gs.trial_step("fishing") == "book" and gs.current_tip().get("target", "") == "book", "물고기를 잡으면 '도감 보기' 단계, 도감 버튼을 가리킴")
 	gs.tip_mark(gs.current_tip().id)
-	check(gs.help_goal == "" and gs.trial_step("fishing") == "book", "'알겠네'를 눌러도 체험은 끝나지 않음")
+	check(gs.help_goal == "" and gs.trial_step("fishing") == "book", "'알겠어요'를 눌러도 체험은 끝나지 않음")
 	gs.save_game()
 	gs.load_game()
 	check(gs.trial_step("fishing") == "book" and gs.trials.fishing.step == 3, "체험 진행이 저장됨")

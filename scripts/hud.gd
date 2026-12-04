@@ -102,7 +102,7 @@ var _story_rest := 0.0     # 대화가 끝난 뒤 이야기 장면을 바로 잇
 const END_TALK_DELAY := 2.5
 var _place_done: Button      # 놓기 막대의 '다 했어요/그만두기' 버튼
 var _place_build: Button     # 놓기 막대의 '여기에 짓기' 버튼 (상점에서 산 건물)
-var _guide_ok := ""          # 지금 안내가 "알겠네" 로 넘기는 단계면 그 id
+var _guide_ok := ""          # 지금 안내가 "알겠어요" 로 넘기는 단계면 그 id
 var _guide_pulse: Control    # 안내 중 반짝이는 화면 버튼
 var _guide_skip: Button
 var _tutorial_running := false  # 처음 안내가 화면에 나오는 중이었는지 (끝나면 마지막 인사)
@@ -3585,7 +3585,7 @@ func _update_guide(delta: float) -> void:
 		if not tip.is_empty():
 			_set_guide_who("turtle")
 			_guide_text.text = _keep_words(tip.text)
-			_guide_skip.text = "알겠네"
+			_guide_skip.text = "알겠어요"
 			_guide_skip.visible = true
 		_guide.visible = not tip.is_empty() and not busy and not tool_busy and not _levelup.visible
 		_pulse_ui("" if tip.is_empty() or not _guide.visible else str(tip.target))
@@ -3606,7 +3606,7 @@ func _update_guide(delta: float) -> void:
 		return
 	_guide_tip = ""
 	_guide_ok = step.id if step.get("ok", false) else ""
-	_guide_skip.text = "알겠네" if _guide_ok != "" else "안내 건너뛰기"
+	_guide_skip.text = "알겠어요" if _guide_ok != "" else "안내 건너뛰기"
 	_guide_skip.visible = true
 	var text: String = step.text.replace("{regen}", str(int(round(GameState.energy_regen_seconds()))))
 	if step.id == "harvest":
@@ -6395,7 +6395,7 @@ func _update_tile_menu() -> void:
 	var world := Iso.tile_center(_menu_tile)
 	var screen: Vector2 = _to_ui(get_viewport().get_canvas_transform() * world)
 	var vp := _root.size
-	var top := 300.0
+	var top := 350.0  # 칸 메뉴 위 설명 글(-258)이 날짜 막대와 겹치지 않게
 	var right := 8.0
 	var hw := maxf(_menu_half_w, 120.0)
 	_menu_anchor.position = Vector2(clampf(screen.x, hw + 8.0, maxf(hw + 8.0, vp.x - hw - right)), clampf(screen.y, top, maxf(top, vp.y - 40)))
@@ -6466,7 +6466,7 @@ func _on_day_changed(day: int) -> void:
 func _update_lab_notice() -> void:
 	## 다 됐는데 아직 설명을 안 들은 연구가 있으면 날씨 밑에 알림을 띄워요
 	var sk := GameState.skill_scene_pending()
-	var show := sk != "" and GameState.owl_met
+	var show := sk != "" and GameState.owl_met and not _menu_layer.visible  # 칸 메뉴가 열려 있으면 잠깐 숨겨요 (글이 겹쳐서)
 	if show:
 		var t := "%s 연구가 다 되었어요!  눌러서 보기" % GameState.research_info(sk).name
 		if _lab_notice.text != t:
@@ -6481,7 +6481,7 @@ func _update_lab_notice() -> void:
 		_lab_notice.visible = false
 	# 새 체험 퀘스트 알림 (연구 알림이 있으면 그 밑에)
 	var tid := GameState.trial_new()
-	var tshow := tid != "" and not (_levelup.visible or _story.visible or _intro.visible or _title.visible or _talk_layer.visible or _tour_layer.visible or _fishing.visible or _result_layer.visible)
+	var tshow := tid != "" and not (_levelup.visible or _story.visible or _intro.visible or _title.visible or _talk_layer.visible or _tour_layer.visible or _fishing.visible or _result_layer.visible or _menu_layer.visible)  # 칸 메뉴가 열려 있으면 잠깐 숨겨요
 	if tshow:
 		var tt := "새 체험 · %s" % GameData.trial_info(tid).title
 		if _trial_notice_label.text != tt:
@@ -6856,7 +6856,7 @@ func _show_tour_page() -> void:
 		text = GameData.UI_TOUR_REPLAY_END  # 설정에서 다시 볼 때는 밭으로 가자는 말 대신
 	_tour_text.text = text
 	_tour_count.text = "%d / %d" % [_tour_page + 1, _tour_steps.size()] if _tour_steps.size() > 1 else ""
-	var done_text := "알겠네"
+	var done_text := "알겠어요"
 	if _tour_kind == "replay":
 		done_text = "닫기"
 	elif _tour_kind == "open" and not GameState.tutorial_over:

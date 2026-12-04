@@ -2051,7 +2051,7 @@ func tutorial_target() -> Vector2i:
 
 
 func tutorial_ok(id: String) -> void:
-	## 말만 하는 단계에서 "알겠네" 를 눌렀어요
+	## 말만 하는 단계에서 "알겠어요" 를 눌렀어요
 	tutorial_mark(id)
 	save_game()
 

@@ -56,6 +56,7 @@ func _ready() -> void:
 		_tex["crop_" + id] = load("res://assets/art/crop_%s.png" % id)
 		_tex["item_" + id] = load("res://assets/art/item_%s.png" % id)
 	_make_outer_decor()
+	_make_waterfall_flow()
 	GameState.tile_event.connect(_on_tile_event)
 	GameState.item_gained.connect(_on_item_gained)
 
@@ -994,6 +995,67 @@ func _draw_water_face(p: Vector2i, kind: String, outer: bool) -> void:
 			draw_line(corners[0].lerp(corners[1], 0.05) + Vector2(0, 4 + wv * 4), corners[1].lerp(corners[0], 0.05) + Vector2(-6, 4 + wv * 4), Color(1, 1, 1, 0.85), 4.0, true)
 
 
+const WF_CROP := Rect2i(250, 96, 210, 528)  # 폭포 그림(640x640)에서 물줄기가 있는 곳
+const WF_FRAMES := 12                       # 물이 흐르는 그림 장 수 (반 크기라 가벼워요)
+const WF_STEP := 4                          # 한 장마다 아래로 밀리는 거리 (반 크기 픽셀)
+const WF_FLOW_SPEED := 1.6                  # 1초에 몇 바퀴
+var _wf_frames: Array[Texture2D] = []
+
+
+func _make_waterfall_flow() -> void:
+	## 새 그림 없이 폭포 그림의 물 부분만 조금씩 아래로 밀어 둔 그림을 미리 만들어요 (불러올 때 한 번)
+	if not _tex.has("waterfall"):
+		return
+	var src: Image = (_tex.waterfall as Texture2D).get_image()
+	if src == null:
+		return
+	if src.is_compressed():
+		src.decompress()
+	src.convert(Image.FORMAT_RGBA8)
+	var crop := src.get_region(WF_CROP)
+	crop.resize(WF_CROP.size.x >> 1, WF_CROP.size.y >> 1, Image.INTERPOLATE_BILINEAR)
+	var w := crop.get_width()
+	var h := crop.get_height()
+	var water := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var dry := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		# 줄마다 하늘색(파랑이 빨강보다 진함)이나 아주 하얀(물거품) 점의 왼쪽 끝~오른쪽 끝을 물로 봐요 (물줄기 속 무늬도 빠짐없이)
+		var x0 := w
+		var x1 := -1
+		for x in w:
+			var c := crop.get_pixel(x, y)
+			if c.a > 0.8 and ((c.b > c.r + 0.12 and c.b >= c.g) or (c.r > 0.88 and c.g > 0.88 and c.b > 0.88)):
+				x0 = mini(x0, x)
+				x1 = maxi(x1, x)
+		for x in w:
+			if x >= x0 and x <= x1:
+				water.set_pixel(x, y, Color.WHITE)
+			else:
+				dry.set_pixel(x, y, Color.WHITE)
+	var empty := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for k in WF_FRAMES:
+		var off := k * WF_STEP
+		var f := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		f.blit_rect_mask(crop, water, Rect2i(0, 0, w, h - off), Vector2i(0, off))  # 물만 아래로 밀어 붙이고
+		f.blit_rect_mask(empty, dry, Rect2i(0, 0, w, h), Vector2i.ZERO)          # 물이 아닌 곳(바위·이끼)은 지워요
+		_wf_frames.append(ImageTexture.create_from_image(f))
+
+
+func _draw_wf_frame(tex: Texture2D, r: Rect2, col: Color) -> void:
+	## 흐르는 물 그림을 위(물마루)와 아래(물보라)는 흐리게 겹쳐서 원래 그림과 자연스럽게 이어요
+	var ys := [0.0, 0.2, 0.8, 1.0]
+	var al := [0.0, 1.0, 1.0, 0.0]
+	for i in 3:
+		var y0: float = ys[i]
+		var y1: float = ys[i + 1]
+		var c0 := Color(col, col.a * al[i])
+		var c1 := Color(col, col.a * al[i + 1])
+		draw_polygon(PackedVector2Array([r.position + Vector2(0, r.size.y * y0), r.position + Vector2(r.size.x, r.size.y * y0),
+				r.position + Vector2(r.size.x, r.size.y * y1), r.position + Vector2(0, r.size.y * y1)]),
+				PackedColorArray([c0, c0, c1, c1]),
+				PackedVector2Array([Vector2(0, y0), Vector2(1, y0), Vector2(1, y1), Vector2(0, y1)]), tex)
+
+
 func _draw_waterfall(c: Vector2) -> void:
 	## 집 뒤 숲에서 떨어지는 작은 폭포 (코드 그림, 그림 파일 없음 [임시]): 이끼 낀 바위 절벽 + 흐르는 물줄기 + 물보라
 	if _tex.has("waterfall"):
@@ -1002,7 +1064,21 @@ func _draw_waterfall(c: Vector2) -> void:
 		var wsz := wt.get_size() * 0.62
 		# 개울(오른쪽 아래로 흘러요)을 바라보게 살짝 비스듬히: 오른쪽이 위로 올라가요
 		draw_set_transform_matrix(Transform2D(Vector2(1, -0.42), Vector2(0, 1), c))
-		draw_texture_rect(wt, Rect2(Vector2(-wsz.x * 0.5, -(wsz.y - 16)), wsz), false, _season_tint("pine") if _season == "winter" else Color.WHITE)
+		var wtint := _season_tint("pine") if _season == "winter" else Color.WHITE
+		var worg := Vector2(-wsz.x * 0.5, -(wsz.y - 16))
+		draw_texture_rect(wt, Rect2(worg, wsz), false, wtint)
+		if not _wf_frames.is_empty():
+			# 물줄기만 아래로 흘러요: 미리 만든 밀린 그림 두 장을 번갈아 겹쳐서 이음매가 안 보이게
+			var ws := wsz.x / wt.get_size().x
+			var wr := Rect2(worg + Vector2(WF_CROP.position) * ws, Vector2(WF_CROP.size) * ws)
+			var n := _wf_frames.size()
+			var fa := fposmod(_time * WF_FLOW_SPEED, 1.0)
+			var fb := fposmod(fa + 0.5, 1.0)
+			var wa := 1.0 - absf(2.0 * fa - 1.0)  # 가운데일 때 가장 진하고, 처음/끝(되감기는 때)은 0
+			var lo := fa if wa < 0.5 else fb
+			var hi := fb if wa < 0.5 else fa
+			_draw_wf_frame(_wf_frames[mini(int(hi * n), n - 1)], wr, wtint)
+			_draw_wf_frame(_wf_frames[mini(int(lo * n), n - 1)], wr, Color(wtint, minf(wa, 1.0 - wa)))
 		draw_set_transform_matrix(Transform2D.IDENTITY)
 		for i in 7:
 			var fa := i * 0.9 + _time * 2.2
