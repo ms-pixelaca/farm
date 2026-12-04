@@ -400,7 +400,7 @@ func _act(tile: Vector2i, action: String) -> void:
 	elif action == "water":
 		act_anim = "water_front"
 		water_target = Iso.tile_center(tile)
-	elif action.begins_with("plant:") or action == "fertilize":
+	elif action.begins_with("plant:") or action == "fertilize" or action == "weed":
 		act_anim = "plant_front"  # 쪼그려 앉아 씨나 비료를 뿌려요
 	if t != null and t.ground == "water":
 		flip = Iso.to_screen(Vector2(tile) + Vector2(0.5, 0.5)).x < position.x  # 연못 쪽을 보고 낚싯대를 던져요

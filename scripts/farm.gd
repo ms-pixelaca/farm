@@ -65,7 +65,12 @@ func _on_tile_event(tile: Vector2i, kind: String, text: String) -> void:
 	var t = GameState.get_tile(tile)
 	if t != null and GameData.is_bld(t.ground):
 		pos = Iso.to_screen(GameState.building_center(t.ground))  # 2x2 건물은 한가운데에서
-	_fx.append({"kind": kind, "pos": pos, "t": 0.0, "text": text, "seed": randi()})
+	var f := {"kind": kind, "pos": pos, "t": 0.0, "text": text, "seed": randi()}
+	if kind == "fert" and t != null:
+		f.n0 = GameState.fert_from  # 영양분 막대가 여기서부터
+		f.n1 = int(t.nutrient)      # 여기까지 차올라요
+		f.life = 1.8
+	_fx.append(f)
 
 
 const GRADE_LIFE := 1.8  # 수확 등급 뱃지가 떠 있는 시간
@@ -202,7 +207,7 @@ func _cancel_drag() -> void:
 	player.drag_goal = Vector2.INF
 
 
-const PAINT_OBJS := ["brush", "harvest", "path", "field_paint"]  # 쭉 끌면 지나가는 칸마다 하는 것들
+const PAINT_OBJS := ["brush", "harvest", "weed", "water", "path", "field_paint"]  # 쭉 끌면 지나가는 칸마다 하는 것들
 
 
 func _start_drag() -> void:
@@ -218,6 +223,9 @@ func _start_drag() -> void:
 		drag_obj = "path"  # 꾸미기: 쭉 끌어서 길을 깔거나 없애요
 	elif GameState.brush != "" and not GameState.edit_mode:
 		drag_obj = "brush"
+	elif (GameState.has_weed(tt) or GameState.is_thirsty(tt)) and not GameState.edit_mode \
+			and GameState.placing_deco == "" and not GameState.placing_field and GameState.placing_building == "":
+		drag_obj = "weed" if GameState.has_weed(tt) else "water"  # 잡초·목마른 작물에서 끌기 시작하면 지나가는 칸마다 쭉
 	elif tt != null and tt.ground == "soil" and tt.crop != "" and GameState.is_ready(tt) and not GameState.edit_mode \
 			and GameState.placing_deco == "" and not GameState.placing_field and GameState.placing_building == "":
 		drag_obj = "harvest"  # 다 자란 작물에서 끌기 시작하면 지나가는 다 자란 작물을 모두 수확
@@ -251,7 +259,7 @@ func _start_drag() -> void:
 
 
 func _brush_action() -> String:
-	return GameState.brush if drag_obj == "brush" else "harvest"
+	return GameState.brush if drag_obj == "brush" else drag_obj  # harvest, weed, water
 
 
 func _brush_at(world: Vector2) -> void:
@@ -264,7 +272,7 @@ func _brush_at(world: Vector2) -> void:
 			GameState.place_field(t)
 			Sfx.play("place", -6.0)
 		return
-	if drag_obj == "harvest":
+	if drag_obj in ["harvest", "weed", "water"]:
 		var bt := _bubble_tile(world)
 		if bt.x > -999:
 			t = bt  # 말풍선 위를 지나가도 수확
@@ -403,6 +411,14 @@ func _tap(mouse: Vector2) -> void:
 			player.go_and_act(bt, "shoo")  # 벌레 말풍선: 걸어가서 쫓아요
 			Sfx.play("click", -10.0)
 			return
+		if GameState.brush == "" and GameState.has_weed(GameState.get_tile(bt)):
+			player.go_and_act(bt, "weed")  # 잡초 말풍선: 걸어가서 뽑아요
+			Sfx.play("click", -10.0)
+			return
+		if GameState.brush == "" and GameState.is_thirsty(GameState.get_tile(bt)):
+			player.go_and_act(bt, "water")  # 목마른 작물 말풍선: 걸어가서 물을 줘요
+			Sfx.play("click", -10.0)
+			return
 		if GameState.brush == "":
 			player.go_and_act(bt, "harvest")
 			Sfx.play("click", -10.0)
@@ -484,7 +500,8 @@ func _bubble_tile(world: Vector2) -> Vector2i:
 		for dx in range(-2, 3):
 			var p := g + Vector2i(dx, dy)
 			var t = GameState.get_tile(p)
-			if t == null or t.ground != "soil" or t.crop == "" or not (GameState.is_ready(t) or GameState.has_bug(t)):
+			if t == null or t.ground != "soil" or t.crop == "" or not (GameState.is_ready(t) or GameState.has_bug(t) \
+					or GameState.has_weed(t) or GameState.is_thirsty(t)):
 				continue
 			var d := world.distance_to(Iso.tile_center(p) - Vector2(0, BUBBLE_UP))
 			if d < best_d:
@@ -826,6 +843,17 @@ func _draw_fx(f: Dictionary) -> void:
 				var pos := Vector2(lerpf(x0, land_x, k), c.y - 80.0 + k * k * 80.0 + rng.randf_range(-6, 10) * k)
 				var col := Color(0.55, 0.38, 0.2, a) if i % 3 else Color(0.5, 0.75, 0.3, a)
 				draw_circle(pos, 3.5, col)
+			if f.has("n1"):  # 영양분 막대가 눈에 보이게 쭉 차올라요
+				var gk := clampf((t - 0.35) / 0.6, 0.0, 1.0)
+				gk = 1.0 - (1.0 - gk) * (1.0 - gk)
+				var ga := clampf((1.8 - t) * 3.0, 0.0, 1.0)
+				var gv := lerpf(float(f.n0), float(f.n1), gk) / 100.0
+				var gr := Rect2(c + Vector2(-46, -150), Vector2(92, 16))
+				draw_rect(gr.grow(3.0), Color(0.29, 0.18, 0.13, 0.9 * ga))
+				draw_rect(gr, Color(0.95, 0.9, 0.8, ga))
+				draw_rect(Rect2(gr.position, Vector2(gr.size.x * gv, gr.size.y)), Color(0.45, 0.78, 0.28, ga))
+				draw_line(gr.position + Vector2(gr.size.x * GameData.NUTRIENT_GOOD / 100.0, 0),
+						gr.position + Vector2(gr.size.x * GameData.NUTRIENT_GOOD / 100.0, gr.size.y), Color(0.29, 0.18, 0.13, 0.6 * ga), 2.0)
 			if t > 0.4:  # 흙에 영양분이 스며드는 초록 고리
 				var k2 := (t - 0.4) / 0.8
 				draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
@@ -1162,6 +1190,12 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 		draw_texture_rect_region(sheet, Rect2(c - Vector2(48, 80), Vector2(96, 96)),
 				Rect2(stage * 96, 0, 96, 96))
 	var bob := sin(_time * 3.0 + p.x) * 4.0
+	if GameState.has_weed(t):
+		# 작물 옆에 올라온 잡초 (살랑살랑)
+		var sway := sin(_time * 2.4 + p.y) * 0.12
+		draw_set_transform(c + Vector2(30, 14), sway, Vector2(0.5, 0.5))
+		draw_texture_rect(_tex.weed_small, Rect2(Vector2(-48, -80), Vector2(96, 96)), false)
+		draw_set_transform(Vector2.ZERO)
 	if GameState.has_bug(t):
 		# 벌레 말풍선 (눌러서 쫓아요). 다 자란 작물이면 작물 말풍선 대신
 		var b := c + Vector2(-34, -132 + bob)
@@ -1170,11 +1204,37 @@ func _draw_tile_object_inner(p: Vector2i, t: Dictionary, c: Vector2) -> void:
 		draw_set_transform(b + Vector2(34, 30), wig, Vector2.ONE)
 		draw_texture_rect(_tex.icon_bug, Rect2(Vector2(-27, -27), Vector2(54, 54)), false)
 		draw_set_transform(Vector2.ZERO)
-	elif stage == 3:
-		# 다 자란 작물 위 말풍선
+	elif GameState.has_weed(t):
+		# 잡초 말풍선 (누르거나 쓸어서 뽑아요)
 		var b := c + Vector2(-34, -132 + bob)
 		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
-		draw_texture_rect(_tex["item_" + t.crop], Rect2(b + Vector2(6, 2), Vector2(56, 56)), false)
+		draw_texture_rect(_tex.weed_small, Rect2(b + Vector2(8, -2), Vector2(52, 52)), false)
+	elif GameState.is_thirsty(t):
+		# 목말라요: 잎이 살짝 처지고 물방울 말풍선이 흔들려요 (빨리 주면 등급에 손해 없음)
+		var b := c + Vector2(-34, -132 + bob)
+		var late := float(t.get("thirst", 0.0)) > GameData.CARE_GRACE
+		var wig := sin(_time * (10.0 if late else 5.0) + p.y) * (0.12 if late else 0.06)
+		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false)
+		draw_set_transform(b + Vector2(34, 28), wig, Vector2.ONE)
+		draw_texture_rect(_tex.drop, Rect2(Vector2(-18, -21), Vector2(36, 42)), false)
+		draw_set_transform(Vector2.ZERO)
+	elif stage == 3:
+		# 다 자란 작물 위 말풍선. 제철 최상이면 금빛으로 반짝, 너무 익으면 흐릿하게
+		var b := c + Vector2(-34, -132 + bob)
+		var rs := GameState.ripe_state(t)
+		if rs == "peak":
+			var glow := 0.55 + 0.25 * sin(_time * 5.0 + p.x)
+			draw_circle(b + Vector2(34, 32), 44.0, Color(1.0, 0.86, 0.3, 0.35 * glow))
+			for i in 4:
+				var ph := fmod(_time * 0.8 + i * 0.25 + p.x * 0.13, 1.0)
+				var sp := c + Vector2(cos(i * 1.9 + p.y) * 40.0, -20.0 - sin(i * 1.3) * 30.0 - ph * 40.0)
+				var r := 7.0 * (1.0 - ph) + 2.0
+				var col := Color(1.0, 0.95, 0.45, 0.95 * (1.0 - ph))
+				draw_line(sp - Vector2(r, 0), sp + Vector2(r, 0), col, 3.0, true)
+				draw_line(sp - Vector2(0, r), sp + Vector2(0, r), col, 3.0, true)
+		var tint := Color(0.75, 0.7, 0.62) if rs == "over" else Color.WHITE
+		draw_texture_rect(_tex.bubble, Rect2(b, Vector2(68, 78)), false, tint)
+		draw_texture_rect(_tex["item_" + t.crop], Rect2(b + Vector2(6, 2), Vector2(56, 56)), false, tint)
 	else:
 		match GameState.moisture_state(t):
 			"dry0":

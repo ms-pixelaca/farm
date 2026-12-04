@@ -638,6 +638,7 @@ func _process(delta: float) -> void:
 			GameData.WEATHER_NAMES[GameState.current_weather()], GameState.temperature()]
 	if GameState.is_monsoon():
 		_date_label.text += " · 장마"
+	_date_label.text += " · 내일 %s" % GameData.WEATHER_NAMES[GameState.weather_of_day(GameState.day_index() + 1)]  # 예보: 물 줄까, 비 기다릴까
 	if GameState.time_scale > 1.0 and GameData.DEV_SPEED_ENABLED:
 		_date_label.text += " · %d배속" % int(GameState.time_scale)
 
@@ -6351,7 +6352,10 @@ func _update_status() -> void:
 		"wet":
 			_set_status_row(_status.water, m / 100.0, "너무 젖었어요", -1, wsub)
 		_:
-			_set_status_row(_status.water, m / 100.0, "알맞아요", 2, wsub)
+			if GameState.is_thirsty(t):
+				_set_status_row(_status.water, m / 100.0, "목말라요", 1, wsub)
+			else:
+				_set_status_row(_status.water, m / 100.0, "알맞아요", 2, wsub)
 
 	var nsub := "%d%%" % t.nutrient
 	if t.nutrient < GameData.NUTRIENT_LOW:
@@ -6361,6 +6365,10 @@ func _update_status() -> void:
 	else:
 		_set_status_row(_status.food, t.nutrient / 100.0, "넉넉해요", 2, nsub)
 	_status.tip.text = "동그라미가 초록 칸 안에 있으면 등급이 올라가요" if g < 2 else "아주 잘 크고 있어요!"
+	if GameState.has_weed(t):
+		_status.tip.text = "잡초가 났어요! 얼른 뽑아 주면 등급에 손해가 없어요"
+	elif GameState.is_thirsty(t):
+		_status.tip.text = "목말라해요! 얼른 물을 주면 등급에 손해가 없어요"
 	_status.water_btn.modulate.a = 1.0 if GameState.water_need(t) else 0.5
 	_status.fert_btn.modulate.a = 1.0 if GameState.inventory.get("fertilizer", 0) > 0 and t.nutrient < 100 else 0.5
 	_status.fert_btn.text = "비료 (%d)" % GameState.inventory.get("fertilizer", 0)
