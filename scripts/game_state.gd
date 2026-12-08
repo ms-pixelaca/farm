@@ -1226,6 +1226,8 @@ func plant(p: Vector2i, crop_id: String) -> void:
 		t.ripe = 0.0
 		message.emit("%s 심음! 물을 주면 자라요" % crop.name)
 		tile_event.emit(p, "plant", "+1 XP")
+		if tutorial_done.get("plant", false):
+			tutorial_mark("plant_more")  # 두 번째로 심은 칸부터: 문질러 심기 안내 끝
 		tutorial_mark("plant")
 		trial_event("pest", "plant")
 		quest_event("plant")
@@ -1653,6 +1655,12 @@ func tutorial_step() -> Dictionary:
 	if tutorial_over:
 		return {}
 	for step in GameData.TUTORIAL:
+		if step.id == "plant_more" and not tutorial_done.get("plant_more", false) \
+				and (tutorial_done.get("water", false) or tutorial_done.get("harvest", false) \
+					or _find_tile(func(t): return t.ground == "soil" and t.crop == "").x < 0):
+			# 더 심을 밭이 없거나 (옛 저장에서) 이미 다음 단계로 갔으면 건너뛰어요
+			tutorial_done["plant_more"] = true
+			continue
 		if step.id == "water" and tutorial_done.get("plant", false) and not tutorial_done.get("water", false) \
 				and (_find_tile(func(t): return t.crop != "" and t.moisture <= 0.0 and not is_ready(t)).x < 0 \
 					or tutorial_done.get("harvest", false)):
@@ -2039,6 +2047,9 @@ func tutorial_target() -> Vector2i:
 	match step.id:
 		"plant":
 			return _find_tile(func(t): return t.ground == "soil" and t.crop == "" and t.tilled)
+		"plant_more":
+			var pm := _find_tile(func(t): return t.ground == "soil" and t.crop == "" and t.tilled)  # 갈아 둔 밭 먼저
+			return pm if pm.x >= 0 else _find_tile(func(t): return t.ground == "soil" and t.crop == "")
 		"water":
 			return _find_tile(func(t): return t.crop != "" and t.moisture <= 0.0 and not is_ready(t))
 		"clear":

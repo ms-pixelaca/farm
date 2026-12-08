@@ -340,8 +340,12 @@ func _ready() -> void:
 	var wet_tile: Vector2i = gs.tutorial_target()
 	gs.tiles[wet_tile].moisture = 60.0
 	gs.do_action(wet_tile, "plant:turnip")
+	var wet2: Vector2i = gs.tutorial_target()  # 문질러 심기 단계: 한 칸 더
+	gs.tiles[wet2].moisture = 60.0
+	gs.do_action(wet2, "plant:turnip")
 	check(gs.tutorial_step().id == "harvest", "젖은 밭에 심으면 물 주기 건너뜀")
 	gs.tiles[wet_tile].moisture = 0.0
+	gs.tiles[wet2].moisture = 0.0
 	check(gs.tutorial_step().id == "harvest", "흙이 말라도 물 주기 안내로 되돌아가지 않음")
 
 	# 코덱스 보고 3번: 호박을 다 건네서 호박 부탁이 제철 밖이 돼도, 들어준 부탁 번호가 그대로 적혀요
@@ -365,6 +369,8 @@ func _ready() -> void:
 	check(gs.tutorial_step().id == "plant" and gs.tutorial_target() != Vector2i(-1, -1), "안내 1단계: 씨 뿌리기, 화살표 칸 있음")
 	var tf: Vector2i = gs.tutorial_target()
 	gs.do_action(tf, "plant:turnip")
+	check(gs.tutorial_step().id == "plant_more" and gs.tutorial_target() != tf, "안내 1-2단계: 문질러 심기, 빈 밭을 가리킴")
+	gs.do_action(gs.tutorial_target(), "plant:turnip")
 	check(gs.tutorial_step().id == "water" and gs.tutorial_target() == tf, "안내 2단계: 물 주기, 심은 칸을 가리킴")
 	gs.do_action(tf, "water")
 	check(gs.tutorial_step().id == "harvest", "안내 3단계: 수확")

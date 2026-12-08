@@ -3537,7 +3537,7 @@ func _update_guide(delta: float) -> void:
 	var step := GameState.tutorial_step()
 	# 심기·물 주기 같은 도구를 쓰거나 건물을 놓는 중에는 다른 안내를 미뤄 둬요 (다 하고 나면 떠요)
 	var tool_busy := GameState.brush != "" or GameState.placing_building != ""
-	var tool_step: bool = not step.is_empty() and (step.id in ["plant", "water", "harvest"] or (step.id == "build" and GameState.placing_building != ""))
+	var tool_step: bool = not step.is_empty() and (step.id in ["plant", "plant_more", "water", "harvest"] or (step.id == "build" and GameState.placing_building != ""))
 	_maybe_context_tour(busy or tool_busy, step, delta)
 	if step.is_empty():
 		if _tutorial_running and GameState.tutorial_done.get("harvest", false) and _end_wait < END_TALK_DELAY:
