@@ -200,6 +200,8 @@ var _story_button: Button
 var _story_page := 0
 var _story_lines: Array = []
 var _guide_face: TextureRect
+var _guide_fit_text := ""    # 안내 상자 크기를 마지막으로 맞춘 글
+var _guide_fit_vp := Vector2.ZERO
 var _story_cb := Callable()    # 대화(play_talk)가 끝나면 부를 함수
 var _story_choices: HBoxContainer  # 해달 대답 고르기 버튼들
 var _reset_key_time := -10000
@@ -3437,12 +3439,17 @@ func _update_stick() -> void:
 		# 화면이 좁으면 글 폭을 줄여서(줄은 늘고) 사이에 들어가게 해요
 		var extra: float = _guide.size.x - _guide_text.size.x
 		var tw: float = clampf(right - left - extra, 420.0, 620.0)
-		if absf(_guide_text.custom_minimum_size.x - tw) > 2.0:
+		if absf(_guide_text.custom_minimum_size.x - tw) > 2.0 or _guide_fit_text != _guide_text.text or _guide_fit_vp != vp \
+				or not _guide.size.is_equal_approx(_guide.get_combined_minimum_size()):
+			# 글 폭이나 글이 바뀌면 상자 크기를 새로 맞춰요 (앞 안내가 길었으면 상자가 큰 채로 남아 아래가 비고 옆으로 밀렸어요)
+			_guide_fit_text = _guide_text.text
+			_guide_fit_vp = vp
 			_guide_text.custom_minimum_size.x = tw
+			_guide.size = Vector2.ZERO
 			_guide.reset_size()
 		var w := _guide.size.x
 		var gx := (left + right - w) * 0.5 if w <= right - left else (vp.x - w) * 0.5
-		_guide.position.x = gx
+		_guide.position = Vector2(maxf(8.0, gx), vp.y - _guide.size.y - 12.0)  # 늘 화면 아래에 붙여요
 		if gx < sx + _stick.size.x:
 			bottom = _guide.position.y - 4.0
 	_stick.position = Vector2(sx, bottom - _stick.size.y)
