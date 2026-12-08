@@ -2083,6 +2083,8 @@ func _next_story_page() -> void:
 			return
 		var first := not GameState.story_seen
 		GameState.story_mark_seen()
+		if GameState.talking_npc == "turtle" and not _talk_layer.visible:
+			_close_talk()  # 할아버지에게 말을 걸어 1장을 봤어요: 할아버지는 다시 걸어 다녀요
 		if first:
 			show_message("이야기 목표: %s ('할 일'에서 볼 수 있어요)" % GameState.story_goal_text())
 	else:
@@ -2871,6 +2873,12 @@ func _fill_story_row() -> void:
 		left.add_child(_ink_label("해달 이야기 %d장 · %s" % [num, c.title], 22))
 		left.add_child(_ink_label("Lv.%d 이 되면 이어져요" % c.level, 18))
 		return
+	if GameState.story_wait_call():
+		# 1장은 할아버지에게 말을 걸어야 시작돼요
+		left.add_child(_ink_label("해달 이야기 %d장 · %s" % [num, c.title], 22))
+		left.add_child(_ink_label("거북 할아버지에게 가서 말 걸기", 18))
+		_add_help_button(h, "talk_turtle")
+		return
 	if not GameState.story_seen:
 		left.add_child(_ink_label("해달 이야기 %d장 · %s" % [num, c.title], 22))
 		left.add_child(_ink_label("새 이야기가 있어요!", 18))
@@ -2881,6 +2889,12 @@ func _fill_story_row() -> void:
 		h.add_child(b)
 		return
 	left.add_child(_ink_label("해달 이야기 %d장 · %s: %s" % [num, c.title, GameState.story_goal_text()], 22))
+	var care := GameState.care_call()
+	if care != "":
+		# 1장: 순무가 목마르거나 잡초가 났어요. 먼저 돌봐 달라고 빨간 글씨로
+		var cl := _ink_label("지금 급해요: %s" % GameData.CARE_CALLS[care].title, 18)
+		cl.add_theme_color_override("font_color", Color("#d04030"))
+		left.add_child(cl)
 	var bar_row := HBoxContainer.new()
 	bar_row.add_theme_constant_override("separation", 10)
 	left.add_child(bar_row)
@@ -3801,6 +3815,13 @@ func open_npc(npc: String) -> void:
 				start_tour()  # 첫 인사가 끝나면 화면 안내, 그다음 밭 안내로
 			else:
 				_show_npc_menu())
+		return
+	if npc == "turtle" and GameState.story_wait_call():
+		# 할 일 '거북 할아버지에게 말 걸기': 말을 걸면 이야기 1장이 시작돼요 (2026-12-08 사용자)
+		GameState.story_called = true
+		GameState.tip_mark("story_call")
+		GameState.save_game()
+		show_story()
 		return
 	if npc == "chef" and not GameState.chef_met:
 		play_talk(NpcData.CHEF_HELLO, "", func():

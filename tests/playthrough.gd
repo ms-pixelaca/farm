@@ -143,6 +143,8 @@ func session(active: bool) -> void:
 
 
 func scenes() -> void:
+	if gs.story_wait_call():
+		gs.story_called = true  # 할아버지에게 말 걸기
 	if gs.story_scene_pending():
 		gs.story_mark_seen()
 		story_start[gs.story_chapter] = t

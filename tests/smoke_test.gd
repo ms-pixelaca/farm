@@ -902,10 +902,27 @@ func _ready() -> void:
 	gs.story_have = 0
 	gs.intro_seen = true
 	gs.tutorial_over = true
-	check(gs.story_scene_pending(), "이야기 1장 장면이 기다림")
+	gs.story_called = false
+	check(not gs.story_scene_pending() and gs.story_wait_call(), "1장은 할아버지에게 말을 걸어야 시작")
+	gs.help_goal = ""
+	gs.tips_done.erase("story_call")
+	var tip1: Dictionary = gs.current_tip()
+	check(tip1.get("id", "") == "story_call" or tip1.get("id", "").begins_with("care_"), "할 일: 거북 할아버지에게 말 걸기 안내: " + str(tip1.get("id", "")))
+	gs.story_called = true
+	check(gs.story_scene_pending() and not gs.story_wait_call(), "말을 걸면 이야기 1장 장면")
 	gs.quest_event("harvest_turnip", 3)
 	check(gs.story_have == 0, "장면을 보기 전에는 세지 않음")
+	for q in gs.tiles:  # 심어 둔 밭이 없게
+		if gs.tiles[q].ground == "soil":
+			gs.tiles[q].crop = ""
 	gs.story_mark_seen()
+	check(gs.story_current().goal == "plant" and not gs.story_ready(), "1장 첫 단계: 순무 씨앗 심기")
+	gs.quest_event("harvest_turnip", 3)
+	check(gs.story_have == 0, "심기 단계에선 수확을 세지 않음")
+	gs.quest_event("plant", 3)
+	check(gs.story_step == 1 and gs.story_current().goal == "clear", "다 심으면 저절로 다음 단계: 장애물 치우기")
+	gs.quest_event("clear", 3)
+	check(gs.story_step == 2 and gs.story_current().goal == "harvest_turnip" and not gs.story_current().get("step", false), "다 치우면 마지막 단계: 순무 수확")
 	gs.quest_event("harvest_turnip", 3)
 	gs.quest_event("harvest_potato", 9)
 	check(gs.story_progress() == 3 and not gs.story_ready(), "다른 작물은 세지 않음")
@@ -1276,6 +1293,7 @@ func _ready() -> void:
 	gs.total_seconds = 100.0
 	gs.level = 2
 	gs.xp = GameData.LEVEL_XP[1]
+	gs.story_chapter = 1  # 1장(할아버지 말 걸기·돌보기 안내)은 다른 점검에서
 	check(gs.current_tip().id == "fertilizer", "Lv2: 비료 안내")
 	gs.xp = GameData.LEVEL_XP[5]  # Lv6, 연구소 안내는 남겨 둔 채
 	gs.level = 6

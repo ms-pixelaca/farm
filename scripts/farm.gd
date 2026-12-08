@@ -670,6 +670,8 @@ func _draw() -> void:
 	# 5) 처음 하는 사람 안내: 할 일을 가리키는 통통 튀는 화살표
 	if GameState.intro_seen:
 		var tt := GameState.tutorial_target()
+		if tt.x < 0:
+			tt = GameState.care_target()  # 1장: 목마르거나 잡초 난 밭
 		if tt.x >= 0:
 			_draw_guide_arrow(tt)
 
@@ -1509,7 +1511,7 @@ func _draw_turtle() -> void:
 	draw_set_transform(Vector2.ZERO)
 	var bob := sin(_time * 3.0) * 4.0
 	var b := c + Vector2(-34, -200 + bob)
-	if not GameState.turtle_met:
+	if not GameState.turtle_met or GameState.story_wait_call():  # 첫 인사, 또는 1장 시작 전 '말 걸기'
 		draw_circle(b + Vector2(34, 34), 26, Color(1.0, 0.82, 0.25))
 		draw_arc(b + Vector2(34, 34), 26, 0, TAU, 32, Color(0.29, 0.18, 0.13), 3.0, true)
 		draw_string(_font, b + Vector2(4, 50), "!", HORIZONTAL_ALIGNMENT_CENTER, 60, 40, Color.WHITE)

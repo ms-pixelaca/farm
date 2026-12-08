@@ -108,7 +108,9 @@ var tutorial_over := false # 안내를 다 마쳤거나 건너뛰었는지
 const STORY_ORDER := 2     # 이야기 순서 판 (2: 숲 너머를 Lv10 으로 옮긴 순서, 2026-12-03)
 var story_chapter := 0     # 지금 이야기 장 (GameData.STORY 의 번호). 끝까지 가면 STORY.size()
 var story_seen := false    # 지금 장의 장면을 봤는지 (봐야 목표를 세기 시작해요)
+var story_called := false  # 1장: 거북 할아버지에게 말을 걸었는지 (걸어야 1장이 시작돼요, 2026-12-08 사용자)
 var story_have := 0        # 지금 장 목표를 얼마나 했는지
+var story_step := 0        # 지금 장의 작은 단계 (1장: 심기 → 장애물 치우기 → 수확)
 var skills_seen := {}       # 연구를 마치고 장면을 봤는지 {"steam": true}
 var research_done := {}  # 마친 연구 (요리 기술 포함). 굽기도 Lv3 에 연구소에서 배워요 (2026-12-03 사용자)
 var research_now := {"id": "", "left": 0.0}  # 연구소에서 지금 하는 연구
@@ -1702,6 +1704,18 @@ func current_tip() -> Dictionary:
 		if not asked.is_empty():
 			return asked  # 할 일 창에서 '어떻게?'를 눌렀어요
 		help_goal = ""
+	# 1장: 순무가 목마르거나 잡초가 나면 바로 알려 줘요. 다 돌보면 다음에 또 알려 줄 수 있게 지워요
+	var care := care_call()
+	for k in GameData.CARE_CALLS:
+		if k != care:
+			tips_done.erase("care_" + k)
+	if care != "" and not tips_done.get("care_" + care, false):
+		return {"id": "care_" + care, "target": "", "text": GameData.CARE_CALLS[care].text}
+	if story_wait_call() and not tips_done.get("story_call", false):
+		return goal_help("talk_turtle")  # 할 일: 거북 할아버지에게 말 걸기 (1장 시작)
+	var say := story_say()
+	if not say.is_empty():
+		return say
 	# 가장 늦게 열린 안내부터 (같이 열린 것끼리는 목록 순서)
 	# (2026-12-03 플레이 테스트: 남겨 둔 Lv2 연구소 안내가 뒤에 열린 기능을 가렸어요)
 	var open_now := []
@@ -1801,6 +1815,8 @@ func goal_help(goal: String) -> Dictionary:
 			return {"id": "help_research", "target": "lab", "text": "화살표가 가리키는 연구소를 눌러 부엉이 박사에게 연구를 맡기게."}
 		"fish":
 			return {"id": "help_fish", "target": "pond", "text": "연못이나 개울, 서쪽 바닷가의 얕은 바다를 눌러 낚싯대를 던지게. 찌가 쏙 잠기면 톡, 바늘이 초록 칸에 오면 또 톡! 밤에만 나오는 녀석도 있다네."}
+		"talk_turtle":
+			return {"id": "story_call", "target": "", "text": "아 참, 해달이! 따로 할 얘기가 있다네. 머리 위에 '!'가 뜬 나한테 와서 말을 걸어 주게."}
 		"request":
 			return {"id": "help_request", "target": "", "text": "나한테 말을 걸면 부탁을 알려 주지. 나는 늘 농장 어딘가를 걷고 있다네."}
 		"upgrade", "upgrade_all":
@@ -2472,10 +2488,63 @@ func daily_alert() -> bool:
 # ---------------- 해달 이야기 ----------------
 
 func story_current() -> Dictionary:
-	## 지금 장 (다 끝났으면 빈 사전)
+	## 지금 장 (다 끝났으면 빈 사전). 작은 단계가 남았으면 그 단계의 목표로 바꿔서 줘요 (step: true)
 	if story_chapter >= GameData.STORY.size():
 		return {}
-	return GameData.STORY[story_chapter]
+	var c: Dictionary = GameData.STORY[story_chapter]
+	var steps: Array = c.get("steps", [])
+	if story_step < steps.size():
+		c = c.duplicate()
+		c.merge(steps[story_step], true)
+		c.step = true
+	return c
+
+
+func _story_step_check() -> void:
+	## 작은 단계를 다 했으면 다음 단계로 (보상은 장 끝에 한 번)
+	while story_seen:
+		var c := story_current()
+		if c.is_empty() or not c.get("step", false) or story_progress() < int(c.need):
+			return
+		story_step += 1
+		story_have = 0
+		message.emit("이야기 목표 완료! 다음: %s" % story_goal_text())
+
+
+func story_say() -> Dictionary:
+	## 지금 단계를 시작할 때 할아버지 한마디 (한 번, 알겠어요 누르면 끝)
+	var c := story_current()
+	if not story_seen or c.is_empty() or story_ready() or str(c.get("say", "")) == "":
+		return {}
+	var id := "story_say_%d_%d" % [story_chapter, story_step]
+	if tips_done.get(id, false):
+		return {}
+	return {"id": id, "target": "", "text": c.say}
+
+
+func care_call() -> String:
+	## 1장 동안 지금 급한 돌보기: "water"(목마름), "weed"(잡초), 없으면 ""
+	if story_chapter != 0 or not tutorial_over:
+		return ""
+	var weed := false
+	for p in tiles:
+		var t = tiles[p]
+		if t.ground != "soil" or t.crop == "":
+			continue
+		if is_thirsty(t):
+			return "water"
+		weed = weed or has_weed(t)
+	return "weed" if weed else ""
+
+
+func care_target() -> Vector2i:
+	## 돌보기 화살표가 가리킬 밭
+	var kind := care_call()
+	for p in tiles:
+		var t = tiles[p]
+		if (kind == "water" and is_thirsty(t)) or (kind == "weed" and has_weed(t)):
+			return p
+	return Vector2i(-1, -1)
 
 
 func story_available() -> bool:
@@ -2486,7 +2555,12 @@ func story_available() -> bool:
 
 func story_scene_pending() -> bool:
 	## 아직 안 본 장면이 있으면 true (화면이 장면을 띄워요)
-	return story_available() and not story_seen
+	return story_available() and not story_seen and not story_wait_call()
+
+
+func story_wait_call() -> bool:
+	## 1장은 저절로 뜨지 않고, 거북 할아버지에게 가서 말을 걸면 시작돼요 (2026-12-08 사용자)
+	return story_chapter == 0 and story_available() and not story_seen and not story_called
 
 
 func story_mark_seen() -> void:
@@ -2494,6 +2568,8 @@ func story_mark_seen() -> void:
 		return
 	story_seen = true
 	story_have = 0
+	story_step = 0
+	_story_step_check()  # 벌써 해 둔 단계(이미 심어 둔 밭 등)는 넘어가요
 	if str(story_current().get("opens", "")) == "east":
 		open_expansion()  # 새 땅은 레벨만으로는 안 열리고, 이야기가 여기까지 와야 열려요 (사용자 2026-11-30)
 	save_game()
@@ -2544,6 +2620,13 @@ func story_progress() -> int:
 		return mini(int(c.need), coins)
 	if c.goal == "upgrade_all":
 		return mini(int(c.need), upgrades_total())
+	if c.goal == "plant":
+		# 심어 둔 밭도 쳐요 (말 걸기 전에 미리 심었어도 막히지 않게)
+		var n := 0
+		for p in tiles:
+			if tiles[p].ground == "soil" and tiles[p].crop != "":
+				n += 1
+		return mini(int(c.need), maxi(story_have, n))
 	if story_seen and story_have < int(c.need) and _goal_impossible(str(c.goal), story_have, int(c.need)):
 		return int(c.need)
 	return story_have
@@ -2559,7 +2642,7 @@ func story_goal_text() -> String:
 func story_ready() -> bool:
 	## 목표를 이뤄서 보상을 받을 수 있으면 true
 	var c := story_current()
-	return story_seen and not c.is_empty() and story_progress() >= int(c.need)
+	return story_seen and not c.is_empty() and not c.get("step", false) and story_progress() >= int(c.need)
 
 
 func _story_event(id: String, n: int) -> void:
@@ -2567,7 +2650,9 @@ func _story_event(id: String, n: int) -> void:
 	if c.is_empty() or not story_seen or c.goal != id or story_have >= int(c.need):
 		return
 	story_have = mini(int(c.need), story_have + n)
-	if story_have >= int(c.need):
+	if c.get("step", false):
+		_story_step_check()
+	elif story_have >= int(c.need):
 		message.emit("이야기 목표 완료: %s! '할 일'에서 보상을 받아요" % c.title)
 
 
@@ -2581,6 +2666,7 @@ func claim_story() -> bool:
 	story_chapter += 1
 	story_seen = false
 	story_have = 0
+	story_step = 0
 	_skip_done_east()
 	save_game()
 	return true
@@ -3742,6 +3828,8 @@ func new_game() -> void:
 	last_built = ""
 	story_chapter = 0
 	story_seen = false
+	story_called = false
+	story_step = 0
 	story_have = 0
 	skills_seen = {}
 	research_done = {}
@@ -4678,6 +4766,8 @@ func save_game() -> void:
 		"tours_seen": tours_seen,
 		"story_chapter": story_chapter,
 		"story_seen": story_seen,
+		"story_called": story_called,
+		"story_step": story_step,
 		"story_order": STORY_ORDER,
 		"story_have": story_have,
 		"skills_seen": skills_seen,
@@ -4809,7 +4899,12 @@ func load_game() -> bool:
 	fish_free_cast = false
 	story_chapter = clampi(int(data.get("story_chapter", 0)), 0, GameData.STORY.size())
 	story_seen = bool(data.get("story_seen", false))
+	story_called = bool(data.get("story_called", false))
 	story_have = int(data.get("story_have", 0))
+	# 옛 저장(단계 없던 때)에서 이미 장을 하던 중이면 마지막 목표(원래 목표) 그대로
+	story_step = int(data.get("story_step", 99 if story_seen else 0))
+	if story_chapter < GameData.STORY.size():
+		story_step = mini(story_step, GameData.STORY[story_chapter].get("steps", []).size())
 	if int(data.get("story_order", 1)) < STORY_ORDER:
 		# 옛 순서 (숲 너머가 4장): 숲 너머가 9장 뒤로 갔어요. 달걀~김장(옛 5~9장)은 한 칸씩 앞으로
 		if story_chapter == 3:
