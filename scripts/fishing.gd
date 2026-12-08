@@ -345,7 +345,7 @@ func _refresh() -> void:
 				_title.text = "%s 낚았다! %s" % [GameData.item_name(result.id), size_text]
 				var lines := []
 				if GameState.trial_step("fishing") == "book":
-					lines.append("거북 할아버지: 잘했네! '그만하기'를 누르고 도감에서 기록을 보게")
+					lines.append("거북 할아버지: 잘했네! 도감에 등록해 보게")
 				elif result.first:
 					lines.append("처음 낚은 물고기예요! 도감에 새로 기록했어요")
 				elif result.record:
