@@ -10,7 +10,8 @@ const SETTINGS_PATH := "user://settings.cfg"
 const MUSIC_DB := -14.0  # 음악은 효과음보다 작게
 const FADE_SECONDS := 2.0
 const AMBIENT_DB := -20.0  # 새소리는 아주 작게
-const RAIN_DB := -12.0  # 빗소리는 음악 위로 잘 들리게
+const RAIN_DB := -12.0  # 장마 비 (거센 소리)는 음악 위로 잘 들리게
+const RAIN_SOFT_DB := -16.0  # 보통 비는 토독토독 잔잔하게 (2026-12-08 사용자)
 ## 말할 때 "뽀로롱" 음높이: 큰 동물은 낮게, 작은 동물은 높게
 const TALK_PITCH := {"turtle": 0.72, "owl": 0.82, "beaver": 0.9, "chef": 1.0, "raccoon": 1.08, "otter": 1.15, "seagull": 1.25, "squirrel": 1.4}
 
@@ -31,6 +32,8 @@ var _track := ""
 var scene_music := ""
 var _has_track := {}
 var _rain: AudioStreamPlayer
+var _rain_streams := {}  # "heavy": 장마 빗소리, "soft": 토독토독 빗소리
+var _rain_kind := ""
 var _bird_wait := 6.0
 var _fade := 0.0
 
@@ -50,16 +53,19 @@ func _ready() -> void:
 		add_child(m)
 		_music.append(m)
 	_rain = AudioStreamPlayer.new()
-	var rs: AudioStream = load("res://assets/sfx/rain.wav")
+	_rain_streams = {"heavy": _loop_wav("res://assets/sfx/rain.wav"), "soft": _loop_wav("res://assets/sfx/rain_soft.wav")}
+	add_child(_rain)
+	GameState.tile_event.connect(func(_t, kind, _x): play(kind))
+	GameState.leveled_up.connect(func(_l, _u): play("levelup"))
+
+
+func _loop_wav(path: String) -> AudioStream:
+	var rs: AudioStream = load(path) if ResourceLoader.exists(path) else null
 	if rs is AudioStreamWAV:
 		rs.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		rs.loop_begin = 0
 		rs.loop_end = int(rs.get_length() * rs.mix_rate)
-	_rain.stream = rs
-	_rain.volume_db = RAIN_DB
-	add_child(_rain)
-	GameState.tile_event.connect(func(_t, kind, _x): play(kind))
-	GameState.leveled_up.connect(func(_l, _u): play("levelup"))
+	return rs
 
 
 func play(name: String, volume_db := -4.0, pitch := 1.0) -> void:
@@ -127,9 +133,15 @@ func _want_track() -> String:
 
 
 func _ambient(delta: float) -> void:
-	## 비 오는 날엔 빗소리, 맑은 낮엔 가끔 새소리 (효과음 켜기/끄기를 따라요)
+	## 비 오는 날엔 빗소리 (장마는 거세게, 보통 비는 토독토독), 맑은 낮엔 가끔 새소리 (효과음 켜기/끄기를 따라요)
 	var weather := GameState.current_weather()
 	var want_rain := sfx_on and weather == "rain" and scene_music == ""
+	var kind := "heavy" if GameState.is_monsoon() or _rain_streams.get("soft") == null else "soft"
+	if kind != _rain_kind:
+		_rain_kind = kind
+		_rain.stop()
+		_rain.stream = _rain_streams[kind]
+		_rain.volume_db = RAIN_DB if kind == "heavy" else RAIN_SOFT_DB
 	if want_rain and not _rain.playing:
 		_rain.play()
 	elif not want_rain and _rain.playing:
