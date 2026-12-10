@@ -103,6 +103,12 @@ func _input(event: InputEvent) -> void:
 			_set_zoom(camera.zoom.x / 1.1)
 
 
+func peek_at(world: Vector2, hold := 2.6) -> void:
+	## 화면을 world 위치로 잠깐 옮겨요 (할 일 → 갈 건물 보여 주기)
+	_peek_goal = world
+	_peek_time = hold
+
+
 func pinching() -> bool:
 	## 두 손가락으로 확대 중이면 탭으로 걷지 않게 해요
 	return _touches.size() >= 2
@@ -173,6 +179,9 @@ func go_and_act(tile: Vector2i, action := "") -> void:
 var guide_lift := 0.0    # 안내 상자를 피해 화면을 내릴 만큼 (월드 픽셀)
 var lift_applied := 0.0  # 지금 실제로 내려간 만큼 (부드럽게 따라가요)
 var _fish_off := 0.0     # 낚시 중 화면 내리기
+var _peek_goal := Vector2.ZERO  # 할 일을 누르면 화면을 갈 곳(건물)으로 잠깐 옮겨요: 해달에서 떨어진 거리 (월드)
+var _peek_off := Vector2.ZERO   # 지금 실제로 옮겨진 만큼 (부드럽게 따라가요)
+var _peek_time := 0.0           # 남은 시간. 0 이 되면 해달에게 돌아와요
 var _path: Array[Vector2] = []   # 목표까지 돌아가는 길 (칸 가운데들). 나무나 건물이 막고 있으면 돌아서 가요
 
 
@@ -346,7 +355,14 @@ func _process(delta: float) -> void:
 	_fish_off = lerpf(_fish_off, 150.0 if GameState.fishing.phase != "" else 0.0, minf(1.0, delta * 6.0))
 	# 처음 안내 중 아래 안내 상자가 가리킬 밭을 덮으면 화면을 조금 내려서 밭이 상자 위로 보이게 해요 (hud 가 guide_lift 를 정해요)
 	lift_applied = lerpf(lift_applied, guide_lift, minf(1.0, delta * 4.0))
-	camera.offset.y = _fish_off + lift_applied
+	# 할 일 안내: 갈 곳을 잠깐 보여 주고 돌아와요. 해달을 움직이면 바로 돌아와요
+	if _peek_time > 0.0:
+		_peek_time -= delta
+		if screen_input != Vector2.ZERO or _has_target:
+			_peek_time = 0.0
+	var peek := _peek_goal - position if _peek_time > 0.0 else Vector2.ZERO
+	_peek_off = _peek_off.lerp(peek, minf(1.0, delta * 3.5))
+	camera.offset = Vector2(_peek_off.x, _fish_off + lift_applied + _peek_off.y)
 	_update_anim(delta, dir)
 	farm.cursor_tile = _target if _has_target else facing_tile()
 

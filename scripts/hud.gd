@@ -157,6 +157,10 @@ var _top_layer: CanvasLayer     # 처음 이야기 (키우지 않아요, 맨 앞
 var _ui_scale := 1.0
 var _side_buttons := []         # 오른쪽 위 둥근 버튼들 (글씨를 크게 하면 가방과 안 겹치게 줄여요)
 var _side_box: VBoxContainer
+var _menu_btn: Button              # 오른쪽 '메뉴' 버튼 (도감·설정이 들어 있어요)
+var _menu_pop: PanelContainer      # 메뉴를 누르면 펼쳐지는 상자
+var _menu_items := []              # 메뉴 상자 안 버튼들 (도감, 설정)
+var _menu_dot: Control             # 메뉴 버튼 빨간 점 (도감에 받을 보물 상자가 있으면)
 var _main_hud: Control          # 평소 화면 UI (레벨, 에너지, 날짜, 오른쪽 버튼, 가방). 꾸미기 모드에선 숨겨요
 var _edit_banner: PanelContainer  # 꾸미기 모드: 화면 위 큰 이름표
 var _edit_frame: Panel          # 꾸미기 모드: 화면 가장자리 색 테두리
@@ -508,22 +512,45 @@ func _ready() -> void:
 	daily.pressed.connect(_open_daily)
 	_daily_dot = Panel.new()
 	_daily_dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 13))
-	_daily_dot.position = Vector2(84, 2)
-	_daily_dot.size = Vector2(26, 26)
+	_daily_dot.size = Vector2(22, 22)
 	_daily_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	daily.add_child(_daily_dot)
-	var book_btn := _round_button(side, "res://assets/art/icon_book.png", "도감")
-	book_btn.pressed.connect(_open_book)
+	# 도감·설정은 '메뉴' 하나로 묶었어요 (2026-12-10 사용자: 오른쪽 버튼이 화면을 많이 가려요)
+	var menu_btn := _round_button(side, "res://assets/art/icon_menu.png", "메뉴")
+	_menu_btn = menu_btn
+	menu_btn.pressed.connect(func(): _set_menu_open(not _menu_pop.visible))
+	_menu_dot = Panel.new()
+	_menu_dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 11))
+	_menu_dot.size = Vector2(22, 22)
+	_menu_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_btn.add_child(_menu_dot)
+	_menu_dot.visible = false
+	# 메뉴를 누르면 왼쪽으로 펼쳐지는 작은 상자: 도감, 설정
+	_menu_pop = PanelContainer.new()
+	var msb := _round_style(Color(1.0, 0.96, 0.86, 0.95), Color("#7a4c30"), 3, 22)
+	msb.set_content_margin_all(6)
+	_menu_pop.add_theme_stylebox_override("panel", msb)
+	_main_hud.add_child(_menu_pop)
+	_menu_pop.visible = false
+	var mrow := HBoxContainer.new()
+	mrow.add_theme_constant_override("separation", 4)
+	_menu_pop.add_child(mrow)
+	var book_btn := _round_button(mrow, "res://assets/art/icon_book.png", "도감")
+	book_btn.pressed.connect(func():
+		_set_menu_open(false)
+		_open_book())
 	_book_dot = Panel.new()
-	_book_dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 13))
-	_book_dot.position = Vector2(84, 2)
-	_book_dot.size = Vector2(26, 26)
+	_book_dot.add_theme_stylebox_override("panel", _round_style(Color("#ff4a3a"), Color.WHITE, 3, 11))
+	_book_dot.size = Vector2(22, 22)
 	_book_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	book_btn.add_child(_book_dot)
 	_book_dot.visible = false
-	var settings := _round_button(side, "res://assets/art/icon_settings.png", "설정")
-	settings.pressed.connect(_open_settings)
-	_side_buttons = [shop, edit, daily, book_btn, settings]
+	var settings := _round_button(mrow, "res://assets/art/icon_settings.png", "설정")
+	settings.pressed.connect(func():
+		_set_menu_open(false)
+		_open_settings())
+	_menu_items = [book_btn, settings]
+	_side_buttons = [shop, edit, daily, menu_btn]
 	_side_box = side
 	_tour_targets["shop"] = shop
 	_tour_targets["edit"] = edit
@@ -626,6 +653,14 @@ func _ready() -> void:
 	GameState.day_changed.connect(_on_day_changed)
 	if GameState.tutorial_over:
 		show_message("밭을 누르면 할 일을 고를 수 있어요")
+
+
+func _input(event: InputEvent) -> void:
+	# 메뉴 상자가 열린 채 다른 곳을 누르면 닫아요 (누른 것은 그대로 전해져요)
+	if _menu_pop != null and _menu_pop.visible and event is InputEventMouseButton and event.pressed and not _tour_layer.visible:
+		var p := _to_ui(event.position)
+		if not _menu_pop.get_global_rect().has_point(p) and not _menu_btn.get_global_rect().has_point(p):
+			_menu_pop.visible = false
 
 
 func _process(delta: float) -> void:
@@ -765,6 +800,7 @@ func _process(delta: float) -> void:
 			_fill_raccoon()
 	_daily_dot.visible = GameState.daily_alert()
 	_book_dot.visible = GameState.book_alert()
+	_menu_dot.visible = _book_dot.visible and not _menu_pop.visible
 	_update_book_banner(delta)
 	if _daily_layer.visible and _daily_sig() != _daily_layer.get_meta("sig", ""):
 		_fill_daily()  # 진행이 바뀌었을 때만 다시 그려요
@@ -2962,8 +2998,10 @@ func _fill_trial_rows() -> void:
 		var tid: String = id
 		b.pressed.connect(func():
 			GameState.trial_go(tid)
-			_daily_layer.visible = false)
+			_daily_layer.visible = false
+			_focus_help())
 		h.add_child(b)
+		_tap_row(h, b)
 
 
 func _add_help_button(h: Control, goal: String) -> void:
@@ -2975,8 +3013,40 @@ func _add_help_button(h: Control, goal: String) -> void:
 	b.add_theme_stylebox_override("hover", _round_style(Color("#6ab0f0"), Color.WHITE, 3, 18))
 	b.pressed.connect(func():
 		GameState.help_goal = goal
-		_daily_layer.visible = false)
+		_daily_layer.visible = false
+		_focus_help())
 	h.add_child(b)
+	_tap_row(h, b)
+
+
+func _tap_row(h: Control, b: Button) -> void:
+	## 할 일 줄 아무 데나 눌러도 그 줄의 '어떻게?'/'해 보기'를 누른 것과 같아요 (2026-12-10 사용자)
+	var row := h.get_parent() as Control
+	if row == null:
+		return
+	row.mouse_filter = Control.MOUSE_FILTER_PASS  # 끌어서 창 넘기기(스크롤)는 그대로 돼요
+	row.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			if e.pressed:
+				row.set_meta("press", e.global_position)
+			elif row.has_meta("press") and e.global_position.distance_to(row.get_meta("press")) < 16.0:
+				row.remove_meta("press")
+				Sfx.play("click")
+				b.pressed.emit())
+
+
+func _focus_help() -> void:
+	## 할 일에서 고른 목표의 갈 곳(부엌, 공판장...)으로 화면을 잠깐 옮겨요. 화살표는 farm.gd 가 그 위에 그려요
+	var p := GameState.tip_target()
+	if p.x < 0 or not GameState.tiles.has(p):
+		return
+	var t: Dictionary = GameState.tiles[p]
+	var world := Iso.tile_center(p)
+	if GameData.is_bld(t.ground):
+		world = Iso.to_screen(GameState.building_center(t.ground)) + Vector2(0, -60)
+	var pl := get_node_or_null("../Player")
+	if pl != null:
+		pl.peek_at(world)
 
 
 func _on_cook(id: String) -> void:
@@ -3422,6 +3492,9 @@ func _fill_market_chart() -> void:
 
 # ---------- 처음 하는 사람 안내 ----------
 
+const STICK_R := 70.0  # joystick.gd BASE_R 와 같게
+
+
 func _update_stick() -> void:
 	## 창이 열려 있으면 조이스틱을 숨기고, 안내 상자가 있으면 그 위로 올려요
 	var vp := _root.size
@@ -3430,8 +3503,14 @@ func _update_stick() -> void:
 			or _bag_layer.visible or _daily_layer.visible or _settings_layer.visible or _home_layer.visible or _animal_layer.visible or _mate_layer.visible or _levels_layer.visible or _book_layer.visible or _fishing.visible)
 	_stick.locked = _tour_layer.visible  # 안내 중엔 조이스틱을 눌러도 안내가 넘어가게
 	var bottom := vp.y - 10.0
-	# 엄지가 닿기 편하게 왼쪽 끝이 아니라 화면 가로 1/4 쯤에 둬요
-	var sx := maxf(14.0, vp.x * 0.24 - _stick.size.x * 0.5)
+	# 떠다니는 조이스틱 구역: 왼쪽 아래. 흐릿한 동그라미는 엄지가 닿기 편한 화면 가로 1/4 쯤에 둬요
+	var rx := maxf(14.0 + STICK_R, vp.x * 0.24)
+	var zone := Vector2(rx + STICK_R + 40.0, STICK_R * 2.0 + 110.0)
+	if _stick.size != zone:
+		_stick.custom_minimum_size = zone
+		_stick.size = zone
+	_stick.rest = Vector2(rx, zone.y - STICK_R - 20.0)
+	var sx := 0.0
 	if _guide.visible:
 		# 안내 상자는 조이스틱과 오른쪽 버튼 사이 아래에 둬요. 자리가 모자랄 때만 조이스틱을 위로 올려요
 		var left := sx + _stick.size.x + 10.0
@@ -3692,6 +3771,8 @@ func _maybe_context_tour(busy: bool, step: Dictionary, delta: float) -> void:
 func _pulse_ui(target: String) -> void:
 	## 안내가 가리키는 화면 버튼을 노랗게 깜빡여요 (상점, 에너지 막대...)
 	var c: Control = _tour_targets.get(target)
+	if c != null and c in _menu_items and not _menu_pop.visible:
+		c = _menu_btn  # 도감·설정은 메뉴 안에 있어요: 메뉴가 닫혀 있으면 메뉴 버튼을 깜빡여요
 	if _guide_pulse != null and _guide_pulse != c:
 		_guide_pulse.modulate = Color.WHITE
 	_guide_pulse = c
@@ -6564,22 +6645,63 @@ func _apply_ui_scale() -> void:
 	_fit_side_buttons()
 
 
+const SIDE_W := 100.0     # 오른쪽 둥근 버튼 크기 (2026-12-10: 120x108 에서 줄였어요)
+const SIDE_H := 90.0
+const SIDE_MIN_H := 70.0
+const BAG_BOTTOM := 22.0  # 가방 버튼 아래 여백
+
+
 func _fit_side_buttons() -> void:
-	## 글씨를 '아주 크게' 하면 화면이 좁아져서 오른쪽 위 버튼들이 아래 가방 버튼과 겹쳤어요.
-	## 남는 높이에 맞게 버튼을 조금 줄여요 (보통 크기에선 그대로)
+	## 오른쪽 위 버튼들과 아래 가방 버튼 크기를 맞춰요.
+	## 글씨를 '아주 크게' 하면 화면이 좁아지니 남는 높이에 맞게 버튼을 조금 더 줄여요
 	if _side_buttons.is_empty() or _bag_btn == null:
 		return
 	var n := _side_buttons.size()
 	var sep := 4.0
-	var room: float = _root.size.y - 14.0 - 14.0 - 108.0 - 6.0  # 위 여백, 아래 여백, 가방, 틈
-	var h: float = clampf((room - sep * (n - 1)) / n, 72.0, 108.0)
-	for b in _side_buttons:
-		b.custom_minimum_size = Vector2(120, h)
-		b.add_theme_constant_override("icon_max_width", int(76.0 - (108.0 - h)))
-		b.size = b.custom_minimum_size
+	var room: float = _root.size.y - 14.0 - BAG_BOTTOM - SIDE_H - 8.0  # 위 여백, 아래 여백, 가방, 틈
+	var h: float = clampf((room - sep * (n - 1)) / n, SIDE_MIN_H, SIDE_H)
+	for b in _side_buttons + _menu_items:
+		_size_round_button(b, h)
+	_size_round_button(_bag_btn, SIDE_H)
+	_bag_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	_bag_btn.offset_top -= BAG_BOTTOM - 14.0
+	_bag_btn.offset_bottom = -BAG_BOTTOM
+	for dot in [_daily_dot, _menu_dot, _book_dot]:
+		if dot != null:
+			dot.position = Vector2(SIDE_W - 30.0, 0)
 	if _side_box:
 		_side_box.reset_size()
 		_side_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	if _menu_pop != null and _menu_pop.visible:
+		_place_menu_pop()
+
+
+func _size_round_button(b: Button, h: float) -> void:
+	## 그림은 위, 글씨는 아래. 글씨(약 24px)가 잘리지 않게 그림 크기를 높이에 맞춰요
+	b.custom_minimum_size = Vector2(SIDE_W, h)
+	b.add_theme_constant_override("icon_max_width", int(clampf(h - 30.0, 40.0, 62.0)))
+	b.add_theme_font_size_override("font_size", 17)
+	b.size = b.custom_minimum_size
+
+
+func _set_menu_open(on: bool) -> void:
+	## 오른쪽 '메뉴' 버튼: 도감·설정 버튼 상자를 왼쪽으로 펼쳐요
+	if _menu_pop == null:
+		return
+	_menu_pop.visible = on
+	if on:
+		_place_menu_pop()
+
+
+func _place_menu_pop() -> void:
+	## 메뉴 버튼 바로 왼쪽, 같은 높이에 둬요
+	_menu_pop.reset_size()
+	var r := _menu_btn.get_global_rect()
+	var base := _main_hud.get_global_rect().position
+	var ps := _menu_pop.get_combined_minimum_size()
+	_menu_pop.size = ps
+	var y := clampf(r.get_center().y - ps.y * 0.5, 8.0, _root.size.y - ps.y - 8.0)
+	_menu_pop.position = Vector2(r.position.x - ps.x - 6.0, y) - base
 
 
 func set_ui_size(idx: int) -> void:
@@ -6836,6 +6958,8 @@ func _tour_target(id: String) -> Control:
 	var c: Control = _tour_targets.get(id, null)
 	if c == null:
 		c = get_tree().get_first_node_in_group("tour_" + id) as Control
+	if c != null and c.get_parent() != null and c.get_parent().get_parent() == _menu_pop:
+		return c if _menu_btn.is_visible_in_tree() else null  # 도감·설정: 메뉴 상자를 펼쳐서 보여 줘요 (_show_tour_page)
 	if c == null or not c.is_visible_in_tree():
 		return null
 	return c
@@ -6891,6 +7015,8 @@ func _show_tour_page() -> void:
 		done_text = "밭으로 가기"
 	_tour_next.text = done_text if last else "다음"
 	_tour_skip.visible = not last
+	var tc := _tour_target(str(step.target))
+	_set_menu_open(tc != null and tc in _menu_items)  # 도감·설정을 가리킬 때만 메뉴를 펼쳐 둬요
 	Sfx.play("page", -6.0)
 	_place_tour()
 
@@ -6929,6 +7055,7 @@ func _tour_next_page() -> void:
 
 func _end_tour() -> void:
 	_tour_layer.visible = false
+	_set_menu_open(false)
 	if _tour_kind == "context":
 		_tour_rest = 12.0
 
